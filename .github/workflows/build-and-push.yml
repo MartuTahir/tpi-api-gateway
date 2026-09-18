@@ -5,23 +5,43 @@ on:
     branches: [ "main" ]
 
 jobs:
-
   build:
-
     runs-on: ubuntu-latest
     permissions: write-all
 
     steps:
       - uses: actions/checkout@v3
-      - name: Setup Java 21
+
+      - name: Set up JDK 21
+        # verificar en todos los repos tener utilizando el java 21 y basate en la documentacion del checkout si esta correcto o probamos un push test para verificar el ci
         uses: actions/setup-java@v3
         with:
-          distribution: 'temurin'
+        # verificar en todos los repos tener utilizando el java 21 y basate en la documentacion del checkout si esta correcto o probamos un push test para verificar el ci
           java-version: '21'
+          distribution: 'temurin'
+          cache: maven
 
+      # ============================
+      # BUILD BACKEND
+      # ============================
       - name: Build with Maven
-        run: mvn -B package --file pom.xml
+        run: |
+          mvn -B package --file pom.xml
 
+      # ============================
+      # VERSION + SHA
+      # ============================
+      - name: Get Maven project version and short SHA
+        id: get_version
+        run: |
+          VERSION=$(mvn -q -DforceStdout -Dexpression=project.version help:evaluate -f pom.xml)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+
+      # ============================
+      # LOGIN GHCR (PACKAGE REGISTRY)
+      # ============================
       - name: Log in to the Container registry
         uses: docker/login-action@v3
         with:
@@ -29,16 +49,67 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ============================
+      # LOWERCASE REPO
+      # ============================
+      - name: Set lowercase repository name
+        id: repo_lower
+        run: |
+          repo="${GITHUB_REPOSITORY}"
+          repo="$(tr '[:upper:]' '[:lower:]' <<<"$repo")"
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+
+      # ============================
+      # METADATA DOCKER
+      # ============================
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ steps.repo_lower.outputs.repo }}
 
+      # ============================
+      # BUILD + PUSH DOCKER IMAGE
+      # ============================
       - name: Build and push Docker images
         uses: docker/build-push-action@v5
         with:
           context: .
+          file: Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: |
+            ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.version }}
+            ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.short_sha }}
+            ghcr.io/${{ steps.repo_lower.outputs.repo }}:latest
+            ghcr.io/${{ steps.repo_lower.outputs.repo }}:main
           labels: ${{ steps.meta.outputs.labels }}
+
+      # ============================
+      # DISCORD CHANGELOG
+      # ============================
+      - name: Send Discord changelog (embed)
+        if: success()
+        run: |
+          VERSION="${{ steps.get_version.outputs.version }}"
+          REPO_LOWER="${{ steps.repo_lower.outputs.repo }}"
+          IMAGE="ghcr.io/$REPO_LOWER:$VERSION"
+
+          curl -X POST \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"embeds\": [
+                {
+                  \"title\": \"Nueva versión publicada\",
+                  \"description\": \"Se actualizó la imagen del repositorio **$REPO_LOWER**.\",
+                  \"color\": 16753920,
+                  \"fields\": [
+                    { \"name\": \"Versión\", \"value\": \"**$VERSION**\" },
+                    { \"name\": \"Imagen\",  \"value\": \"$IMAGE\" }
+                  ],
+                  \"footer\": { \"text\": \"Actualización automática vía GitHub Actions\" },
+                  \"timestamp\": \"$(date -u +"%Y-%m-%dT%H:%M:%SZ")\"
+                }
+              ]
+            }" \
+            "${{ secrets.DISCORD_WEBHOOK }}"
+
