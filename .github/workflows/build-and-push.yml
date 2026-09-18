@@ -10,10 +10,10 @@ jobs:
     permissions: write-all
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -22,9 +22,10 @@ jobs:
       # ============================
       # BUILD BACKEND
       # ============================
+      # Los tests ya corrieron en verify.yml durante el PR; a main solo se entra por PR.
       - name: Build with Maven
         run: |
-          mvn -B package --file pom.xml
+          mvn -B package -DskipTests --file pom.xml
 
       # ============================
       # VERSION + SHA
@@ -79,7 +80,6 @@ jobs:
             ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.version }}
             ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.short_sha }}
             ghcr.io/${{ steps.repo_lower.outputs.repo }}:latest
-            ghcr.io/${{ steps.repo_lower.outputs.repo }}:main
           labels: ${{ steps.meta.outputs.labels }}
 
       # ============================
