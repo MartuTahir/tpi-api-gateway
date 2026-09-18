@@ -20,8 +20,7 @@
         <checkstyle-maven-plugin.version>3.3.0</checkstyle-maven-plugin.version>
         <springdoc-openapi.version>2.8.13</springdoc-openapi.version>
         <modelmapper.version>3.2.4</modelmapper.version>
-        <maven-pmd-plugin.version>3.21.0</maven-pmd-plugin.version>
-        <pmdVersion>7.0.0-rc3</pmdVersion>
+        <maven-pmd-plugin.version>3.26.0</maven-pmd-plugin.version>
         <lombok.version>1.18.38</lombok.version>
     </properties>
 
