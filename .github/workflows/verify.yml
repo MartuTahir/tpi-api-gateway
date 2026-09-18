@@ -22,8 +22,5 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      - name: Testing with Maven
-        run: mvn -B test --file pom.xml
-
-      - name: Verify Code Style & PMD rules with Maven
+      - name: Verify (tests + Checkstyle + PMD)
         run: mvn -B verify --file pom.xml
