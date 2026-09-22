@@ -12,33 +12,32 @@ import java.net.URI;
 import java.util.List;
 
 /**
- * Generates the dynamic routes in Java, reading the typed allowlist of
- * {@link GatewayRoutingProperties}. It replaces the DiscoveryClient locator
- * whose {@code include-expression} evaluates SpEL without method calls
- * (see {@link DiscoveryLocatorConfig} for the detail of the bug this
- * solves).
- *
- * <p>Extra benefits over the dynamic locator:
- * <ul>
- *   <li>A single source for the allowlist - the one the guards and
- *       {@code ServiceAudienceFilter} already consume.</li>
- *   <li>A service on the allowlist but with no instances returns 503 with
- *       {@code Retry-After} (via the breaker's fallback), never 404 - a
- *       404 says "this endpoint does not exist", which is false and sends
- *       you looking for the error where it is not.</li>
- * </ul>
+ * Creates gateway routes from the typed service allowlist in
+ * {@link GatewayRoutingProperties}. Routes preserve the original path and
+ * use load-balanced service URIs, so unavailable allowlisted services reach
+ * the configured fallback instead of appearing to be missing routes.
  */
 @Configuration
 public class AllowlistRouteLocator {
 
+    /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
 
-    public AllowlistRouteLocator(GatewayRoutingProperties props) { this.props = props; }
+    /**
+     * Creates a route locator backed by the configured allowlist.
+     *
+     * @param routingProperties gateway routing and allowlist settings
+     */
+    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
+        this.props = routingProperties;
+    }
 
     /**
      * Bean that Spring Cloud Gateway consumes to build the route table.
      * It returns a {@code Flux} of definitions, one per serviceId present in
      * the allowlist.
+     *
+     * @return locator that publishes the allowlisted route definitions
      */
     @Bean
     public RouteDefinitionLocator allowlistRouteDefinitions() {
@@ -52,7 +51,11 @@ public class AllowlistRouteLocator {
      * users-service -> route with {@code id=allowlist-users-service},
      * {@code uri=lb://users-service} and {@code Path=/api/users/**}.
      * No filters: R7, the path is NOT rewritten.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return route definition for the allowlisted service
      */
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private RouteDefinition routeFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
         def.setId("allowlist-" + serviceId);

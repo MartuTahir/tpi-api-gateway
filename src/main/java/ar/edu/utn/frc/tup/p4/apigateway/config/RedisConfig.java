@@ -8,21 +8,19 @@ import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 /**
- * Explicit Redis configuration. Spring Boot auto-provides the
- * {@link ReactiveStringRedisTemplate}; what is done here is to make sure the
- * serialization is ALWAYS {@link StringRedisSerializer} (the autoconfig does
- * it by default, but relying on that is fragile: it changes between
- * versions) and to leave visible in a single place the name of the key the
- * Gateway reads against Redis ({@code session:{userId}}).
- *
- * <p>The host/port/timeout/pool properties live in {@code application.yml}
- * (maintained by Base) under {@code spring.data.redis.*}; this batch does NOT
- * touch them because the current configuration already meets DEC-42
- * (timeout 500ms + pool 16/8/2).
+ * Configures reactive Redis access with explicit UTF-8 string serialization.
+ * Redis connection and pool settings remain externally configured under
+ * {@code spring.data.redis.*}.
  */
 @Configuration
 public class RedisConfig {
 
+    /**
+     * Creates the reactive template used for string keys and values.
+     *
+     * @param cf reactive Redis connection factory
+     * @return template configured with UTF-8 string serialization
+     */
     @Bean
     public ReactiveStringRedisTemplate reactiveStringRedisTemplate(ReactiveRedisConnectionFactory cf) {
         return new ReactiveStringRedisTemplate(cf, context().build());

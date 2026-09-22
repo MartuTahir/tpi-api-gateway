@@ -16,33 +16,31 @@ import reactor.core.publisher.Mono;
 import java.util.Locale;
 
 /**
- * Circuit breaker destination: 503 with the SAME shape as the rest of the
- * errors. If this controller answered something else, the client would have
- * one handling branch per filter: impossible to maintain.
- *
- * <p>The {@code /fallback/{serviceId}} path comes from the CircuitBreaker
- * filter's {@code fallbackUri}, a literal shared by all routes
- * ({@code forward:/fallback/servicio}). That is, the {@code serviceId} in the
- * path is NOT the destination: it is the word "servicio". The real destination
- * is taken from the resolved route, which stays in the exchange attributes
- * after the forward.
+ * Handles circuit-breaker forwards with the gateway's uniform error format.
+ * The unavailable destination comes from the resolved route because the
+ * fallback path contains a shared literal rather than the service identifier.
  */
 @RestController
 public class FallbackController {
 
+    /** Resilience settings used to construct fallback responses. */
     private final ResilienceProperties resilience;
 
-    public FallbackController(ResilienceProperties resilience) {
-        this.resilience = resilience;
+    /**
+     * Creates the fallback controller with its resilience settings.
+     *
+     * @param resilienceProperties resilience response settings
+     */
+    public FallbackController(ResilienceProperties resilienceProperties) {
+        this.resilience = resilienceProperties;
     }
 
     /**
-     * It appears SEVEN times in the spec, one per verb, and that is fine:
-     * {@code @RequestMapping} does not declare {@code method} because the
-     * breaker's forward preserves the original method, so any verb can land
-     * here. Adding {@code method = GET} to "clean up the documentation" would
-     * break the fallback of every POST, PATCH and DELETE — the docs would look
-     * better and the breaker would stop answering in half the cases.
+     * Handles a circuit-breaker forward while preserving its original method.
+     *
+     * @param serviceId shared fallback path value
+     * @param exchange current server exchange containing the resolved route
+     * @return completion signal for the fallback response
      */
     @Operation(summary = "INTERNO - destino del circuit breaker",
                description = """
@@ -88,10 +86,11 @@ public class FallbackController {
     }
 
     /**
-     * The serviceId it was going to be routed to. Naming it matters: it is the
-     * 503 a team sees when its micro is on the allowlist but has no instances
-     * up, and telling them "the service 'servicio' is not responding" sends
-     * them looking for a service that does not exist.
+     * Resolves the actual destination from the routed exchange.
+     *
+     * @param exchange current server exchange containing the resolved route
+     * @param fallbackPathVariable fallback value when no route host is present
+     * @return lower-case route host or the fallback path value
      */
     private String realDestination(ServerWebExchange exchange, String fallbackPathVariable) {
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
