@@ -1,4 +1,4 @@
-ackage ar.edu.utn.frc.tup.p4.apigateway.ratelimit.impl;
+package ar.edu.utn.frc.tup.p4.apigateway.ratelimit.impl;
 
 import org.junit.jupiter.api.Test;
 
