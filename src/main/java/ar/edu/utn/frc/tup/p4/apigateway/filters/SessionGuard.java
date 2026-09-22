@@ -29,18 +29,12 @@ import java.time.Duration;
 @Component
 public class SessionGuard implements WebFilter, Ordered {
 
-    /** Position of this filter in the gateway pipeline. */
-    public static final int ORDER = 0;
-
-    /** Retry-After advertised when Redis cannot confirm the session. */
-    private static final Duration UNVERIFIABLE_RETRY_AFTER = Duration.ofSeconds(5);
-
     private final SessionValidator validator;
     private final PublicRouteMatcher publicRoutes;
 
-    public SessionGuard(SessionValidator sessionValidator, PublicRouteMatcher publicRouteMatcher) {
-        this.validator = sessionValidator;
-        this.publicRoutes = publicRouteMatcher;
+    public SessionGuard(SessionValidator validator, PublicRouteMatcher publicRoutes) {
+        this.validator = validator;
+        this.publicRoutes = publicRoutes;
     }
 
     @Override
@@ -97,7 +91,7 @@ public class SessionGuard implements WebFilter, Ordered {
                     case UNVERIFIABLE -> ProblemDetails.withRetryAfter(exchange,
                             HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.SERVICE_UNAVAILABLE,
                             "Could not verify the session",
-                            "Try again in a few seconds.", UNVERIFIABLE_RETRY_AFTER);
+                            "Try again in a few seconds.", Duration.ofSeconds(5));
                 });
     }
 
@@ -111,7 +105,5 @@ public class SessionGuard implements WebFilter, Ordered {
      * the GlobalFilter pipeline of routing (@Order(1) to @Order(8)).
      */
     @Override
-    public int getOrder() {
-        return ORDER;
-    }
+    public int getOrder() { return 0; }
 }

@@ -38,25 +38,6 @@ import java.util.UUID;
 @Component
 public class CorrelationIdFilter implements GlobalFilter, Ordered {
 
-    /** Position of this filter in the gateway pipeline. */
-
-    public static final int ORDER = 10;
-
-    /** Position of the trace id in {@code version-traceId-spanId-flags}. */
-    private static final int TRACE_ID_INDEX = 1;
-
-    /** Length of the trace id, in hex characters. */
-    private static final int TRACE_ID_HEX_LENGTH = 32;
-
-    /** Position of the span id in {@code version-traceId-spanId-flags}. */
-    private static final int SPAN_ID_INDEX = 2;
-
-    /** Length of the span id, in hex characters. */
-    private static final int SPAN_ID_HEX_LENGTH = 16;
-
-    /** Version, trace id and span id must be present. */
-    private static final int MIN_TRACEPARENT_PARTS = 3;
-
     public static final String CTX_REQUEST_ID = "requestId";
     public static final String CTX_TRACE_ID = "traceId";
     public static final String CTX_SPAN_ID = "spanId";
@@ -100,31 +81,25 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
 
     /** W3C Trace Context: `00-{traceId 32 hex}-{spanId 16 hex}-{flags}`. */
     private static String traceparentTraceId(String traceparent) {
-        return part(traceparent, TRACE_ID_INDEX, TRACE_ID_HEX_LENGTH);
+        return part(traceparent, 1, 32);
     }
 
     private static String traceparentSpanId(String traceparent) {
-        return part(traceparent, SPAN_ID_INDEX, SPAN_ID_HEX_LENGTH);
+        return part(traceparent, 2, 16);
     }
 
     private static String part(String traceparent, int index, int length) {
-        if (traceparent == null) {
-            return "";
-        }
+        if (traceparent == null) return "";
         String[] parts = traceparent.split("-");
-        if (parts.length < MIN_TRACEPARENT_PARTS) {
-            return "";
-        }
+        if (parts.length < 3) return "";
         String p = parts[index];
-        if (p.length() != length || !p.matches("[0-9a-fA-F]{" + length + "}")) {
-            return "";
-        }
+        if (p.length() != length || !p.matches("[0-9a-fA-F]{" + length + "}")) return "";
         return p;
     }
 
     private static String newTraceparent() {
-        byte[] trace = new byte[TRACE_ID_HEX_LENGTH / 2];
-        byte[] span = new byte[SPAN_ID_HEX_LENGTH / 2];
+        byte[] trace = new byte[16];
+        byte[] span = new byte[8];
         RANDOM.nextBytes(trace);
         RANDOM.nextBytes(span);
         HexFormat hex = HexFormat.of();
@@ -144,8 +119,5 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         return incoming;
     }
 
-    @Override
-    public int getOrder() {
-        return ORDER;
-    }
+    @Override public int getOrder() { return 10; }
 }

@@ -39,16 +39,13 @@ import java.util.Map;
 @Component
 public class AccountStateGuard implements GlobalFilter, Ordered {
 
-    /** Position of this filter in the gateway pipeline. */
-    public static final int ORDER = 50;
-
-    private static final Logger LOG = LoggerFactory.getLogger(AccountStateGuard.class);
+    private static final Logger log = LoggerFactory.getLogger(AccountStateGuard.class);
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
 
     private final AccountGateProperties gate;
 
-    public AccountStateGuard(AccountGateProperties accountGateProperties) {
-        this.gate = accountGateProperties;
+    public AccountStateGuard(AccountGateProperties gate) {
+        this.gate = gate;
     }
 
     @Override
@@ -69,7 +66,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         // users-service that does not emit them yet: it is rejected, and the
         // log names which one is missing.
         if (est == null || pwd == null || onb == null) {
-            LOG.warn("JWT_REJECTED reason=claim-missing claim={} sub={}",
+            log.warn("JWT_REJECTED reason=claim-missing claim={} sub={}",
                     est == null ? "est" : pwd == null ? "pwd" : "onb", jwt.getSubject());
             return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
                     ErrorTypes.NOT_AUTHENTICATED, "Not authenticated",
@@ -77,33 +74,18 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         }
 
         boolean enabled = "ACTIVE".equals(est) && !pwd && !onb;
-        if (enabled || isExempt(exchange)) {
+        if (enabled) {
             return chain.filter(exchange);
         }
-        return rejectDisabled(exchange, est, pwd);
-    }
 
-    /**
-     * A disabled account can only talk to the exempt prefixes.
-     *
-     * @param exchange the current request
-     * @return whether the request path starts with an exempt prefix
-     */
-    private boolean isExempt(ServerWebExchange exchange) {
+        // Not enabled: it can only talk to the exempt prefixes.
         String path = exchange.getRequest().getPath().value();
-        return gate.exemptPrefixes().stream()
+        boolean exempt = gate.exemptPrefixes().stream()
                 .anyMatch(prefix -> MATCHER.match(prefix, path));
-    }
+        if (exempt) {
+            return chain.filter(exchange);
+        }
 
-    /**
-     * Rejects a disabled account with the reason that applies first.
-     *
-     * @param exchange the current request
-     * @param est the account status claim
-     * @param pwd whether a password change is pending
-     * @return the 403 problem response
-     */
-    private Mono<Void> rejectDisabled(ServerWebExchange exchange, String est, boolean pwd) {
         // The SAME types users-service returns from its fine gates, so the
         // frontend has a single handling branch.
         if (!"ACTIVE".equals(est)) {
@@ -127,6 +109,6 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        return ORDER;
+        return 50;
     }
 }

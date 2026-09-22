@@ -45,17 +45,7 @@ import java.util.Locale;
 @Component
 public class BulkheadFilter implements GlobalFilter, Ordered {
 
-    /** Position of this filter in the gateway pipeline. */
-
-    public static final int ORDER = 90;
-
-    /** Idle time after which a destination's bulkhead is evicted. */
-    private static final Duration IDLE_EVICTION = Duration.ofMinutes(10);
-
-    /** Upper bound on the number of destinations kept in memory. */
-    private static final int MAX_DESTINATIONS = 1000;
-
-    private static final Logger LOG = LoggerFactory.getLogger(BulkheadFilter.class);
+    private static final Logger log = LoggerFactory.getLogger(BulkheadFilter.class);
 
     private final BulkheadProperties props;
     private final ResilienceProperties resilience;
@@ -68,20 +58,18 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
      * reference.
      */
     private final Cache<String, Bulkhead> byDestination = Caffeine.newBuilder()
-            .expireAfterAccess(IDLE_EVICTION)
-            .maximumSize(MAX_DESTINATIONS)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .maximumSize(1000)
             .build();
 
-    public BulkheadFilter(BulkheadProperties bulkheadProperties, ResilienceProperties resilienceProperties) {
-        this.props = bulkheadProperties;
-        this.resilience = resilienceProperties;
+    public BulkheadFilter(BulkheadProperties props, ResilienceProperties resilience) {
+        this.props = props;
+        this.resilience = resilience;
     }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (!props.enabled()) {
-            return chain.filter(exchange);
-        }
+        if (!props.enabled()) return chain.filter(exchange);
 
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
         if (route == null || route.getUri().getHost() == null) {
@@ -95,7 +83,7 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
         return chain.filter(exchange)
                 .transformDeferred(BulkheadOperator.of(bulkheadFor(destination)))
                 .onErrorResume(BulkheadFullException.class, e -> {
-                    LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
+                    log.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
                             destination, props.maxConcurrentCalls());
                     return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
                             ErrorTypes.SERVICE_UNAVAILABLE, "Service unavailable",
@@ -112,8 +100,5 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
                 .build()));
     }
 
-    @Override
-    public int getOrder() {
-        return ORDER;
-    }
+    @Override public int getOrder() { return 90; }
 }

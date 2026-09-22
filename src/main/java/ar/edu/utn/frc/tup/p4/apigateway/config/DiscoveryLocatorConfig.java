@@ -25,16 +25,14 @@ import java.util.Locale;
 @Configuration
 public class DiscoveryLocatorConfig {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DiscoveryLocatorConfig.class);
+    private static final Logger log = LoggerFactory.getLogger(DiscoveryLocatorConfig.class);
 
     /** Infrastructure services: routing them through the Gateway is a loop. */
     private static final List<String> FORBIDDEN = List.of("api-gateway", "eureka-server");
 
     private final GatewayRoutingProperties props;
 
-    public DiscoveryLocatorConfig(GatewayRoutingProperties routingProperties) {
-        this.props = routingProperties;
-    }
+    public DiscoveryLocatorConfig(GatewayRoutingProperties props) { this.props = props; }
 
     /** Called from tests and from Spring at startup. That is why it is public. */
     @PostConstruct
@@ -47,6 +45,6 @@ public class DiscoveryLocatorConfig {
                         + "routing the infrastructure through the Gateway produces a loop.");
             }
         }
-        LOG.info("Routing allowlist: {}", props.allowlist());
+        log.info("Routing allowlist: {}", props.allowlist());
     }
 }

@@ -34,13 +34,10 @@ import reactor.core.publisher.Mono;
  * path via {@link FallbackController}.
  */
 @Component
-@Order(GatewayErrorHandler.ORDER)
+@Order(-2)
 public class GatewayErrorHandler implements WebExceptionHandler {
 
-    /** Just ahead of {@code DefaultErrorWebExceptionHandler}, which is at -1. */
-    public static final int ORDER = -2;
-
-    private static final Logger LOG = LoggerFactory.getLogger(GatewayErrorHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(GatewayErrorHandler.class);
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
@@ -59,7 +56,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
         // exception types and messages, which differ per connector and per
         // platform and would silently stop matching.
         if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
-            LOG.debug("CLIENT_DISCONNECTED {} {}", exchange.getRequest().getMethod(),
+            log.debug("CLIENT_DISCONNECTED {} {}", exchange.getRequest().getMethod(),
                     exchange.getRequest().getPath().value(), ex);
             return Mono.empty();
         }
@@ -67,7 +64,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
         // Boot's handler is no longer reached, so nobody downstream will log
         // this. The stack trace of an unexpected 500 is the only evidence there
         // is of why it happened: it goes to the log, never to the body.
-        LOG.error("UNEXPECTED_ERROR {} {}", exchange.getRequest().getMethod(),
+        log.error("UNEXPECTED_ERROR {} {}", exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value(), ex);
 
         return ProblemDetails.write(exchange, HttpStatus.INTERNAL_SERVER_ERROR,

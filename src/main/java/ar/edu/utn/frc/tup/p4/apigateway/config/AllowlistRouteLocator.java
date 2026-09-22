@@ -33,9 +33,7 @@ public class AllowlistRouteLocator {
 
     private final GatewayRoutingProperties props;
 
-    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
-        this.props = routingProperties;
-    }
+    public AllowlistRouteLocator(GatewayRoutingProperties props) { this.props = props; }
 
     /**
      * Bean that Spring Cloud Gateway consumes to build the route table.

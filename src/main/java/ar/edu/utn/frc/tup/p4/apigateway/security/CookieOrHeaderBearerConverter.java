@@ -43,8 +43,8 @@ public class CookieOrHeaderBearerConverter implements ServerAuthenticationConver
 
     private final PublicRouteMatcher publicRoutes;
 
-    public CookieOrHeaderBearerConverter(PublicRouteMatcher publicRouteMatcher) {
-        this.publicRoutes = publicRouteMatcher;
+    public CookieOrHeaderBearerConverter(PublicRouteMatcher publicRoutes) {
+        this.publicRoutes = publicRoutes;
     }
 
     @Override

@@ -2,9 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.security;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 
@@ -18,24 +16,22 @@ import org.springframework.security.oauth2.jwt.JwtClaimNames;
  */
 public class IssuerValidator implements OAuth2TokenValidator<Jwt> {
 
-    private static final Logger LOG = LoggerFactory.getLogger(IssuerValidator.class);
+    private static final Logger log = LoggerFactory.getLogger(IssuerValidator.class);
 
     private final String expected;
 
-    public IssuerValidator(String expectedIssuer) {
-        this.expected = expectedIssuer;
-    }
+    public IssuerValidator(String expected) { this.expected = expected; }
 
     @Override
     public OAuth2TokenValidatorResult validate(Jwt jwt) {
         String iss = jwt.getClaimAsString(JwtClaimNames.ISS);
 
         if (iss == null) {
-            LOG.warn("JWT_REJECTED reason=claim-missing claim=iss");
+            log.warn("JWT_REJECTED reason=claim-missing claim=iss");
             return failure("Token does not declare an issuer.");
         }
         if (!expected.equals(iss)) {
-            LOG.warn("JWT_REJECTED reason=claim-invalid claim=iss expected={} received={}",
+            log.warn("JWT_REJECTED reason=claim-invalid claim=iss expected={} received={}",
                     expected, iss);
             return failure("Unrecognized issuer.");
         }

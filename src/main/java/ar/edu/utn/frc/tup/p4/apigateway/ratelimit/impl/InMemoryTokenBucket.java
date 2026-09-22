@@ -19,20 +19,7 @@ public class InMemoryTokenBucket implements TokenBucket {
     /** Maximum wait that is advertised: beyond that it is not a Retry-After, it is a "come back tomorrow". */
     private static final Duration MAX_ADVERTISED_WAIT = Duration.ofSeconds(60);
 
-    /** Idle time after which a bucket is evicted. */
-    private static final Duration IDLE_EVICTION = Duration.ofMinutes(10);
-
-    /** Upper bound on the number of buckets kept in memory. */
-    private static final int MAX_BUCKETS = 100_000;
-
-    /** Nanoseconds in a minute, as a double for the refill arithmetic. */
-    private static final double NANOS_PER_MINUTE = Duration.ofMinutes(1).toNanos();
-
-    /** Seconds in a minute, as a double for the wait arithmetic. */
-    private static final double SECONDS_PER_MINUTE = Duration.ofMinutes(1).toSeconds();
-
-    /** What a single request consumes. */
-    private static final double ONE_TOKEN = 1;
+    private record State(double tokens, long lastNanos, int capacity, int refillPerMinute) { }
 
     /**
      * With EVICTION: an entry per key (route|IP) that nobody cleans is a slow
@@ -42,11 +29,9 @@ public class InMemoryTokenBucket implements TokenBucket {
      * a key that has not been seen in 10 minutes.
      */
     private final Cache<String, State> buckets = Caffeine.newBuilder()
-            .expireAfterAccess(IDLE_EVICTION)
-            .maximumSize(MAX_BUCKETS)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .maximumSize(100_000)
             .build();
-
-    private record State(double tokens, long lastNanos, int capacity, int refillPerMinute) { }
 
     @Override
     public boolean consume(String key, int capacity, int refillPerMinute) {
@@ -59,9 +44,9 @@ public class InMemoryTokenBucket implements TokenBucket {
             double available = previous == null
                     ? capacity
                     : Math.min(capacity,
-                        previous.tokens() + (now - previous.lastNanos()) / NANOS_PER_MINUTE * refillPerMinute);
-            allowed[0] = available >= ONE_TOKEN;
-            return new State(allowed[0] ? available - ONE_TOKEN : available, now, capacity, refillPerMinute);
+                        previous.tokens() + (now - previous.lastNanos()) / 60_000_000_000.0 * refillPerMinute);
+            allowed[0] = available >= 1;
+            return new State(allowed[0] ? available - 1 : available, now, capacity, refillPerMinute);
         });
         return allowed[0];
     }
@@ -78,11 +63,11 @@ public class InMemoryTokenBucket implements TokenBucket {
         }
         long elapsedNanos = Math.max(0, System.nanoTime() - s.lastNanos());
         double available = Math.min(s.capacity(),
-                s.tokens() + elapsedNanos / NANOS_PER_MINUTE * s.refillPerMinute());
-        if (available >= ONE_TOKEN) {
+                s.tokens() + elapsedNanos / 60_000_000_000.0 * s.refillPerMinute());
+        if (available >= 1) {
             return Duration.ofSeconds(1);
         }
-        long seconds = (long) Math.ceil((ONE_TOKEN - available) / s.refillPerMinute() * SECONDS_PER_MINUTE);
-        return Duration.ofSeconds(Math.min(Math.max(seconds, 1), MAX_ADVERTISED_WAIT.toSeconds()));
+        long segundos = (long) Math.ceil((1 - available) / s.refillPerMinute() * 60);
+        return Duration.ofSeconds(Math.min(Math.max(segundos, 1), MAX_ADVERTISED_WAIT.toSeconds()));
     }
 }

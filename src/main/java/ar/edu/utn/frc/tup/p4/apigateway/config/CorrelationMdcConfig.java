@@ -71,31 +71,31 @@ public class CorrelationMdcConfig {
      */
     static final class MdcKeyAccessor implements ThreadLocalAccessor<String> {
 
-        private final String contextKey;
+        private final String key;
 
         MdcKeyAccessor(String key) {
-            this.contextKey = key;
+            this.key = key;
         }
 
         @Override
         public Object key() {
-            return contextKey;
+            return key;
         }
 
         @Override
         public String getValue() {
-            return MDC.get(contextKey);
+            return MDC.get(key);
         }
 
         @Override
         public void setValue(String value) {
-            MDC.put(contextKey, value);
+            MDC.put(key, value);
         }
 
         /** Leaving the scope: clean, or the id leaks into the next request. */
         @Override
         public void setValue() {
-            MDC.remove(contextKey);
+            MDC.remove(key);
         }
     }
 }
