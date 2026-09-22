@@ -4,16 +4,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 
 /**
- * THE definition of "public route", in one single place.
- *
- * <p>It used to live in two languages with two semantics: {@code SecurityConfig}
- * with Ant and {@code PublicRouteGuard} splitting the path by "/" and looking
- * at the fourth segment. Two matchers for the same concept diverge at the
- * edges (trailing slash, empty segments, uppercase): changing one but not the
- * other opens a gap in one direction or another. Now both consume this.
- *
- * <p>The rate-limit's {@code expensive-routes} are ANOTHER thing (an operator
- * list, not the §5 public convention) and keep their own matcher.
+ * Single definition of public route patterns across the gateway.
+ * Subclasses may extend this component to customize route matching.
  */
 @Component
 public class PublicRouteMatcher {
@@ -21,8 +13,16 @@ public class PublicRouteMatcher {
     /** The §5 convention: /api/{name}/public/**. SecurityConfig uses it too. */
     public static final String API_PUBLIC_PATTERN = "/api/*/public/**";
 
+    /** Ant path matcher instance for evaluating route patterns. */
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
 
+    /**
+     * Evaluates whether the given path matches any configured public pattern.
+     * Subclasses may safely override this method to customize route matching.
+     *
+     * @param path the request path to evaluate
+     * @return {@code true} if the path is public, {@code false} otherwise
+     */
     public boolean isPublic(String path) {
         if (path == null) {
             return false;
