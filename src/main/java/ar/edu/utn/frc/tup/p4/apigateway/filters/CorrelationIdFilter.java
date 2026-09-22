@@ -14,33 +14,64 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 /**
- * Pipeline step 2 · @Order(10).
- *
- * An INCOMING `traceparent` is accepted (W3C Trace Context): if another service
- * started the trace, overwriting it splits the trail in two right at the edge.
- * That is why `traceparent` is NOT in `remove-request-headers` in
- * application.yml, unlike the five identity headers.
- *
- * The context propagates through the **Reactor context**, not MDC/ThreadLocal:
- * in WebFlux a request hops between threads and a ThreadLocal is lost.
- *
- * The `traceId` and `spanId` derive from the `traceparent` — the same value
- * travels downstream and is what the microservices put in their logs
- * (RequestLogFilter in users-service). This filter publishes all three ids into
- * the Reactor context; CorrelationMdcConfig turns them into MDC around each
- * signal, so the logback pattern prints them in the gateway's own line.
- *
- * <p>Both incoming ids are UNTRUSTED input: they go into the response headers,
- * the MDC (logs) and downstream. Anything that is not shaped like an id is
- * discarded and regenerated — accepting it verbatim allows log-line injection
- * and breaks trace correlation with a malformed `traceparent`.
+ * Pipeline step 2 - {@code @Order(10)}. Accepts an incoming {@code traceparent}
+ * instead of overwriting it, and publishes the request, trace and span ids
+ * into the Reactor context so {@code CorrelationMdcConfig} can bridge them
+ * into MDC. Both incoming ids are untrusted input: anything that does not
+ * match the expected shape is discarded and regenerated.
  */
 @Component
 public class CorrelationIdFilter implements GlobalFilter, Ordered {
 
+    // An INCOMING traceparent is accepted (W3C Trace Context): if another
+    // service started the trace, overwriting it splits the trail in two right
+    // at the edge. That is why traceparent is NOT in remove-request-headers in
+    // application.yml, unlike the five identity headers.
+    //
+    // The context propagates through the Reactor context, not MDC/ThreadLocal:
+    // in WebFlux a request hops between threads and a ThreadLocal is lost.
+    //
+    // The traceId and spanId derive from the traceparent - the same value
+    // travels downstream and is what the microservices put in their logs
+    // (RequestLogFilter in users-service). This filter publishes all three ids
+    // into the Reactor context; CorrelationMdcConfig turns them into MDC
+    // around each signal, so the logback pattern prints them in the gateway's
+    // own line.
+    //
+    // Both incoming ids are UNTRUSTED input: they go into the response
+    // headers, the MDC (logs) and downstream. Anything that is not shaped
+    // like an id is discarded and regenerated - accepting it verbatim allows
+    // log-line injection and breaks trace correlation with a malformed
+    // traceparent.
+
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 10;
+
+    /** Position of the trace id in {@code version-traceId-spanId-flags}. */
+    private static final int TRACE_ID_INDEX = 1;
+
+    /** Length of the trace id, in hex characters. */
+    private static final int TRACE_ID_HEX_LENGTH = 32;
+
+    /** Position of the span id in {@code version-traceId-spanId-flags}. */
+    private static final int SPAN_ID_INDEX = 2;
+
+    /** Length of the span id, in hex characters. */
+    private static final int SPAN_ID_HEX_LENGTH = 16;
+
+    /** Version, trace id and span id must be present. */
+    private static final int MIN_TRACEPARENT_PARTS = 3;
+
+    /** Reactor context key for the request id. */
     public static final String CTX_REQUEST_ID = "requestId";
+
+    /** Reactor context key for the trace id. */
     public static final String CTX_TRACE_ID = "traceId";
+
+    /** Reactor context key for the span id. */
     public static final String CTX_SPAN_ID = "spanId";
+
+    /** Source of randomness for generated trace and span ids. */
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
@@ -55,6 +86,14 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
     private static final java.util.regex.Pattern TRACEPARENT_PATTERN =
             java.util.regex.Pattern.compile("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
 
+    /**
+     * Accepts or regenerates the request id and {@code traceparent}, and
+     * publishes both plus the derived trace/span ids into the Reactor context.
+     *
+     * @param exchange the current server exchange
+     * @param chain the rest of the filter chain
+     * @return the completion of the request handling
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String requestId = validOrGenerated(
@@ -79,27 +118,38 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
                         CTX_SPAN_ID, traceparentSpanId(traceparent)));
     }
 
-    /** W3C Trace Context: `00-{traceId 32 hex}-{spanId 16 hex}-{flags}`. */
+    /**
+     * W3C Trace Context: {@code 00-{traceId 32 hex}-{spanId 16 hex}-{flags}}.
+     *
+     * @param traceparent the raw {@code traceparent} header value
+     * @return the trace id, or an empty string when it cannot be extracted
+     */
     private static String traceparentTraceId(String traceparent) {
-        return part(traceparent, 1, 32);
+        return part(traceparent, TRACE_ID_INDEX, TRACE_ID_HEX_LENGTH);
     }
 
     private static String traceparentSpanId(String traceparent) {
-        return part(traceparent, 2, 16);
+        return part(traceparent, SPAN_ID_INDEX, SPAN_ID_HEX_LENGTH);
     }
 
     private static String part(String traceparent, int index, int length) {
-        if (traceparent == null) return "";
+        if (traceparent == null) {
+            return "";
+        }
         String[] parts = traceparent.split("-");
-        if (parts.length < 3) return "";
+        if (parts.length < MIN_TRACEPARENT_PARTS) {
+            return "";
+        }
         String p = parts[index];
-        if (p.length() != length || !p.matches("[0-9a-fA-F]{" + length + "}")) return "";
+        if (p.length() != length || !p.matches("[0-9a-fA-F]{" + length + "}")) {
+            return "";
+        }
         return p;
     }
 
     private static String newTraceparent() {
-        byte[] trace = new byte[16];
-        byte[] span = new byte[8];
+        byte[] trace = new byte[TRACE_ID_HEX_LENGTH / 2];
+        byte[] span = new byte[SPAN_ID_HEX_LENGTH / 2];
         RANDOM.nextBytes(trace);
         RANDOM.nextBytes(span);
         HexFormat hex = HexFormat.of();
@@ -119,5 +169,11 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         return incoming;
     }
 
-    @Override public int getOrder() { return 10; }
+    /**
+     * @return {@value #ORDER}, this filter's position in the gateway pipeline
+     */
+    @Override
+    public int getOrder() {
+        return ORDER;
+    }
 }
