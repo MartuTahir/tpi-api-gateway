@@ -35,7 +35,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
     private static final Logger LOG = LoggerFactory.getLogger(AccountStateGuard.class);
     /** Ant matcher for the exempt prefixes. */
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
-    /** Pipeline position: after SessionGuard(40), before RateLimitFilter(60). */
+    /** Pipeline position: after PrivateRouteGuard (40), before ServiceAudienceFilter (60). */
     private static final int ORDER = 50;
 
     /** Account gate properties (exempt prefixes). */
@@ -119,7 +119,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
 
     /**
      * The lower order value runs first; 50 places this guard after
-     * PrivateRouteGuard (30) and before RateLimitFilter (80).
+     * PrivateRouteGuard (40) and before ServiceAudienceFilter (60).
      *
      * @return the filter order
      */
