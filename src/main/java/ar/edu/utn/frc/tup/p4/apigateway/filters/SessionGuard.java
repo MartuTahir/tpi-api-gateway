@@ -29,14 +29,34 @@ import java.time.Duration;
 @Component
 public class SessionGuard implements WebFilter, Ordered {
 
+    /** DEC-01: retry window advertised when Redis cannot be reached. */
+    private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
+
+    /** Validates the session id against Redis. */
     private final SessionValidator validator;
+
+    /** Decides which routes need no token at all. */
     private final PublicRouteMatcher publicRoutes;
 
-    public SessionGuard(SessionValidator validator, PublicRouteMatcher publicRoutes) {
-        this.validator = validator;
-        this.publicRoutes = publicRoutes;
+    /**
+     * Creates the guard with the session validator and the public route matcher.
+     *
+     * @param sessionValidator the validator that checks the sid against Redis
+     * @param routeMatcher the matcher that reports which routes are public
+     */
+    public SessionGuard(SessionValidator sessionValidator, PublicRouteMatcher routeMatcher) {
+        this.validator = sessionValidator;
+        this.publicRoutes = routeMatcher;
     }
 
+    /**
+     * Skips public routes and, for the rest, rejects the request when the sid
+     * is superseded or closed, or when Redis cannot be reached (503).
+     *
+     * @param exchange the current server exchange
+     * @param chain the rest of the filter chain
+     * @return the completion of the request handling
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         // Same as PrivateRouteGuard/AccountStateGuard: a public route does not
@@ -91,19 +111,20 @@ public class SessionGuard implements WebFilter, Ordered {
                     case UNVERIFIABLE -> ProblemDetails.withRetryAfter(exchange,
                             HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.SERVICE_UNAVAILABLE,
                             "Could not verify the session",
-                            "Try again in a few seconds.", Duration.ofSeconds(5));
+                            "Try again in a few seconds.", RETRY_AFTER);
                 });
     }
 
     /**
-     * After the authentication chain: it needs the already-validated Jwt in the
-     * SecurityContext. Security's chain runs at -100
-     * (SecurityWebFiltersOrder), so any higher value works; 0 leaves room if
-     * something needs to be interleaved before it.
+     * After the authentication chain: it needs the already-validated Jwt in
+     * the SecurityContext, and Security's chain runs at -100.
      *
-     * Note: this is the WebFilter ordering, which is a DIFFERENT ordering from
-     * the GlobalFilter pipeline of routing (@Order(1) to @Order(8)).
+     * @return 0, the WebFilter order that leaves room to interleave guards
      */
     @Override
-    public int getOrder() { return 0; }
+    public int getOrder() {
+        // Note: this is the WebFilter ordering, which is a DIFFERENT ordering
+        // from the GlobalFilter pipeline of routing (@Order(1) to @Order(8)).
+        return 0;
+    }
 }
