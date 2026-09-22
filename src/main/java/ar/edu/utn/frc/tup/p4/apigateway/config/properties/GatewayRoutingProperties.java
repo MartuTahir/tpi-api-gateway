@@ -14,15 +14,12 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                                        String pathPrefix) {
 
     /**
-     * users-service -> "users". The derivation from the spec, in one place.
+     * Converts a service identifier into its public path segment.
+     * The reverse conversion is intentionally unsupported because not every
+     * identifier must end with the configured service suffix.
      *
-     * <p>The ONLY derivation that exists, and it goes in ONE direction. The
-     * inverse (segment -> serviceId) is not there and must not be: rebuilding
-     * it forces the assumption that every serviceId ends in {@code -service},
-     * and a team registering as plain {@code cursos} breaks that round trip
-     * without anything warning. Where the resolved destination is needed —
-     * {@code ServiceAudienceFilter} — it is read from the route's host, which
-     * is the exact serviceId of the allowlist.
+     * @param serviceId service identifier from discovery
+     * @return normalized public path segment
      */
     public String serviceIdToPathSegment(String serviceId) {
         return serviceId.toLowerCase(Locale.ROOT).replace(serviceIdSuffix, "");

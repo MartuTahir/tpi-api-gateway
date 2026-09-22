@@ -27,11 +27,24 @@ import java.util.Locale;
  * post-routing, and that is why it can compare `aud` against the already
  * resolved serviceId.
  */
+// Stateless bean with no dependencies to inject.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 @Component
 public class ServiceAudienceFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(ServiceAudienceFilter.class);
+    /** Filter position after route resolution. */
+    private static final int FILTER_ORDER = 60;
 
+    /** Logger for service-token audience rejections. */
+    private static final Logger LOG = LoggerFactory.getLogger(ServiceAudienceFilter.class);
+
+    /**
+     * Validates a service token against the resolved route destination.
+     * Overrides must preserve fail-closed handling for unresolved routes.
+     * @param exchange current server exchange
+     * @param chain remaining gateway filter chain
+     * @return completion signal for the request
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
@@ -44,7 +57,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         if (route == null) {
             // Should not happen: RoutePredicateHandlerMapping sets it BEFORE the
             // GlobalFilter chain starts. If it does happen, fail closed.
-            log.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
+            LOG.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
             return reject(exchange, "Could not determine the destination.");
         }
 
@@ -53,12 +66,12 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         List<String> aud = jwt.getAudience();
 
         if (aud == null || aud.isEmpty()) {
-            log.warn("AUD_REJECTED reason=aud-missing client={} destination={}",
+            LOG.warn("AUD_REJECTED reason=aud-missing client={} destination={}",
                     jwt.getSubject(), destination);
             return reject(exchange, "The service token does not declare a destination.");
         }
         if (!aud.contains(destination)) {
-            log.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
+            LOG.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
                     jwt.getSubject(), aud, destination);
             return reject(exchange, "The token was not issued for this destination.");
         }
@@ -70,8 +83,15 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
                 ErrorTypes.INVALID_AUDIENCE, "Invalid audience", detail);
     }
 
+    /**
+     * Returns the filter position after route resolution.
+     * Overrides must keep this filter after routing and before downstream
+     * request dispatch.
+     *
+     * @return filter order
+     */
     @Override
     public int getOrder() {
-        return 60;
+        return FILTER_ORDER;
     }
 }
