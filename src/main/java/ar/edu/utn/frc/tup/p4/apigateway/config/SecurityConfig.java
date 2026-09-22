@@ -13,7 +13,10 @@ import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 
 import java.util.List;
@@ -21,20 +24,24 @@ import java.util.List;
 /**
  * Step 1 of the pipeline - the ONLY chain that authenticates.
  *
- * <p>DEC-44 - {@code iss} and {@code exp} are ALWAYS validated, without a
- * flag, inside the decoder. Both validators are truly SYNCHRONOUS: they read
- * nothing from the network. Session validation ({@code sid} against Redis)
- * does NOT go here — it is {@code SessionGuard}, a reactive WebFilter — for
- * the reason documented in {@code SessionValidator}.
- *
- * <p>R3 - zero {@code hasRole}/{@code hasAuthority}: everything private is
- * {@code authenticated()} and nothing more. The role is checked by the
- * destination.
+ * <p>DEC-44 - {@code iss} and {@code exp} are ALWAYS validated, without a flag,
+ * inside the decoder. Session validation ({@code sid} against Redis) does NOT
+ * go here: it is {@code SessionGuard}, a reactive WebFilter, for the reason
+ * documented in {@code SessionValidator}. R3 - zero
+ * {@code hasRole}/{@code hasAuthority}: everything private is
+ * {@code authenticated()} and nothing more.
  */
 @Configuration
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    /**
+     * Reactive decoder for RS256 JWTs from the configured JWK set URI.
+     *
+     * @param jwkSetUri the JWK set URI used to fetch the public verification keys
+     * @param props     the JWT properties holding the expected issuer
+     * @return the reactive JWT decoder
+     */
     @Bean
     ReactiveJwtDecoder jwtDecoder(
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,
@@ -51,6 +58,16 @@ public class SecurityConfig {
         return decoder;
     }
 
+    /**
+     * Builds the security filter chain: disables CSRF/basic/form login, opens
+     * the public, JWKS and docs paths, and enforces JWT authentication on
+     * everything else.
+     *
+     * @param http            the server HTTP security builder
+     * @param decoder         the decoder validating token signature, expiry and issuer
+     * @param bearerConverter converter that resolves the bearer token from cookie or header
+     * @return the configured security filter chain
+     */
     @Bean
     SecurityWebFilterChain chain(ServerHttpSecurity http, ReactiveJwtDecoder decoder,
                                   CookieOrHeaderBearerConverter bearerConverter) {

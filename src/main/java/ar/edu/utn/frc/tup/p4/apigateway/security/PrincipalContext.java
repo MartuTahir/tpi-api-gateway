@@ -13,12 +13,28 @@ import java.util.stream.Stream;
  * The identity ALREADY VALIDATED, in an immutable record. Everything that goes
  * out as a header is derived from here and only from here — never from an
  * incoming header.
+ *
+ * @param type                    the principal type (user or service)
+ * @param subject                 the subject identifier
+ * @param roles                   the claimed roles
+ * @param scopes                  the claimed scopes
+ * @param sid                     the session id (users only)
+ * @param accountStatus           the account status (users only)
+ * @param passwordChangeRequired  whether a password change is pending (users only)
+ * @param onboardingPending       whether onboarding is pending (users only)
+ * @param onBehalfOf              the original requester for service tokens
  */
 public record PrincipalContext(PrincipalType type, String subject, List<String> roles,
                                List<String> scopes, String sid, String accountStatus,
                                Boolean passwordChangeRequired, Boolean onboardingPending,
                                String onBehalfOf) {
 
+    /**
+     * Builds a principal context from an already validated JWT.
+     *
+     * @param jwt the validated token
+     * @return the principal context
+     */
     public static PrincipalContext from(Jwt jwt) {
         PrincipalType type = PrincipalType.from(jwt.getClaimAsString("type"));
         List<String> roles = normalize(jwt.getClaimAsStringList("roles"));
