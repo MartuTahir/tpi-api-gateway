@@ -14,7 +14,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Pipeline step 8 - @Order(7). Strips the five reserved identity headers,
+ * Pipeline step 8 - @Order(70). Strips the five reserved identity headers,
  * then injects the set derived only from the validated Jwt — never from the
  * incoming request itself.
  */
