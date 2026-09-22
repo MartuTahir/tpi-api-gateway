@@ -31,9 +31,9 @@ public class CachingSessionRepository implements SessionRepository {
     private final Cache<String, SessionState> cache;
 
     public CachingSessionRepository(
-            @Qualifier("redisSessionRepository") SessionRepository delegate,
+            @Qualifier("redisSessionRepository") SessionRepository redisSessionRepository,
             SessionCacheProperties props) {
-        this.delegate = delegate;
+        this.delegate = redisSessionRepository;
         this.cache = Caffeine.newBuilder()
                 .expireAfterWrite(props.ttl())
                 .maximumSize(props.maxSize())

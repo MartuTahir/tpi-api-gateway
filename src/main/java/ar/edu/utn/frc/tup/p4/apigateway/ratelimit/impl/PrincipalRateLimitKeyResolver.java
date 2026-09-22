@@ -37,9 +37,17 @@ import java.util.List;
 @Component
 public class PrincipalRateLimitKeyResolver implements RateLimitKeyResolver {
 
+    /** A CIDR is exactly "address/prefix-length". */
+    private static final int CIDR_PARTS = 2;
+
+    /** Keeps the low eight bits of a (signed) byte. */
+    private static final int OCTET_MASK = 0xFF;
+
     private final RateLimitProperties props;
 
-    public PrincipalRateLimitKeyResolver(RateLimitProperties props) { this.props = props; }
+    public PrincipalRateLimitKeyResolver(RateLimitProperties rateLimitProperties) {
+        this.props = rateLimitProperties;
+    }
 
     @Override
     public String resolve(ServerWebExchange exchange, String keyType) {
@@ -130,25 +138,25 @@ public class PrincipalRateLimitKeyResolver implements RateLimitKeyResolver {
     boolean matches(String ip, String cidr) {
         try {
             String[] parts = cidr.split("/");
-            if (parts.length != 2) {
+            if (parts.length != CIDR_PARTS) {
                 return false;
             }
             int bits = Integer.parseInt(parts[1].trim());
             byte[] network = InetAddress.getByName(parts[0].trim()).getAddress();
             byte[] address = InetAddress.getByName(ip.trim()).getAddress();
-            if (network.length != address.length || bits < 0 || bits > network.length * 8) {
+            if (network.length != address.length || bits < 0 || bits > network.length * Byte.SIZE) {
                 return false;
             }
-            int fullOctets = bits / 8;
+            int fullOctets = bits / Byte.SIZE;
             for (int i = 0; i < fullOctets; i++) {
                 if (network[i] != address[i]) {
                     return false;
                 }
             }
-            int remainder = bits % 8;
+            int remainder = bits % Byte.SIZE;
             if (remainder > 0) {
-                int mask = (0xFF << (8 - remainder)) & 0xFF;
-                if (((network[fullOctets] & 0xFF) & mask) != ((address[fullOctets] & 0xFF) & mask)) {
+                int mask = (OCTET_MASK << (Byte.SIZE - remainder)) & OCTET_MASK;
+                if (((network[fullOctets] & OCTET_MASK) & mask) != ((address[fullOctets] & OCTET_MASK) & mask)) {
                     return false;
                 }
             }

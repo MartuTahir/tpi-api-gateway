@@ -5,14 +5,14 @@ public enum PrincipalType {
     USER("user"),
     SERVICE("service");
 
-    private final String claim;
+    private final String claimValue;
 
     PrincipalType(String claim) {
-        this.claim = claim;
+        this.claimValue = claim;
     }
 
     public String claim() {
-        return claim;
+        return claimValue;
     }
 
     /**
@@ -22,12 +22,12 @@ public enum PrincipalType {
      * branch dies silently.
      */
     public boolean matches(String value) {
-        return claim.equals(value);
+        return claimValue.equals(value);
     }
 
     public static PrincipalType from(String value) {
         for (PrincipalType t : values()) {
-            if (t.claim.equals(value)) {
+            if (t.claimValue.equals(value)) {
                 return t;
             }
         }

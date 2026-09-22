@@ -7,6 +7,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
+import java.util.concurrent.TimeUnit;
 import reactor.core.publisher.Mono;
 
 /**
@@ -21,7 +22,10 @@ import reactor.core.publisher.Mono;
 @Component
 public class LoggingFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(LoggingFilter.class);
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 20;
+
+    private static final Logger LOG = LoggerFactory.getLogger(LoggingFilter.class);
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -30,12 +34,15 @@ public class LoggingFilter implements GlobalFilter, Ordered {
 
         return chain.filter(exchange).doFinally(signal -> {
             var status = exchange.getResponse().getStatusCode();
-            log.info("{} {} -> {} ({} ms)",
+            LOG.info("{} {} -> {} ({} ms)",
                     req.getMethod(), req.getPath().value(),
                     status == null ? "-" : status.value(),
-                    (System.nanoTime() - start) / 1_000_000);
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
         });
     }
 
-    @Override public int getOrder() { return 20; }
+    @Override
+    public int getOrder() {
+        return ORDER;
+    }
 }

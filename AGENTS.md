@@ -7,11 +7,13 @@ microservice.
 ## Getting started
 
 ```bash
-mvn test
+./mvnw test      # unit tests
+./mvnw verify    # + the *IT suites, Checkstyle and PMD
 ```
 
-Builds with **Java 21**. There is no `mvnw`. The tests use MockWebServer as the
-downstream target, so they do not need the stack running.
+Builds with **Java 21** through the Maven wrapper; no local Maven install is
+needed. The tests use MockWebServer as the downstream target, so they do not
+need the stack running.
 
 ## The pipeline, in order
 

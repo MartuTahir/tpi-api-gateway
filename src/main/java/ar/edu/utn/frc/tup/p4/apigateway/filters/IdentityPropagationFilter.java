@@ -28,7 +28,10 @@ import reactor.core.publisher.Mono;
 @Component
 public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(IdentityPropagationFilter.class);
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 70;
+
+    private static final Logger LOG = LoggerFactory.getLogger(IdentityPropagationFilter.class);
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -56,7 +59,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                 // No X-On-Behalf-Of header is created: users-service does not
                 // parse the JWT (DEC-08), so this log is the ONLY record of it.
                 if (principal.onBehalfOf() != null) {
-                    log.info("ON_BEHALF_OF service={} actor={} path={}",
+                    LOG.info("ON_BEHALF_OF service={} actor={} path={}",
                             principal.subject(), principal.onBehalfOf(),
                             exchange.getRequest().getPath().value());
                 }
@@ -73,6 +76,6 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        return 70;
+        return ORDER;
     }
 }

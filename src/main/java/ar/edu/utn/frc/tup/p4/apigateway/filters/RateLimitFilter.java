@@ -24,21 +24,27 @@ import reactor.core.publisher.Mono;
 @Component
 public class RateLimitFilter implements GlobalFilter, Ordered {
 
+    /** Position of this filter in the gateway pipeline. */
+
+    public static final int ORDER = 80;
+
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
 
     private final RateLimitProperties props;
     private final RateLimitKeyResolver resolve;
     private final TokenBucket bucket;
 
-    public RateLimitFilter(RateLimitProperties props, RateLimitKeyResolver resolve, TokenBucket bucket) {
-        this.props = props;
-        this.resolve = resolve;
-        this.bucket = bucket;
+    public RateLimitFilter(RateLimitProperties rateLimitProperties, RateLimitKeyResolver keyResolver, TokenBucket tokenBucket) {
+        this.props = rateLimitProperties;
+        this.resolve = keyResolver;
+        this.bucket = tokenBucket;
         validateThresholds();
     }
 
     private void validateThresholds() {
-        if (props.expensiveRoutes() == null) return;
+        if (props.expensiveRoutes() == null) {
+            return;
+        }
         props.expensiveRoutes().forEach(r -> {
             if (r.capacity() <= 0 || r.refillPerMinute() <= 0) {
                 throw new IllegalStateException(
@@ -50,12 +56,16 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (!props.enabled() || props.expensiveRoutes() == null) return chain.filter(exchange);
+        if (!props.enabled() || props.expensiveRoutes() == null) {
+            return chain.filter(exchange);
+        }
 
         String path = exchange.getRequest().getPath().value();
         var match = props.expensiveRoutes().stream()
                 .filter(r -> MATCHER.match(r.path(), path)).findFirst();
-        if (match.isEmpty()) return chain.filter(exchange);
+        if (match.isEmpty()) {
+            return chain.filter(exchange);
+        }
 
         var expensiveRoute = match.get();
         String key = expensiveRoute.path() + "|" + resolve.resolve(exchange, expensiveRoute.key());
@@ -70,5 +80,8 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
                 bucket.suggestedWait(key));
     }
 
-    @Override public int getOrder() { return 80; }
+    @Override
+    public int getOrder() {
+        return ORDER;
+    }
 }

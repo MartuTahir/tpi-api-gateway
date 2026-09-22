@@ -25,12 +25,14 @@ public class RedisSessionRepository implements SessionRepository {
 
     private final ReactiveStringRedisTemplate redis;
 
-    public RedisSessionRepository(ReactiveStringRedisTemplate redis) { this.redis = redis; }
+    public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate) {
+        this.redis = redisTemplate;
+    }
 
     @Override
     public Mono<SessionState> findSid(String userId) {
         return redis.opsForValue().get("session:" + userId)
-                .map(sid -> (SessionState) new SessionState.Active(sid))
+                .<SessionState>map(SessionState.Active::new)
                 .defaultIfEmpty(new SessionState.Absent())
                 .onErrorResume(e -> Mono.just(new SessionState.Unavailable(e)));
     }

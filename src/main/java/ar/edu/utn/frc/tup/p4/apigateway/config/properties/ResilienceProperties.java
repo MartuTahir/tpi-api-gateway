@@ -16,10 +16,13 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties(prefix = "gateway.resilience")
 public record ResilienceProperties(@Positive int breakerSlidingWindowSize,
-                                   @Positive @Max(100) int breakerFailureRateThreshold,
+                                   @Positive @Max(ResilienceProperties.MAX_PERCENT) int breakerFailureRateThreshold,
                                    Duration breakerWaitOpen,
                                    @Positive int breakerHalfOpenCalls,
                                    Duration timeLimiterTimeout,
                                    Duration bulkheadRetryAfter,
                                    Duration fallbackRetryAfter) {
+
+    /** Upper bound of a percentage threshold. */
+    public static final int MAX_PERCENT = 100;
 }

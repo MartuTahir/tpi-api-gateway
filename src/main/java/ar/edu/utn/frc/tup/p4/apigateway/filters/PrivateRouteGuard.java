@@ -31,8 +31,11 @@ import java.util.Optional;
 @Component
 public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 40;
+
     public static final String ATTR_JWT = "gateway.jwt";
-    private static final Logger log = LoggerFactory.getLogger(PrivateRouteGuard.class);
+    private static final Logger LOG = LoggerFactory.getLogger(PrivateRouteGuard.class);
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -59,7 +62,7 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
                     Jwt jwt = maybe.get();
                     String reason = checkShape(jwt, exchange);
                     if (reason != null) {
-                        log.warn("JWT_REJECTED reason={} sub={}", reason, jwt.getSubject());
+                        LOG.warn("JWT_REJECTED reason={} sub={}", reason, jwt.getSubject());
                         return reject(exchange);
                     }
                     exchange.getAttributes().put(ATTR_JWT, jwt);
@@ -126,6 +129,6 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        return 40;
+        return ORDER;
     }
 }

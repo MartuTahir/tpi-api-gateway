@@ -18,12 +18,15 @@ import reactor.core.publisher.Mono;
 @Component
 public class PublicRouteGuard implements GlobalFilter, Ordered {
 
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 30;
+
     public static final String ATTR_IS_PUBLIC = "gateway.isPublic";
 
     private final PublicRouteMatcher matcher;
 
-    public PublicRouteGuard(PublicRouteMatcher matcher) {
-        this.matcher = matcher;
+    public PublicRouteGuard(PublicRouteMatcher publicRouteMatcher) {
+        this.matcher = publicRouteMatcher;
     }
 
     @Override
@@ -35,6 +38,6 @@ public class PublicRouteGuard implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        return 30;
+        return ORDER;
     }
 }

@@ -39,11 +39,13 @@ public class SessionValidator {
     /** The decision, already translated. The filter maps it to a response. */
     public enum Decision { VALID, SUPERSEDED, CLOSED, UNVERIFIABLE }
 
-    private static final Logger log = LoggerFactory.getLogger(SessionValidator.class);
+    private static final Logger LOG = LoggerFactory.getLogger(SessionValidator.class);
 
     private final SessionRepository sessions;
 
-    public SessionValidator(SessionRepository sessions) { this.sessions = sessions; }
+    public SessionValidator(SessionRepository sessionRepository) {
+        this.sessions = sessionRepository;
+    }
 
     public Mono<Decision> verify(Jwt jwt) {
         if (!PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
@@ -52,22 +54,22 @@ public class SessionValidator {
 
         String sidToken = jwt.getClaimAsString("sid");
         if (sidToken == null) {
-            log.warn("JWT_REJECTED reason=claim-missing claim=sid");
+            LOG.warn("JWT_REJECTED reason=claim-missing claim=sid");
             return Mono.just(Decision.CLOSED);
         }
 
         return sessions.findSid(jwt.getSubject()).map(status -> switch (status) {
             case SessionState.Active v when v.sid().equals(sidToken) -> Decision.VALID;
             case SessionState.Active v -> {
-                log.warn("JWT_REJECTED reason=session-superseded sub={}", jwt.getSubject());
+                LOG.warn("JWT_REJECTED reason=session-superseded sub={}", jwt.getSubject());
                 yield Decision.SUPERSEDED;
             }
             case SessionState.Absent ignored -> {
-                log.warn("JWT_REJECTED reason=session-closed sub={}", jwt.getSubject());
+                LOG.warn("JWT_REJECTED reason=session-closed sub={}", jwt.getSubject());
                 yield Decision.CLOSED;
             }
             case SessionState.Unavailable nd -> {
-                log.error("SESSION_UNVERIFIABLE sub={} - Redis is not responding",
+                LOG.error("SESSION_UNVERIFIABLE sub={} - Redis is not responding",
                         jwt.getSubject(), nd.cause());
                 yield Decision.UNVERIFIABLE;
             }

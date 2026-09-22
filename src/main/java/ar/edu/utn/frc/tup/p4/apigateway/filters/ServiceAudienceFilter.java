@@ -30,7 +30,10 @@ import java.util.Locale;
 @Component
 public class ServiceAudienceFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(ServiceAudienceFilter.class);
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 60;
+
+    private static final Logger LOG = LoggerFactory.getLogger(ServiceAudienceFilter.class);
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -44,7 +47,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         if (route == null) {
             // Should not happen: RoutePredicateHandlerMapping sets it BEFORE the
             // GlobalFilter chain starts. If it does happen, fail closed.
-            log.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
+            LOG.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
             return reject(exchange, "Could not determine the destination.");
         }
 
@@ -53,12 +56,12 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         List<String> aud = jwt.getAudience();
 
         if (aud == null || aud.isEmpty()) {
-            log.warn("AUD_REJECTED reason=aud-missing client={} destination={}",
+            LOG.warn("AUD_REJECTED reason=aud-missing client={} destination={}",
                     jwt.getSubject(), destination);
             return reject(exchange, "The service token does not declare a destination.");
         }
         if (!aud.contains(destination)) {
-            log.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
+            LOG.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
                     jwt.getSubject(), aud, destination);
             return reject(exchange, "The token was not issued for this destination.");
         }
@@ -72,6 +75,6 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        return 60;
+        return ORDER;
     }
 }

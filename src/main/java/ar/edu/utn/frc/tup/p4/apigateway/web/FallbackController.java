@@ -32,8 +32,8 @@ public class FallbackController {
 
     private final ResilienceProperties resilience;
 
-    public FallbackController(ResilienceProperties resilience) {
-        this.resilience = resilience;
+    public FallbackController(ResilienceProperties resilienceProperties) {
+        this.resilience = resilienceProperties;
     }
 
     /**
