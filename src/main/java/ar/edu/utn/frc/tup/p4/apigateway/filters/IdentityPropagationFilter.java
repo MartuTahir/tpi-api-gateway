@@ -14,22 +14,35 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Pipeline step 8 - @Order(7).
- *
- * THE ORDER OF THE TWO OPERATIONS IS PART OF THE CONTRACT:
- *   1. FIRST strip the five reserved headers, wherever they came from.
- *      ALWAYS - public routes included, where there is no token to inject.
- *   2. THEN inject the set derived ONLY from the validated Jwt.
- *
- * A value is never copied from the incoming request into an identity header.
- * The only source is the Jwt. Inverting this, or skipping the strip on
- * public routes, and anyone is ADMIN by sending a header.
+ * Pipeline step 8 - @Order(70). Strips the five reserved identity headers,
+ * then injects the set derived only from the validated Jwt — never from the
+ * incoming request itself.
  */
 @Component
 public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(IdentityPropagationFilter.class);
+    // THE ORDER OF THE TWO OPERATIONS IS PART OF THE CONTRACT:
+    //   1. FIRST strip the five reserved headers, wherever they came from.
+    //      ALWAYS - public routes included, where there is no token to inject.
+    //   2. THEN inject the set derived ONLY from the validated Jwt.
+    //
+    // Inverting this, or skipping the strip on public routes, and anyone is
+    // ADMIN by sending a header.
 
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 70;
+
+    /** Logger for the on-behalf-of audit trail (DEC-10). */
+    private static final Logger LOG = LoggerFactory.getLogger(IdentityPropagationFilter.class);
+
+    /**
+     * Strips the reserved identity headers and, when a validated Jwt is
+     * present, injects the identity headers derived from it.
+     *
+     * @param exchange the current server exchange
+     * @param chain the rest of the filter chain
+     * @return the completion of the request handling
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
@@ -56,7 +69,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                 // No X-On-Behalf-Of header is created: users-service does not
                 // parse the JWT (DEC-08), so this log is the ONLY record of it.
                 if (principal.onBehalfOf() != null) {
-                    log.info("ON_BEHALF_OF service={} actor={} path={}",
+                    LOG.info("ON_BEHALF_OF service={} actor={} path={}",
                             principal.subject(), principal.onBehalfOf(),
                             exchange.getRequest().getPath().value());
                 }
@@ -71,8 +84,11 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
         return chain.filter(mutated);
     }
 
+    /**
+     * @return {@value #ORDER}, this filter's position in the gateway pipeline
+     */
     @Override
     public int getOrder() {
-        return 70;
+        return ORDER;
     }
 }
