@@ -10,36 +10,41 @@ import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Mono;
 
 /**
- * DEC-25 - in-PROCESS cache with a short TTL. It redefines "immediate
- * invalidation" from 0s to &lt;=3s: a deliberate departure from v5's text,
- * which said "without waiting the 10 min exp".
- *
- * <p>The risk it mitigates is NOT load: 120 concurrent users are ~1.200
- * GET/s against a Redis doing ~100.000 ops/s. It is AVAILABILITY: with
- * DEC-01 fail-closed, a dead Redis was a dead platform. With this cache, a
- * short Redis hiccup is absorbed and a dead Redis becomes a bounded
- * degradation, not a total outage.
- *
- * <p>{@link SessionState.Unavailable} is NOT cached: caching a Redis error
- * for 3s turns a hiccup into a guaranteed 3s outage.
+ * DEC-25 - in-process cache with a short TTL that absorbs Redis hiccups
+ * (fail-closed fallback). {@link SessionState.Unavailable} is intentionally
+ * NOT cached: caching a Redis failure would turn a hiccup into a guaranteed
+ * outage for the cache window.
  */
 @Repository
 @Primary
 public class CachingSessionRepository implements SessionRepository {
 
+    /** Underlying session repository queried on cache miss. */
     private final SessionRepository delegate;
+    /** Caffeine cache of resolved session states keyed by user id. */
     private final Cache<String, SessionState> cache;
 
+    /**
+     * Builds a Caffeine-backed cache in front of the given repository.
+     * @param sessionRepository Redis-backed repository used on cache miss.
+     * @param props             cache TTL and maximum size settings.
+     */
     public CachingSessionRepository(
-            @Qualifier("redisSessionRepository") SessionRepository delegate,
+            @Qualifier("redisSessionRepository") SessionRepository sessionRepository,
             SessionCacheProperties props) {
-        this.delegate = delegate;
+        this.delegate = sessionRepository;
         this.cache = Caffeine.newBuilder()
                 .expireAfterWrite(props.ttl())
                 .maximumSize(props.maxSize())
                 .build();
     }
 
+    /**
+     * Resolves the session state, hitting the cache first and falling back to
+     * the delegate. Overrides MUST keep the {@code Unavailable} exclusion.
+     * @param userId user identifier whose session is being resolved.
+     * @return a {@link Mono} emitting the resolved session state.
+     */
     @Override
     public Mono<SessionState> findSid(String userId) {
         SessionState cached = cache.getIfPresent(userId);

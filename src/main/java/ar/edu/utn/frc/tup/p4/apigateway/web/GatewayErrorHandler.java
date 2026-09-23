@@ -13,32 +13,25 @@ import org.springframework.web.util.DisconnectedClientHelper;
 import reactor.core.publisher.Mono;
 
 /**
- * THE last link of the error contract: everything that escapes the pipeline
- * comes out as RFC 9457, like every other cut the Gateway makes.
- *
- * <p>A {@code ResponseStatusException} (route outside the allowlist, method not
- * allowed, ...) is mapped by {@link GatewayProblemHandler}. Anything else is an
- * UNEXPECTED error and comes out as a 500 with the same shape — never with
- * WebFlux's default format ({@code timestamp, path, status, error}, no
- * {@code type}), and never with an empty body.
- *
- * <p>It used to only intercept {@code ResponseStatusException} and re-throw the
- * rest, leaving them to Boot's handler. That path was BROKEN: the
- * {@code GatewayErrorAttributes} bean hardcoded Boot 3's attribute key, so
- * Boot's handler could not find the error and every unexpected exception came
- * out as a 500 with no body and no {@code Content-Type}. Handling it here
- * removes the dependency on that key altogether.
- *
- * <p>{@code @Order(-2)} places it before {@code DefaultErrorWebExceptionHandler},
- * which is at -1. The circuit breaker's 503 does NOT reach here: it has its own
- * path via {@link FallbackController}.
+ * Last link of the error contract: every escaped exception is rewritten into
+ * an RFC 9457 response, matching the shape produced by every other cut. Runs
+ * ahead of {@code DefaultErrorWebExceptionHandler}. The breaker's 503 is
+ * handled separately by {@link FallbackController}.
  */
 @Component
-@Order(-2)
+@Order(GatewayOrders.ERROR_HANDLER)
 public class GatewayErrorHandler implements WebExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(GatewayErrorHandler.class);
+    /** Class logger. */
+    private static final Logger LOG = LoggerFactory.getLogger(GatewayErrorHandler.class);
 
+    /**
+     * Maps an escaped exception to the RFC 9457 contract. Overrides MUST keep
+     * the three branches: delegate, debug-log disconnects, 500 the rest.
+     * @param exchange current exchange; carries request metadata for logging.
+     * @param ex       exception that escaped the pipeline.
+     * @return a {@link Mono} completing after the rejection response.
+     */
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
         if (ex instanceof ResponseStatusException rse) {
@@ -56,7 +49,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
         // exception types and messages, which differ per connector and per
         // platform and would silently stop matching.
         if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
-            log.debug("CLIENT_DISCONNECTED {} {}", exchange.getRequest().getMethod(),
+            LOG.debug("CLIENT_DISCONNECTED {} {}", exchange.getRequest().getMethod(),
                     exchange.getRequest().getPath().value(), ex);
             return Mono.empty();
         }
@@ -64,7 +57,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
         // Boot's handler is no longer reached, so nobody downstream will log
         // this. The stack trace of an unexpected 500 is the only evidence there
         // is of why it happened: it goes to the log, never to the body.
-        log.error("UNEXPECTED_ERROR {} {}", exchange.getRequest().getMethod(),
+        LOG.error("UNEXPECTED_ERROR {} {}", exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value(), ex);
 
         return ProblemDetails.write(exchange, HttpStatus.INTERNAL_SERVER_ERROR,

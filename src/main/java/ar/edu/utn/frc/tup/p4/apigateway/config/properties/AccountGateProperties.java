@@ -7,10 +7,11 @@ import org.springframework.validation.annotation.Validated;
 import java.util.List;
 
 /**
- * Where an account that is NOT enabled can talk to. Today everything exempt
- * belongs to users-service, so the gateway needs to know no foreign routes:
- * if a new micro brings its own onboarding, its prefix is added here (or via
- * env) instead of touching code.
+ * Routes an account that is NOT enabled may still call. Adding a prefix here
+ * (or via env) is preferred over code changes when a new micro ships onboarding.
+ *
+ * @param exemptPrefixes non-empty URI prefixes exempt from the account gate,
+ *                       configured via {@code gateway.account-gate.exempt-prefixes}.
  */
 @Validated
 @ConfigurationProperties(prefix = "gateway.account-gate")
