@@ -10,17 +10,19 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * DEC-42 - standard values are in place; calibration is a later adjustment, not
- * a prerequisite. A system with conservative thresholds is loosened by looking
- * at metrics; one with no limits has nowhere to start measuring.
- *
- * What to watch after the first load test: the 429 rate on legitimate traffic
- * (if > 0, loosen) and the breaker's open rate (if it opens without anything
- * being actually down, raise slidingWindowSize).
+ * DEC-42: default circuit-breaker and time-limiter settings.
+ * Conservative thresholds first; calibrate after load tests using metrics.
  */
 @Configuration
 public class ResilienceConfig {
 
+    /**
+     * Applies the default Resilience4j breaker and time-limiter configuration.
+     * Subclasses that override must keep the time limiter below client timeouts.
+     *
+     * @param props resilience thresholds from configuration
+     * @return customizer for the reactive circuit-breaker factory
+     */
     @Bean
     Customizer<ReactiveResilience4JCircuitBreakerFactory> defaults(ResilienceProperties props) {
         return factory -> factory.configureDefault(id -> new Resilience4JConfigBuilder(id)

@@ -26,50 +26,65 @@ import java.time.Duration;
 import java.util.Locale;
 
 /**
- * Pipeline step 10 - @Order(9) - DEC-42.
- *
- * <p>The missing link in the manifest's chain (§"patrones aplicados"):
- * rate limit -> <b>bulkhead</b> -> timeout -> retry -> circuit breaker -> fallback.
- * Each layer covers a different failure and that is why they all run.
- *
- * <p>One semaphore per destination serviceId. With a single shared pool, a slow
- * destination takes everyone else's requests down with it: a Cursos problem
- * becomes a login outage. With one semaphore per destination, the only one who
- * runs out of permits is the slow destination.
- *
- * <p>It runs after routing -like {@link ServiceAudienceFilter}- because the
- * resolved destination is only known there. It rejects with the same 503 +
- * {@code Retry-After} as the breaker's fallback: for the client "the destination
- * cannot serve you now" is the same situation, whichever layer it comes from.
+ * Pipeline step 10: per-destination bulkhead (DEC-42).
+ * Isolates slow services so one outage does not exhaust shared capacity.
+ * Runs after routing; rejects with 503 and Retry-After like the breaker.
  */
 @Component
 public class BulkheadFilter implements GlobalFilter, Ordered {
 
-    private static final Logger log = LoggerFactory.getLogger(BulkheadFilter.class);
+    /** Position of this filter in the gateway pipeline. */
+    public static final int ORDER = 90;
 
+    /** Idle time after which a destination's bulkhead is evicted. */
+    private static final Duration IDLE_EVICTION = Duration.ofMinutes(10);
+
+    /** Upper bound on the number of destinations kept in memory. */
+    private static final int MAX_DESTINATIONS = 1000;
+
+    /** Logger for bulkhead saturation events. */
+    private static final Logger LOG = LoggerFactory.getLogger(BulkheadFilter.class);
+
+    /** Bulkhead thresholds from configuration. */
     private final BulkheadProperties props;
+
+    /** Shared resilience settings (Retry-After on saturation). */
     private final ResilienceProperties resilience;
+
     /**
-     * One per destination, with EVICTION. Without it, every serviceId that ever
-     * receives traffic is an eternal entry: as the allowlist grows, the map
-     * only grows. 10 min without use or more than 1000 destinations (well
-     * above the real number) and it is evicted; the next request recreates it.
-     * Evicting with permits in flight is safe: the in-flight Mono keeps its
-     * reference.
+     * One bulkhead per destination, with eviction after idle time or size cap.
+     * Evicting with permits in flight is safe: the in-flight Mono keeps its ref.
      */
     private final Cache<String, Bulkhead> byDestination = Caffeine.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(10))
-            .maximumSize(1000)
+            .expireAfterAccess(IDLE_EVICTION)
+            .maximumSize(MAX_DESTINATIONS)
             .build();
 
-    public BulkheadFilter(BulkheadProperties props, ResilienceProperties resilience) {
-        this.props = props;
-        this.resilience = resilience;
+    /**
+     * Creates the filter with bulkhead and resilience settings.
+     *
+     * @param bulkheadProperties per-destination bulkhead thresholds
+     * @param resilienceProperties shared resilience settings
+     */
+    public BulkheadFilter(BulkheadProperties bulkheadProperties,
+                          ResilienceProperties resilienceProperties) {
+        this.props = bulkheadProperties;
+        this.resilience = resilienceProperties;
     }
 
+    /**
+     * Limits concurrency per destination; returns 503 when the bulkhead is full.
+     * Subclasses that override must keep the per-destination isolation.
+     *
+     * @param exchange the current exchange
+     * @param chain the remaining filter chain
+     * @return completion of the filtered exchange
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (!props.enabled()) return chain.filter(exchange);
+        if (!props.enabled()) {
+            return chain.filter(exchange);
+        }
 
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
         if (route == null || route.getUri().getHost() == null) {
@@ -83,7 +98,7 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
         return chain.filter(exchange)
                 .transformDeferred(BulkheadOperator.of(bulkheadFor(destination)))
                 .onErrorResume(BulkheadFullException.class, e -> {
-                    log.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
+                    LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
                             destination, props.maxConcurrentCalls());
                     return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
                             ErrorTypes.SERVICE_UNAVAILABLE, "Service unavailable",
@@ -92,7 +107,12 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
                 });
     }
 
-    /** One per destination, created the first time that destination receives traffic. */
+    /**
+     * Returns the bulkhead for the destination, creating it on first use.
+     *
+     * @param destination the routed service host
+     * @return the bulkhead for that destination
+     */
     private Bulkhead bulkheadFor(String destination) {
         return byDestination.get(destination, id -> Bulkhead.of(id, BulkheadConfig.custom()
                 .maxConcurrentCalls(props.maxConcurrentCalls())
@@ -100,5 +120,13 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
                 .build()));
     }
 
-    @Override public int getOrder() { return 90; }
+    /**
+     * Returns this filter's position in the gateway pipeline.
+     *
+     * @return the order constant
+     */
+    @Override
+    public int getOrder() {
+        return ORDER;
+    }
 }
