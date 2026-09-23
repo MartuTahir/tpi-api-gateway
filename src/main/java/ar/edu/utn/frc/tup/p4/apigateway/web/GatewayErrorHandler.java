@@ -18,6 +18,12 @@ import reactor.core.publisher.Mono;
  * ahead of {@code DefaultErrorWebExceptionHandler}. The breaker's 503 is
  * handled separately by {@link FallbackController}.
  */
+// It used to intercept only ResponseStatusException and re-throw the rest to
+// Boot's handler, and that path was broken: the GatewayErrorAttributes bean
+// hardcoded Boot 3's attribute key, so Boot's handler could not find the
+// error and every unexpected exception came out as a 500 with no body and no
+// Content-Type. Handling it here removes the dependency on that key.
+// @Order(-2) places it before DefaultErrorWebExceptionHandler, which is at -1.
 @Component
 @Order(GatewayOrders.ERROR_HANDLER)
 // A stateless bean: nothing to initialise, so the constructor PMD asks for

@@ -13,6 +13,11 @@ import org.springframework.context.annotation.Configuration;
  * DEC-42: default circuit-breaker and time-limiter settings.
  * Conservative thresholds first; calibrate after load tests using metrics.
  */
+// Calibration is a later adjustment, not a prerequisite: a system with
+// conservative thresholds is loosened by looking at metrics, while one with
+// no limits has nowhere to start measuring. After the first load test, watch
+// the 429 rate on legitimate traffic (if > 0, loosen) and the breaker's open
+// rate (if it opens with nothing actually down, raise slidingWindowSize).
 @Configuration
 public class ResilienceConfig {
 

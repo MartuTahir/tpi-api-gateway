@@ -12,6 +12,10 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
  * Redis connection and pool settings remain externally configured under
  * {@code spring.data.redis.*}.
  */
+// Boot auto-configures the ReactiveStringRedisTemplate; pinning the
+// serializer here is deliberate. The default is the same StringRedisSerializer
+// today, but relying on it is fragile across versions, and this is the single
+// place that makes the key name visible: the gateway reads `session:{userId}`.
 @Configuration
 public class RedisConfig {
 
