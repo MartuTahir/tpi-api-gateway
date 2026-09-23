@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.p4.apigateway.config;
+
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.timelimiter.TimeLimiterConfig;
+import org.springframework.cloud.circuitbreaker.resilience4j.ReactiveResilience4JCircuitBreakerFactory;
+import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JConfigBuilder;
+import org.springframework.cloud.client.circuitbreaker.Customizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * DEC-42: default circuit-breaker and time-limiter settings.
+ * Conservative thresholds first; calibrate after load tests using metrics.
+ */
+// Calibration is a later adjustment, not a prerequisite: a system with
+// conservative thresholds is loosened by looking at metrics, while one with
+// no limits has nowhere to start measuring. After the first load test, watch
+// the 429 rate on legitimate traffic (if > 0, loosen) and the breaker's open
+// rate (if it opens with nothing actually down, raise slidingWindowSize).
+@Configuration
+public class ResilienceConfig {
+
+    /**
+     * Applies the default Resilience4j breaker and time-limiter configuration.
+     * Subclasses that override must keep the time limiter below client timeouts.
+     *
+     * @param props resilience thresholds from configuration
+     * @return customizer for the reactive circuit-breaker factory
+     */
+    @Bean
+    Customizer<ReactiveResilience4JCircuitBreakerFactory> defaults(ResilienceProperties props) {
+        return factory -> factory.configureDefault(id -> new Resilience4JConfigBuilder(id)
+                .circuitBreakerConfig(CircuitBreakerConfig.custom()
+                        .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+                        .slidingWindowSize(props.breakerSlidingWindowSize())
+                        // ~1 s of traffic at 120 concurrent users with the default
+                        .failureRateThreshold(props.breakerFailureRateThreshold())
+                        .waitDurationInOpenState(props.breakerWaitOpen())
+                        .permittedNumberOfCallsInHalfOpenState(props.breakerHalfOpenCalls())
+                        .build())
+                .timeLimiterConfig(TimeLimiterConfig.custom()
+                        // SMALLER than the client's timeout: if the browser
+                        // gives up at 5 s and the gateway at 10 s, the user
+                        // sees a generic error and the gateway occupies a
+                        // thread in vain.
+                        .timeoutDuration(props.timeLimiterTimeout())
+                        .build())
+                .build());
+    }
+}
