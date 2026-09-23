@@ -35,7 +35,10 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
     private static final Logger LOG = LoggerFactory.getLogger(AccountStateGuard.class);
     /** Ant matcher for the exempt prefixes. */
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
-    /** Pipeline position: after PrivateRouteGuard (40), before ServiceAudienceFilter (60). */
+    /**
+     * Pipeline position: after PrivateRouteGuard (40),
+     * before ServiceAudienceFilter (60).
+     */
     private static final int ORDER = 50;
 
     /** Account gate properties (exempt prefixes). */
@@ -77,7 +80,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         // log names which one is missing.
         if (est == null || pwd == null || onb == null) {
             LOG.warn("JWT_REJECTED reason=claim-missing claim={} sub={}",
-                    est == null ? "est" : pwd == null ? "pwd" : "onb", jwt.getSubject());
+                    missingClaim(est, pwd, onb), jwt.getSubject());
             return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
                     ErrorTypes.NOT_AUTHENTICATED, "Not authenticated",
                     "The token is not valid for this route.");
@@ -109,6 +112,10 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         }
         return reject(exchange, ErrorTypes.ONBOARDING_PENDING, "Onboarding pending",
                 "Complete the onboarding before continuing.", Map.of());
+    }
+
+    private static String missingClaim(String est, Boolean pwd, Boolean onb) {
+        return est == null ? "est" : pwd == null ? "pwd" : "onb";
     }
 
     private Mono<Void> reject(ServerWebExchange exchange, URI type, String title,

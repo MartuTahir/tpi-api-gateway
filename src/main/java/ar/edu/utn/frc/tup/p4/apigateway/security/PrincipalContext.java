@@ -24,6 +24,7 @@ import java.util.stream.Stream;
  * @param onboardingPending       whether onboarding is pending (users only)
  * @param onBehalfOf              the original requester for service tokens
  */
+@SuppressWarnings("PMD.CommentSize") // 9 @param components cannot fit in 6 lines
 public record PrincipalContext(PrincipalType type, String subject, List<String> roles,
                                List<String> scopes, String sid, String accountStatus,
                                Boolean passwordChangeRequired, Boolean onboardingPending,

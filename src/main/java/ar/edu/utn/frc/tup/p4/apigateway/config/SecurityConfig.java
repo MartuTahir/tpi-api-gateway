@@ -22,14 +22,9 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import java.util.List;
 
 /**
- * Step 1 of the pipeline - the ONLY chain that authenticates.
- *
- * <p>DEC-44 - {@code iss} and {@code exp} are ALWAYS validated, without a flag,
- * inside the decoder. Session validation ({@code sid} against Redis) does NOT
- * go here: it is {@code SessionGuard}, a reactive WebFilter, for the reason
- * documented in {@code SessionValidator}. R3 - zero
- * {@code hasRole}/{@code hasAuthority}: everything private is
- * {@code authenticated()} and nothing more.
+ * Step 1 of the pipeline - the ONLY chain that authenticates. DEC-44: iss and
+ * exp are ALWAYS validated in the decoder; session validation is SessionGuard's
+ * job. R3 - zero hasRole/hasAuthority: everything private is authenticated() only.
  */
 @Configuration
 @EnableWebFluxSecurity
@@ -59,13 +54,11 @@ public class SecurityConfig {
     }
 
     /**
-     * Builds the security filter chain: disables CSRF/basic/form login, opens
-     * the public, JWKS and docs paths, and enforces JWT authentication on
-     * everything else.
-     *
+     * Builds the security filter chain: disables CSRF/basic/form login, opens the
+     * public/JWKS/docs paths and enforces JWT authentication on everything else.
      * @param http            the server HTTP security builder
      * @param decoder         the decoder validating token signature, expiry and issuer
-     * @param bearerConverter converter that resolves the bearer token from cookie or header
+     * @param bearerConverter resolves the token from cookie or header
      * @return the configured security filter chain
      */
     @Bean
