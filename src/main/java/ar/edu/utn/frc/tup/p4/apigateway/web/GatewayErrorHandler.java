@@ -20,6 +20,9 @@ import reactor.core.publisher.Mono;
  */
 @Component
 @Order(GatewayOrders.ERROR_HANDLER)
+// A stateless bean: nothing to initialise, so the constructor PMD asks for
+// cannot be written - an empty one trips UnnecessaryConstructor instead.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class GatewayErrorHandler implements WebExceptionHandler {
 
     /** Class logger. */

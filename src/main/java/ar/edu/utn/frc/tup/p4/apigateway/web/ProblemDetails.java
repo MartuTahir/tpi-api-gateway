@@ -22,6 +22,9 @@ import java.util.Map;
  * body breaks the uniformity of the error contract, and the frontend ends up
  * with one handling branch per filter.
  */
+// Javadoc kept whole: it records the error contract, and trimming it to six
+// lines would drop what the next edit needs to know.
+@SuppressWarnings("PMD.CommentSize")
 public final class ProblemDetails {
 
     /** Exchange attribute where a filter leaves extra keys for the body. */
