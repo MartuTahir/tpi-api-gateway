@@ -21,6 +21,10 @@ import java.util.UUID;
  * match the expected shape is discarded and regenerated.
  */
 @Component
+// A stateless filter: there is nothing to initialise, so PMD asking for an
+// explicit constructor cannot be satisfied — an empty one trips
+// UnnecessaryConstructor instead.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class CorrelationIdFilter implements GlobalFilter, Ordered {
 
     // An INCOMING traceparent is accepted (W3C Trace Context): if another

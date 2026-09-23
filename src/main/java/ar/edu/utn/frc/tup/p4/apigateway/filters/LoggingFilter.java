@@ -18,6 +18,10 @@ import java.util.concurrent.TimeUnit;
  * from {@code logback-spring.xml}'s pattern.
  */
 @Component
+// A stateless filter: there is nothing to initialise, so PMD asking for an
+// explicit constructor cannot be satisfied — an empty one trips
+// UnnecessaryConstructor instead.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class LoggingFilter implements GlobalFilter, Ordered {
 
     /** Position of this filter in the gateway pipeline. */
