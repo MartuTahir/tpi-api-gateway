@@ -31,9 +31,21 @@ import java.util.Optional;
 @Component
 public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
+    /** Exchange attribute key holding the validated JWT for downstream filters. */
     public static final String ATTR_JWT = "gateway.jwt";
-    private static final Logger log = LoggerFactory.getLogger(PrivateRouteGuard.class);
+    /** Class logger. */
+    private static final Logger LOG = LoggerFactory.getLogger(PrivateRouteGuard.class);
 
+    /** Pipeline position: after public-route guard, before session/account guards. */
+    private static final int ORDER = 40;
+
+    /**
+     * Validates the JWT shape on non-public routes and forwards it downstream.
+     * Overrides MUST keep the {@code ATTR_JWT} attribute and order contract.
+     * @param exchange current exchange; may carry the public-route flag.
+     * @param chain    next filter chain; must be invoked on success.
+     * @return Mono completing after the chain or the rejection response.
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         if (Boolean.TRUE.equals(exchange.getAttribute(PublicRouteGuard.ATTR_IS_PUBLIC))) {
@@ -59,7 +71,7 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
                     Jwt jwt = maybe.get();
                     String reason = checkShape(jwt, exchange);
                     if (reason != null) {
-                        log.warn("JWT_REJECTED reason={} sub={}", reason, jwt.getSubject());
+                        LOG.warn("JWT_REJECTED reason={} sub={}", reason, jwt.getSubject());
                         return reject(exchange);
                     }
                     exchange.getAttributes().put(ATTR_JWT, jwt);
@@ -68,14 +80,11 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
     }
 
     /**
-     * Returns the reason, or null when the token is well formed.
-     *
-     * Spec "Sesion en Cookies" decision 3 - post-cutover state: a person token
-     * (type=user) is only valid if it arrived through the fu_at cookie; a
-     * service token (type=service) only if it arrived through the Authorization
-     * header. It closes the channel by claim type, not by habit - a stolen
-     * person token pasted by hand into a header stops working, which is the
-     * whole point of moving to HttpOnly cookies.
+     * Post-cutover channel policy: person via cookie, service via header, and a
+     * service token without the MS role is rejected (Spec decision 3).
+     * @param jwt      validated JWT carried by the security context.
+     * @param exchange current exchange; provides the bearer channel.
+     * @return rejection reason, or {@code null} when the token is well formed.
      */
     private String checkShape(Jwt jwt, ServerWebExchange exchange) {
         String type = jwt.getClaimAsString("type");
@@ -124,8 +133,14 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
                 "The token is not valid for this route.");
     }
 
+    /**
+     * Runs after public-route classification and before session/account guards.
+     * Overrides MUST keep the security ordering contract.
+     *
+     * @return the filter execution order (lower runs first).
+     */
     @Override
     public int getOrder() {
-        return 40;
+        return ORDER;
     }
 }

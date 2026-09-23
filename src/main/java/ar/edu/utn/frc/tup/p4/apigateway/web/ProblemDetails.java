@@ -27,14 +27,35 @@ public final class ProblemDetails {
     /** Exchange attribute where a filter leaves extra keys for the body. */
     public static final String ATTR_EXTRAS = "gateway.problemExtras";
 
+    /** Shared Jackson mapper used to serialize RFC 9457 bodies. */
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Media type for RFC 9457 problem responses ({@code application/problem+json}). */
     private static final MediaType PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON;
 
+    /**
+     * Writes an RFC 9457 problem response (no {@code Retry-After}).
+     * @param exchange current exchange; its response is written.
+     * @param status HTTP status to return to the client.
+     * @param type problem type URI identifying the error class.
+     * @param title short human-readable title of the error class.
+     * @param detail specific explanation for this occurrence.
+     * @return Mono completing when the response is fully written.
+     */
     public static Mono<Void> write(ServerWebExchange exchange, HttpStatus status,
                                       URI type, String title, String detail) {
         return write(exchange, status, type, title, detail, null);
     }
 
+    /**
+     * Writes an RFC 9457 problem response with a {@code Retry-After} header.
+     * @param exchange current exchange; its response is written.
+     * @param status HTTP status to return to the client.
+     * @param type problem type URI identifying the error class.
+     * @param title short human-readable title of the error class.
+     * @param detail specific explanation for this occurrence.
+     * @param retryAfter duration advertised in the {@code Retry-After} header.
+     * @return Mono completing when the response is fully written.
+     */
     public static Mono<Void> withRetryAfter(ServerWebExchange exchange, HttpStatus status,
                                            URI type, String title, String detail,
                                            Duration retryAfter) {
@@ -93,15 +114,12 @@ public final class ProblemDetails {
     }
 
     /**
-     * The path the client asked for, not the one the Gateway is serving right
-     * now.
-     *
-     * <p>It matters in a single case, but it is the most looked-at one: when
-     * the breaker opens, the request is forwarded to {@code /fallback/servicio}
-     * and from there on {@code exchange.getRequest().getPath()} returns THAT.
-     * The client used to receive {@code "instance": "/fallback/servicio"} — a
-     * path it never called and that does not exist in the API — exactly at the
-     * error most debugged across teams.
+     * Returns the path the client originally requested, not the one the
+     * Gateway is currently serving. When the breaker forwards to
+     * {@code /fallback/servicio}, the response must still point at the
+     * path the client actually called.
+     * @param exchange current exchange; provides the original URL.
+     * @return the original request path, falling back to the current path.
      */
     private static String resolveInstance(ServerWebExchange exchange) {
         Object original = exchange.getAttribute(
