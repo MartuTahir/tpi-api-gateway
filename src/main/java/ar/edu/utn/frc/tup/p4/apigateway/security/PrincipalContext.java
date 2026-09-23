@@ -24,6 +24,10 @@ import java.util.stream.Stream;
  * @param onboardingPending       whether onboarding is pending (users only)
  * @param onBehalfOf              the original requester for service tokens
  */
+// The javadoc here needs one @param per component or dependency, which
+// Checkstyle requires and PMD then counts as an oversized comment. Suppressed
+// rather than trimmed: dropping the tags only moves the complaint.
+@SuppressWarnings("PMD.CommentSize")
 public record PrincipalContext(PrincipalType type, String subject, List<String> roles,
                                List<String> scopes, String sid, String accountStatus,
                                Boolean passwordChangeRequired, Boolean onboardingPending,

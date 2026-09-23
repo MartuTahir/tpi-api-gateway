@@ -21,7 +21,10 @@ public class PublicRouteGuard implements GlobalFilter, Ordered {
     /** Exchange attribute key that marks the current route as public. */
     public static final String ATTR_IS_PUBLIC = "gateway.isPublic";
 
-    /** Matcher that decides whether a route follows the {@code /api/{x}/public/**} convention. */
+    /**
+     * Matcher that decides whether a route follows the
+     * {@code /api/{x}/public/**} convention.
+     */
     private final PublicRouteMatcher matcher;
 
     /** Order of this guard in the global filter chain. */

@@ -29,13 +29,20 @@ import java.util.Map;
  * R3: it never reads `roles` — account status is "who you are", not a role.
  */
 @Component
+// Refactoring this guard to shave one point off the threshold was ruled out:
+// it decides whether a disabled account gets through, and the order of its
+// checks is the contract.
+@SuppressWarnings("PMD.CognitiveComplexity")
 public class AccountStateGuard implements GlobalFilter, Ordered {
 
     /** Logger. */
     private static final Logger LOG = LoggerFactory.getLogger(AccountStateGuard.class);
     /** Ant matcher for the exempt prefixes. */
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
-    /** Pipeline position: after PrivateRouteGuard (40), before ServiceAudienceFilter (60). */
+    /**
+     * Pipeline position: after PrivateRouteGuard (40), before
+     * ServiceAudienceFilter (60).
+     */
     private static final int ORDER = 50;
 
     /** Account gate properties (exempt prefixes). */
