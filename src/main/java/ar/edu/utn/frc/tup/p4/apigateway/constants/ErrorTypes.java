@@ -9,18 +9,40 @@ import java.net.URI;
  */
 public final class ErrorTypes {
 
+    /** Base URI of the platform error-type namespace. */
     private static final String BASE = "https://tpi.utn.frc/errors/";
 
+    /** No token was presented, or it could not be authenticated. */
     public static final URI NOT_AUTHENTICATED = URI.create(BASE + "not-authenticated");
+
+    /** The token is valid but does not have the required permission. */
     public static final URI ACCESS_DENIED = URI.create(BASE + "access-denied");
+
+    /** The single session was closed by logout or a password change. */
     public static final URI SESSION_CLOSED = URI.create(BASE + "session-closed");
+
+    /** Another device signed in with this account. */
     public static final URI SESSION_SUPERSEDED = URI.create(BASE + "session-superseded");
+
+    /** The aud claim does not match the destination service. */
     public static final URI INVALID_AUDIENCE = URI.create(BASE + "invalid-audience");
+
+    /** The account is not ACTIVE yet. */
     public static final URI PENDING_ACCOUNT = URI.create(BASE + "pending-account");
+
+    /** The account must change its password before continuing. */
     public static final URI PASSWORD_CHANGE_REQUIRED = URI.create(BASE + "password-change-required");
+
+    /** The account still has onboarding gates pending. */
     public static final URI ONBOARDING_PENDING = URI.create(BASE + "onboarding-pending");
+
+    /** Redis or a downstream service is not responding. */
     public static final URI SERVICE_UNAVAILABLE = URI.create(BASE + "service-unavailable");
+
+    /** No route matches the requested path. */
     public static final URI ROUTE_NOT_FOUND = URI.create(BASE + "route-not-found");
+
+    /** The route exists, but not for this HTTP method. */
     public static final URI METHOD_NOT_ALLOWED = URI.create(BASE + "method-not-allowed");
     /**
      * Umbrella for any other ResponseStatusException that reaches the general

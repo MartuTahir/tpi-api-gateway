@@ -7,18 +7,12 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * DEC-42 - maximum concurrency PER DESTINATION. The breaker measures
- * failures, the bulkhead measures occupancy: a destination that has not
- * failed yet but takes 3 s per request eats the whole Gateway pool before the
- * error rate reaches the 50% that opens the breaker. They are two different
- * failures and both are needed.
+ * DEC-42 - maximum concurrency PER DESTINATION. The bulkhead measures
+ * occupancy, the breaker measures failures: both are needed.
  *
- * @param enabled            turning it off lets everything through, no
- *                           concurrency limit
- * @param maxConcurrentCalls simultaneous in-flight requests per destination
- *                           serviceId
- * @param maxWait            how long a request waits for a permit before it
- *                           is rejected. 0 = rejects on the spot (fail fast)
+ * @param enabled turning it off lets everything through
+ * @param maxConcurrentCalls in-flight requests per destination serviceId
+ * @param maxWait how long a request waits for a permit before rejection
  */
 @Validated
 @ConfigurationProperties(prefix = "gateway.bulkhead")
