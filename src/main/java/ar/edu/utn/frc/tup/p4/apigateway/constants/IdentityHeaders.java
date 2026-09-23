@@ -5,11 +5,17 @@ import java.util.List;
 /** The contract from section 06 of the gateway manifesto. Do not invent new names. */
 public final class IdentityHeaders {
 
+    /** Header carrying the principal type (user or service). */
     public static final String PRINCIPAL_TYPE = "X-Principal-Type";
+    /** Header carrying the user id. */
     public static final String USER_ID = "X-User-Id";
+    /** Header carrying the user roles. */
     public static final String USER_ROLES = "X-User-Roles";
+    /** Header carrying the service id. */
     public static final String SERVICE_ID = "X-Service-Id";
+    /** Header carrying the service scopes. */
     public static final String SERVICE_SCOPES = "X-Service-Scopes";
+    /** Header carrying the request id. */
     public static final String REQUEST_ID = "X-Request-Id";
 
     /**
