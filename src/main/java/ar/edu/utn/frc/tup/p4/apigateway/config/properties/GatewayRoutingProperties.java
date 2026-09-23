@@ -7,6 +7,12 @@ import org.springframework.validation.annotation.Validated;
 import java.util.List;
 import java.util.Locale;
 
+// The derivation from the spec in one place, and only in one direction: the
+// inverse (segment -> serviceId) is not here and must not be. Rebuilding it
+// would force the assumption that every serviceId ends in "-service"; a team
+// registering as plain "cursos" breaks the round trip with nothing warning.
+// The resolved destination is read from the route's host, which is the exact
+// serviceId of the allowlist (ServiceAudienceFilter).
 @Validated
 @ConfigurationProperties(prefix = "gateway.routing")
 public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,

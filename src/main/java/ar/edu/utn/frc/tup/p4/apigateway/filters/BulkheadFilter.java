@@ -30,6 +30,12 @@ import java.util.Locale;
  * Isolates slow services so one outage does not exhaust shared capacity.
  * Runs after routing; rejects with 503 and Retry-After like the breaker.
  */
+// The missing link in the manifest's chain: rate limit -> bulkhead -> timeout
+// -> retry -> circuit breaker -> fallback. Each layer covers a different
+// failure and that is why they all run. One semaphore per destination: with a
+// single shared pool, a slow destination takes everyone else down with it - a
+// Cursos problem becomes a login outage. It runs after routing (like
+// ServiceAudienceFilter) because the destination is only known there.
 @Component
 public class BulkheadFilter implements GlobalFilter, Ordered {
 
@@ -51,6 +57,10 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     /** Shared resilience settings (Retry-After on saturation). */
     private final ResilienceProperties resilience;
 
+    // Without eviction every serviceId that ever receives traffic is an
+    // eternal entry: as the allowlist grows, the map only grows. 10 min
+    // without use or more than 1000 destinations (well above the real number)
+    // evicts it; the next request recreates it.
     /**
      * One bulkhead per destination, with eviction after idle time or size cap.
      * Evicting with permits in flight is safe: the in-flight Mono keeps its ref.
@@ -97,6 +107,9 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
 
         return chain.filter(exchange)
                 .transformDeferred(BulkheadOperator.of(bulkheadFor(destination)))
+                // Same 503 + Retry-After as the breaker's fallback: for the
+                // client, "the destination cannot serve you now" is the same
+                // situation, whichever layer it comes from.
                 .onErrorResume(BulkheadFullException.class, e -> {
                     LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
                             destination, props.maxConcurrentCalls());

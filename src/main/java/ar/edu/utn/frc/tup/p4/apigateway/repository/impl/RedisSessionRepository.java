@@ -10,6 +10,12 @@ import reactor.core.publisher.Mono;
  * Distinguishes active and absent sessions from Redis failures so callers can
  * enforce fail-closed behavior.
  */
+// The only read the gateway does against Redis: it never writes, never
+// deletes. The `session:{userId}` key is written by users-service's login and
+// deleted by its logout and its deactivation (DEC-22). Key present -> ACTIVE,
+// key absent -> ABSENT, Redis error -> UNAVAILABLE (DEC-01, fail closed).
+// Confusing an error with an absent key is fail open disguised as fail
+// closed: a valid session would be logged out just because Redis went down.
 @Repository
 public class RedisSessionRepository implements SessionRepository {
 

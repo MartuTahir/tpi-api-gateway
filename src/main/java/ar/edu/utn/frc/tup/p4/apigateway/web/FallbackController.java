@@ -20,6 +20,11 @@ import java.util.Locale;
  * The unavailable destination comes from the resolved route because the
  * fallback path contains a shared literal rather than the service identifier.
  */
+// The /fallback/{serviceId} path comes from the CircuitBreaker filter's
+// fallbackUri, a literal shared by every route (forward:/fallback/servicio).
+// The serviceId in the path is NOT the destination: it is the word
+// "servicio". The real destination is read from the resolved route, which
+// stays in the exchange attributes after the forward.
 @RestController
 public class FallbackController {
 
@@ -63,6 +68,10 @@ public class FallbackController {
     @ApiResponse(responseCode = "404", description = """
             `type`: `route-not-found`. Llamada directa, sin ruta resuelta. El `serviceId` del
             path NO se copia al cuerpo: es input crudo.""")
+    // No `method` attribute on purpose: the breaker's forward preserves the
+    // original verb, so any of them can land here. Adding method = GET to
+    // "clean up the documentation" would break the fallback of every POST,
+    // PATCH and DELETE.
     @RequestMapping("/fallback/{serviceId}")
     public Mono<Void> fallback(@PathVariable String serviceId, ServerWebExchange exchange) {
         if (exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR) == null) {

@@ -15,6 +15,12 @@ import reactor.core.publisher.Mono;
  * NOT cached: caching a Redis failure would turn a hiccup into a guaranteed
  * outage for the cache window.
  */
+// A deliberate departure from v5's text: it redefines "immediate
+// invalidation" from 0s to <=3s. The risk it mitigates is NOT load (120
+// concurrent users are ~1200 GET/s against a Redis doing ~100k ops/s) but
+// AVAILABILITY: with DEC-01 fail-closed, a dead Redis was a dead platform.
+// With this cache, a hiccup is absorbed and a dead Redis becomes a bounded
+// degradation instead of a total outage.
 @Repository
 @Primary
 public class CachingSessionRepository implements SessionRepository {
