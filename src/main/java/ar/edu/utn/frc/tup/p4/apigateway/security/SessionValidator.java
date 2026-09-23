@@ -61,6 +61,9 @@ public class SessionValidator {
      * @param jwt the already-decoded token
      * @return the session decision, never {@code null}
      */
+    // SLF4J prints a trailing Throwable as the stack trace, so one {} with two
+    // arguments is correct here; PMD reads it as a placeholder mismatch.
+    @SuppressWarnings("PMD.InvalidLogMessageFormat")
     public Mono<Decision> verify(Jwt jwt) {
         if (!PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
             return Mono.just(Decision.VALID);   // a service token carries no sid
