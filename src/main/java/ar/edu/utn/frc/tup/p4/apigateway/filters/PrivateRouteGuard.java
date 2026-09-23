@@ -29,6 +29,9 @@ import java.util.Optional;
  * PROFESSOR or STUDENT in this class, and there must never be one.
  */
 @Component
+// A stateless bean: nothing to initialise, so the constructor PMD asks for
+// cannot be written - an empty one trips UnnecessaryConstructor instead.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
     /** Exchange attribute key holding the validated JWT for downstream filters. */
