@@ -1,4 +1,12 @@
-ar.edu.utn.frc.tup.lc.iv
-ar.edu.utn.frc.tup.lc.iv.configs
-ar.edu.utn.frc.tup.lc.iv.controllers
-ar.edu.utn.frc.tup.lc.iv.dtos.common
+ar.edu.utn.frc.tup.p4.apigateway
+ar.edu.utn.frc.tup.p4.apigateway.config
+ar.edu.utn.frc.tup.p4.apigateway.config.properties
+ar.edu.utn.frc.tup.p4.apigateway.constants
+ar.edu.utn.frc.tup.p4.apigateway.filters
+ar.edu.utn.frc.tup.p4.apigateway.ratelimit
+ar.edu.utn.frc.tup.p4.apigateway.ratelimit.impl
+ar.edu.utn.frc.tup.p4.apigateway.repository
+ar.edu.utn.frc.tup.p4.apigateway.repository.impl
+ar.edu.utn.frc.tup.p4.apigateway.routing
+ar.edu.utn.frc.tup.p4.apigateway.security
+ar.edu.utn.frc.tup.p4.apigateway.web
