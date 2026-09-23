@@ -31,6 +31,10 @@ import java.util.List;
  * {@code hasRole}/{@code hasAuthority}: everything private is
  * {@code authenticated()} and nothing more.
  */
+// The javadoc here needs one @param per component or dependency, which
+// Checkstyle requires and PMD then counts as an oversized comment. Suppressed
+// rather than trimmed: dropping the tags only moves the complaint.
+@SuppressWarnings("PMD.CommentSize")
 @Configuration
 @EnableWebFluxSecurity
 public class SecurityConfig {
