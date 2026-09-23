@@ -6,31 +6,37 @@ import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Mono;
 
 /**
- * The ONLY read the Gateway does against Redis. It never writes, never deletes:
- * {@code session:{userId}} is written by users-service's login and deleted by
- * its logout and its deactivation (DEC-22).
- *
- * <p>DEC-01 - fail-closed, telling the two causes apart:
- * <ul>
- *   <li>key present -> {@link SessionState.Active}.</li>
- *   <li>key absent -> {@link SessionState.Absent}.</li>
- *   <li>Redis error -> {@link SessionState.Unavailable}, NOT {@code Absent}.
- *       Confusing them is fail-open disguised as fail-closed: someone with a
- *       perfectly valid session would be logged out only because Redis went
- *       down.</li>
- * </ul>
+ * Reads session identifiers from Redis without modifying session state.
+ * Distinguishes active and absent sessions from Redis failures so callers can
+ * enforce fail-closed behavior.
  */
 @Repository
 public class RedisSessionRepository implements SessionRepository {
 
+    /** Reactive Redis client used for session lookups. */
     private final ReactiveStringRedisTemplate redis;
 
-    public RedisSessionRepository(ReactiveStringRedisTemplate redis) { this.redis = redis; }
+    /**
+     * Creates a Redis-backed session repository.
+     *
+     * @param redisTemplate reactive Redis client
+     */
+    public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate) {
+        this.redis = redisTemplate;
+    }
 
+    /**
+     * Finds the session identifier associated with a user.
+     * Overrides must preserve the distinction between an absent key and a
+     * Redis failure to maintain fail-closed behavior.
+     *
+     * @param userId user whose session is requested
+     * @return publisher containing the current session state
+     */
     @Override
     public Mono<SessionState> findSid(String userId) {
         return redis.opsForValue().get("session:" + userId)
-                .map(sid -> (SessionState) new SessionState.Active(sid))
+                .<SessionState>map(SessionState.Active::new)
                 .defaultIfEmpty(new SessionState.Absent())
                 .onErrorResume(e -> Mono.just(new SessionState.Unavailable(e)));
     }
