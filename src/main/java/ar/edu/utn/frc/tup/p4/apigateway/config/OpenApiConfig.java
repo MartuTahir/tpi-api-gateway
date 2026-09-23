@@ -8,20 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The gateway's spec and, above all, THE documentation screen of the
- * subsystem.
- *
- * <p>The gateway has a single endpoint of its own, so documenting it is not
- * the point. The point is the {@code springdoc.swagger-ui.urls} dropdown: a
- * single place with ALL the platform's APIs. That this place is the gateway
- * is not chance — it is the only process that already knows every service,
- * and the only one that publishes a port.
- *
- * <p><b>This screen does not route.</b> That an API appears in the dropdown
- * does not expose it: exposing it still means putting its serviceId in
- * {@code gateway.routing.allowlist} (non-negotiable 2). They are two lists
- * with two purposes, and adding the docs of a service that is not yet on the
- * allowlist gives 404 when you try it, not access.
+ * OpenAPI configuration and global API documentation specification.
+ * Subclasses may override bean definitions to customize metadata.
  */
 @Configuration
 public class OpenApiConfig {
@@ -29,6 +17,13 @@ public class OpenApiConfig {
     /** The scheme's name, in case an endpoint of its own ever needs it. */
     public static final String BEARER_SCHEME = "bearerAuth";
 
+    /**
+     * Configures and creates the OpenAPI specification for the API gateway.
+     * Subclasses may safely override this bean definition to provide custom
+     * OpenAPI metadata.
+     *
+     * @return configured {@link OpenAPI} specification bean
+     */
     @Bean
     OpenAPI apiGatewayOpenApi() {
         return new OpenAPI()
