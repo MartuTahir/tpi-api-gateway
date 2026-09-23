@@ -19,6 +19,10 @@ import reactor.core.publisher.Mono;
  * incoming request itself.
  */
 @Component
+// A stateless filter: there is nothing to initialise, so PMD asking for an
+// explicit constructor cannot be satisfied — an empty one trips
+// UnnecessaryConstructor instead.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
     // THE ORDER OF THE TWO OPERATIONS IS PART OF THE CONTRACT:
