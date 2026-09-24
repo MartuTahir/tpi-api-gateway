@@ -28,11 +28,22 @@ spring:
           # DEC-42 - son default filters, asi que los recibe TODA ruta que el
           # locator genere, incluidas las de los servicios que se sumen despues.
           #
-          # El ORDEN de esta lista es el orden de la cadena: el primero
-          # es el mas externo. Sale asi del manifiesto (§"patrones aplicados"):
-          # rate limit -> bulkhead -> timeout -> retry -> circuit breaker -> fallback.
-          # El rate limit y el bulkhead son GlobalFilter (@Order 80 y 90); el
-          # timeout es el TimeLimiter de ResilienceConfig; los otros dos, esto.
+          # El manifiesto (§"patrones aplicados") lista la cadena como
+          # rate limit -> bulkhead -> timeout -> retry -> circuit breaker -> fallback,
+          # pero NO es el orden en que corre. SCG ordena en una sola lista los
+          # filtros de ruta (sin Ordered => order 1, 2...) y los GlobalFilter,
+          # asi que retry y breaker (order 1) quedan AFUERA del rate limit (@80)
+          # y del bulkhead (@90). El timeout es el TimeLimiter de cada breaker.
+          #
+          # El CircuitBreaker YA NO esta aca: con nombre fijo, un filtro default
+          # lo comparte entre TODOS los destinos (bug de auditoria "Gateway
+          # resilience couples all destinations"). AllowlistRouteLocator lo
+          # agrega POR RUTA con name=serviceId, y la ruta estatica de jwks abajo
+          # trae el suyo a mano. SCG indexa los default-filters y los filtros
+          # propios de la ruta por separado y despues hace un sort ESTABLE
+          # (AnnotationAwareOrderComparator sobre RouteDefinitionRouteLocator),
+          # asi que Retry (default, primero en la lista combinada) sigue
+          # quedando afuera del CircuitBreaker aunque ahora venga de otro lado.
           default-filters:
             # Solo GET: el unico verbo idempotente por definicion. Reintentar un
             # POST /registration duplica un alta, y reintentar un POST /2fa/verify
@@ -51,24 +62,28 @@ spring:
                   maxBackoff: 500ms
                   factor: 2
                   basedOnPreviousValue: false
-            # statusCodes NO es opcional: el filtro CircuitBreaker solo reacciona
-            # a excepciones de la cadena reactiva, asi que sin esto un 500 del
-            # backend pasa de largo y el breaker nunca abre.
-            - name: CircuitBreaker
-              args:
-                name: porServicio
-                fallbackUri: forward:/fallback/servicio
-                statusCodes: 500,502,503,504
 
           # DEC-27 - the only static route besides the fallback. The locator only
           # generates Path=/api/{name}/**; without this the JWKS passes Security
           # guards and dies on a 404 from the gateway itself.
+          #
+          # It IS users-service (same destination, same lb:// uri), so it
+          # shares users-service's circuit breaker on purpose: a JWKS outage
+          # and a users-service outage are the same outage. statusCodes is NOT
+          # optional: the CircuitBreaker filter only reacts to exceptions in
+          # the reactive chain, so without it a 500 from the backend passes
+          # through and the breaker never opens.
           routes:
             - id: jwks
               uri: lb://users-service
               predicates:
                 - Path=/.well-known/jwks.json
-              filters: []
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: users-service
+                    fallbackUri: forward:/fallback/servicio
+                    statusCodes: 500,502,503,504
 
   # In WebFlux a request hops between threads several times, so the traceId that
   # micrometer-tracing leaves in a ThreadLocal is gone by the time the logger

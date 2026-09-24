@@ -30,12 +30,14 @@ import java.util.Locale;
  * Isolates slow services so one outage does not exhaust shared capacity.
  * Runs after routing; rejects with 503 and Retry-After like the breaker.
  */
-// The missing link in the manifest's chain: rate limit -> bulkhead -> timeout
-// -> retry -> circuit breaker -> fallback. Each layer covers a different
-// failure and that is why they all run. One semaphore per destination: with a
-// single shared pool, a slow destination takes everyone else down with it - a
-// Cursos problem becomes a login outage. It runs after routing (like
-// ServiceAudienceFilter) because the destination is only known there.
+// One of the resilience layers of the manifest (rate limit, bulkhead, timeout,
+// retry, circuit breaker, fallback). Each layer covers a different failure and
+// that is why they all run. Actual order: retry and the breaker are route
+// filters (order 1), so they run OUTSIDE this GlobalFilter (order 90).
+// One semaphore per destination: with a single shared pool, a slow
+// destination takes everyone else down with it - a Cursos problem becomes
+// a login outage. It runs after routing (like ServiceAudienceFilter)
+// because the destination is only known there.
 @Component
 public class BulkheadFilter implements GlobalFilter, Ordered {
 
