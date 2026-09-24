@@ -4000,8 +4000,8 @@ La ruta estatica `jwks` del `application.yml` declara el suyo a mano con `name: 
 
 - [ ] **Step 3: Correr y verify que pasa**
 
-Run: `mvn -q test -Dtest=ResilienceIT`
-Expected: PASS — 3 tests.
+Run: `mvn -q verify -Dit.test=ResilienceIT`
+Expected: PASS — 5 tests. (`mvn test` no corre los `*IT`: failsafe los ata a `verify`.)
 
 - [ ] **Step 4: Commit**
 

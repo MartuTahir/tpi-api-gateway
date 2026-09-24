@@ -647,7 +647,9 @@ Dockerfile
 
 **El bloque de `default-filters` de G14 no es tuyo.** El paso 2 de esa tarea te
 hace agregar el filtro `CircuitBreaker` a `application.yml`, y ese archivo es de
-Ramiro. Ya está commiteado en `main`, con el `statusCodes` que el snippet del
+Ramiro. Además, ese bloque ya no existe: el breaker ahora es POR RUTA y lo
+agrega `AllowlistRouteLocator` con `name=serviceId` (fix "Gateway resilience
+couples all destinations"). Conserva el `statusCodes` que el snippet del
 plan no declaraba: sin él, el filtro sólo reacciona a excepciones de la cadena
 reactiva y un 500 del backend pasa de largo sin abrir el breaker.
 

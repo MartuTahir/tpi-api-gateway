@@ -47,7 +47,7 @@ Two different orderings are in play, and they are not interchangeable:
 | 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the five reserved headers, injects the derived ones. |
 | 10 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
 | 11 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
-| 12 | `Retry` → `CircuitBreaker` | route filters | `default-filters`: retry (GET only) inside the breaker; fallback to `/fallback/servicio`. |
+| 12 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
 
 Facts that are part of the contract, not implementation detail:
 
@@ -380,8 +380,16 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
 
-Layer order: rate limit → bulkhead → timeout → retry → circuit breaker →
-fallback. Each covers a different failure. The breaker needs
+The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
+route with `name=serviceId` (the static `jwks` route declares
+`name: users-service`, the same destination). A Cursos outage does not open the
+circuit for login. The `TimeLimiter` is per breaker too.
+
+Actual execution order: retry → circuit breaker (route filters, order 1) →
+rate limit (`GlobalFilter` @ 80) → bulkhead (@ 90) → backend. SCG sorts route
+filters and `GlobalFilter`s in one list, so the manifest's reading (rate limit
+outermost) is not what runs. Each layer still covers a different failure. The
+breaker needs
 `statusCodes: 500,502,503,504`: without it a backend 500 is not an exception in
 the reactive chain and the breaker never opens. Retry is **GET only** — retrying
 a `POST /registration` duplicates a signup.

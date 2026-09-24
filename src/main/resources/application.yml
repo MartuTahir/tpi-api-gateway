@@ -28,12 +28,12 @@ spring:
           # DEC-42 - son default filters, asi que los recibe TODA ruta que el
           # locator genere, incluidas las de los servicios que se sumen despues.
           #
-          # El ORDEN de esta lista, combinado con el de los filtros propios de
-          # cada ruta, es el orden de la cadena: el primero es el mas externo.
-          # Sale asi del manifiesto (§"patrones aplicados"):
-          # rate limit -> bulkhead -> timeout -> retry -> circuit breaker -> fallback.
-          # El rate limit y el bulkhead son GlobalFilter (@Order 80 y 90); el
-          # timeout es el TimeLimiter de ResilienceConfig; el retry es esto.
+          # El manifiesto (§"patrones aplicados") lista la cadena como
+          # rate limit -> bulkhead -> timeout -> retry -> circuit breaker -> fallback,
+          # pero NO es el orden en que corre. SCG ordena en una sola lista los
+          # filtros de ruta (sin Ordered => order 1, 2...) y los GlobalFilter,
+          # asi que retry y breaker (order 1) quedan AFUERA del rate limit (@80)
+          # y del bulkhead (@90). El timeout es el TimeLimiter de cada breaker.
           #
           # El CircuitBreaker YA NO esta aca: con nombre fijo, un filtro default
           # lo comparte entre TODOS los destinos (bug de auditoria "Gateway
