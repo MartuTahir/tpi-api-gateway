@@ -3983,15 +3983,20 @@ public class ResilienceConfig {
 }
 ```
 
-Y add el filtro de circuit breaker a las rutas generadas, en el `application.yml`, bajo `spring.cloud.gateway.server.webflux.default-filters`:
+Y add el filtro de circuit breaker POR RUTA, con `name` = serviceId, en `AllowlistRouteLocator.routeFor(serviceId)`:
 
-```yaml
-          default-filters:
-            - name: CircuitBreaker
-              args:
-                name: porServicio
-                fallbackUri: forward:/fallback/servicio
+```java
+FilterDefinition breaker = new FilterDefinition("CircuitBreaker");
+breaker.setArgs(Map.of(
+        "name", serviceId,
+        "fallbackUri", "forward:/fallback/servicio",
+        "statusCodes", "500,502,503,504"));
+def.setFilters(List.of(breaker));
 ```
+
+La ruta estatica `jwks` del `application.yml` declara el suyo a mano con `name: users-service` (es el mismo destino).
+
+> **Corregido (auditoria "Gateway resilience couples all destinations"):** la version original lo declaraba en `default-filters` con `name: porServicio`. Un nombre fijo en un default filter es UNA sola instancia de breaker para todas las rutas: si Cursos caia, el circuito se abria tambien para el login. `Retry` sigue en `default-filters` y queda afuera del breaker porque SCG ordena ambas listas con un sort estable.
 
 - [ ] **Step 3: Correr y verify que pasa**
 

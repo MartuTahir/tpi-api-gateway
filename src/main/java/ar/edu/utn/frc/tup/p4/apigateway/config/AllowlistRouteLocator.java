@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
+import org.springframework.cloud.gateway.filter.FilterDefinition;
 import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
@@ -10,6 +11,7 @@ import reactor.core.publisher.Flux;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Creates gateway routes from the typed service allowlist in
@@ -48,9 +50,9 @@ public class AllowlistRouteLocator {
     }
 
     /**
-     * users-service -> route with {@code id=allowlist-users-service},
-     * {@code uri=lb://users-service} and {@code Path=/api/users/**}.
-     * No filters: R7, the path is NOT rewritten.
+     * users-service -> route {@code id=allowlist-users-service},
+     * {@code uri=lb://users-service}, {@code Path=/api/users/**}, path NOT
+     * rewritten (R7), own CircuitBreaker named after the serviceId.
      *
      * @param serviceId discovery identifier of the destination service
      * @return route definition for the allowlisted service
@@ -62,6 +64,32 @@ public class AllowlistRouteLocator {
         def.setUri(URI.create("lb://" + serviceId));
         def.setPredicates(List.of(new PredicateDefinition(
                 "Path=" + props.pathPrefix() + "/" + props.serviceIdToPathSegment(serviceId) + "/**")));
+        def.setFilters(List.of(circuitBreakerFor(serviceId)));
         return def;
+    }
+
+    // Per-route filters and default-filters are indexed independently: SCG's
+    // RouteDefinitionRouteLocator.loadGatewayFilters() assigns each list its
+    // own order starting at 1, so this CircuitBreaker (index 0 -> order 1)
+    // and the default Retry (also order 1) land EQUAL. getFilters() adds the
+    // default-filters list first, then this route's filters, and its final
+    // AnnotationAwareOrderComparator.sort() is a stable sort (java.util
+    // TimSort) -- so equal orders keep insertion order. Retry stays first
+    // (outer), this breaker second (inner), matching application.yml's
+    // documented chain. Verified by decompiling
+    // spring-cloud-gateway-server-webflux 5.0.3's RouteDefinitionRouteLocator.
+    /**
+     * Builds this route's own CircuitBreaker filter definition.
+     *
+     * @param serviceId discovery identifier, also used as the breaker name
+     * @return filter definition wired to the shared fallback
+     */
+    private FilterDefinition circuitBreakerFor(String serviceId) {
+        FilterDefinition breaker = new FilterDefinition("CircuitBreaker");
+        breaker.setArgs(Map.of(
+                "name", serviceId,
+                "fallbackUri", "forward:/fallback/servicio",
+                "statusCodes", "500,502,503,504"));
+        return breaker;
     }
 }

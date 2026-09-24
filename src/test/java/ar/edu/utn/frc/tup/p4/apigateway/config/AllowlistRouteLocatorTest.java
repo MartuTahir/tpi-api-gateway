@@ -1,0 +1,70 @@
+package ar.edu.utn.frc.tup.p4.apigateway.config;
+
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
+import org.junit.jupiter.api.Test;
+import org.springframework.cloud.gateway.filter.FilterDefinition;
+import org.springframework.cloud.gateway.route.RouteDefinition;
+import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Unit test, no Spring context: each generated route must carry its OWN
+ * CircuitBreaker filter, so opening one destination's breaker cannot leak
+ * into another (audit finding "Gateway resilience couples all destinations").
+ */
+class AllowlistRouteLocatorTest {
+
+    private final GatewayRoutingProperties props = new GatewayRoutingProperties(
+            List.of("users-service", "cursos-service"), "-service", "/api");
+
+    private final AllowlistRouteLocator locator = new AllowlistRouteLocator(props);
+
+    private List<RouteDefinition> definitions() {
+        RouteDefinitionLocator routeDefinitionLocator = locator.allowlistRouteDefinitions();
+        return routeDefinitionLocator.getRouteDefinitions().collectList().block();
+    }
+
+    @Test
+    void each_generated_route_carries_a_circuit_breaker_named_after_its_own_service() {
+        for (RouteDefinition def : definitions()) {
+            String serviceId = def.getUri().getHost();
+            FilterDefinition breaker = circuitBreakerOf(def);
+
+            assertThat(breaker.getArgs())
+                    .as("route %s", def.getId())
+                    .containsEntry("name", serviceId)
+                    .containsEntry("fallbackUri", "forward:/fallback/servicio")
+                    .containsEntry("statusCodes", "500,502,503,504");
+        }
+    }
+
+    @Test
+    void the_users_service_and_cursos_service_breakers_are_NOT_the_same_name() {
+        List<RouteDefinition> defs = definitions();
+        String usersBreaker = circuitBreakerOf(byServiceId(defs, "users-service")).getArgs().get("name");
+        String cursosBreaker = circuitBreakerOf(byServiceId(defs, "cursos-service")).getArgs().get("name");
+
+        assertThat(usersBreaker).isNotEqualTo(cursosBreaker);
+        assertThat(usersBreaker).isEqualTo("users-service");
+        assertThat(cursosBreaker).isEqualTo("cursos-service");
+    }
+
+    private RouteDefinition byServiceId(List<RouteDefinition> defs, String serviceId) {
+        return defs.stream()
+                .filter(d -> serviceId.equals(d.getUri().getHost()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private FilterDefinition circuitBreakerOf(RouteDefinition def) {
+        Optional<FilterDefinition> breaker = def.getFilters().stream()
+                .filter(f -> "CircuitBreaker".equals(f.getName()))
+                .findFirst();
+        assertThat(breaker).as("route %s has a CircuitBreaker filter", def.getId()).isPresent();
+        return breaker.get();
+    }
+}
