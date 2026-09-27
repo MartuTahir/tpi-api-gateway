@@ -11,7 +11,7 @@
     </parent>
     <groupId>ar.edu.utn.frc.tup.p4</groupId>
     <artifactId>tpi-api-gateway</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.1</version>
     <name>tpi-api-gateway</name>
     <description>TPI API Gateway</description>
     <properties>
