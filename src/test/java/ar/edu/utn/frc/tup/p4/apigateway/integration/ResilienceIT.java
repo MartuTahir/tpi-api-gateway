@@ -27,10 +27,10 @@ class ResilienceIT extends AbstractGatewayTest {
 
     /**
      * Spring caches the ApplicationContext across test classes with identical
-     * config, so the "porServicio" breaker is the SAME instance every other IT
-     * class sees. Without this reset, a test here that deliberately opens it
-     * leaves every later class (ServiceAudienceIT, AccountStateGuardIT, ...)
-     * getting 503 from an open breaker that has nothing to do with them.
+     * config, so the "users-service" breaker is the SAME instance every other
+     * IT class sees. Without this reset, a test here that deliberately opens
+     * it leaves every later class (ServiceAudienceIT, AccountStateGuardIT,
+     * ...) getting 503 from an open breaker that has nothing to do with them.
      */
     @AfterEach
     void resetDestinationAndBreaker() {
@@ -39,7 +39,8 @@ class ResilienceIT extends AbstractGatewayTest {
                 return new MockResponse().setResponseCode(200).setBody("ok");
             }
         });
-        circuitBreakerRegistry.circuitBreaker("porServicio").reset();
+        circuitBreakerRegistry.circuitBreaker("users-service").reset();
+        circuitBreakerRegistry.circuitBreaker("cursos-service").reset();
     }
 
     @Test
@@ -113,5 +114,49 @@ class ResilienceIT extends AbstractGatewayTest {
         client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
                 .exchange().expectStatus().isEqualTo(503)
                 .expectHeader().contentType("application/problem+json");
+    }
+
+    /**
+     * DOCKER REQUIRED, not executed locally: this class extends
+     * {@link AbstractGatewayTest}, whose static block starts a Redis
+     * Testcontainer.
+     *
+     * Regression test for the audit finding "Gateway resilience couples all
+     * destinations": before the fix, {@code CircuitBreaker} was a
+     * default-filter with the literal {@code name: porServicio}, so every
+     * route shared ONE Resilience4j breaker instance. Opening it for
+     * cursos-service (down) also opened it for users-service (up), which
+     * would have turned a Cursos outage into a login outage.
+     */
+    @Test
+    void opening_ONE_destinations_breaker_does_not_affect_another() {
+        // Both users-service and cursos-service resolve, in this test setup,
+        // to the SAME MockWebServer (see AbstractGatewayTest's discovery
+        // properties) — so the dispatcher tells them apart by path, which is
+        // the same signal ServiceAudienceIT and AccountStateGuardIT rely on.
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                if (req.getPath() != null && req.getPath().startsWith("/api/cursos")) {
+                    return new MockResponse().setResponseCode(500);
+                }
+                return new MockResponse().setResponseCode(200).setBody("ok");
+            }
+        });
+
+        String t = token();
+        // Fill ONLY cursos-service's breaker window (slidingWindowSize = 20).
+        for (int i = 0; i < 25; i++) {
+            client.get().uri("/api/cursos/mis-cursos")
+                    .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t).exchange();
+        }
+
+        // cursos-service: breaker OPEN, answers via the shared fallback.
+        client.get().uri("/api/cursos/mis-cursos").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                .exchange().expectStatus().isEqualTo(503)
+                .expectHeader().exists("Retry-After");
+
+        // users-service: UNAFFECTED, still proxied normally.
+        client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                .exchange().expectStatus().isOk();
     }
 }
