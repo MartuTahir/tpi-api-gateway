@@ -10,7 +10,8 @@ microservice.
 mvn test
 ```
 
-Builds with **Java 21**. There is no `mvnw`. The tests use MockWebServer as the
+Builds with **Java 21**. The Maven wrapper is included (`./mvnw`, or `mvnw.cmd` on
+Windows); a local `mvn` works too. The tests use MockWebServer as the
 downstream target, so they do not need the stack running.
 
 ## The pipeline, in order
