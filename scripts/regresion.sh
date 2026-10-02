@@ -17,7 +17,7 @@
 #   ADMIN_EMAIL=... ADMIN_PASS=... bash scripts/regresion.sh
 #
 # Spec "Sesion en Cookies": la sesion de persona ya NO viaja en el body
-# (accessToken/refreshToken) ni por header Authorization — vive en las
+# (access_token/refresh_token) ni por header Authorization — vive en las
 # cookies HttpOnly fu_at/fu_rt, y el Gateway rechaza un token de persona que
 # llegue por header (decision 3). Por eso "el token" de cada login pasa a ser
 # un cookie jar de curl: status()/body() lo leen y lo actualizan en cada
@@ -124,13 +124,13 @@ outbox() {
 # imprimir: viven en las cookies que este mismo jar acumula.
 login() {
   local d
-  d=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$1\",\"password\":\"$2\"}")" challengeId)
+  d=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$1\",\"password\":\"$2\"}")" challenge_id)
   [ -z "$d" ] && return 1
   local c; c=$(outbox "$1" code)
   [ -z "$c" ] && return 1
   local jar; jar=$(mktemp)
   JARS+=("$jar")
-  body POST /api/users/public/auth/2fa/verify "{\"challengeId\":\"$d\",\"code\":\"$c\"}" "$jar" >/dev/null
+  body POST /api/users/public/auth/2fa/verify "{\"challenge_id\":\"$d\",\"code\":\"$c\"}" "$jar" >/dev/null
   # DEC-25: el Gateway cachea el estado de sesion 3 s. Recien logueado, todavia
   # tiene cacheado el sid ANTERIOR de esta persona, asi que el token nuevo puede
   # dar 401 durante esa ventana. Sin esta espera los checks fallan de forma
@@ -157,8 +157,8 @@ fi
 sec "1 · Alta y activación por enlace"
 AL="reg.$STAMP@utn.edu.ar"
 ok "alta de alumno" 200 "$(status POST /api/users/public/registration/student \
-  "{\"firstNames\":\"Reg\",\"lastNames\":\"Test\",\"legajo\":\"9$STAMP\",\"email\":\"$AL\",
-    \"password\":\"passwordvalida1\",\"invitationCode\":\"PROG4-2026-A1\",\"termsVersion\":\"v1\"}")"
+  "{\"first_names\":\"Reg\",\"last_names\":\"Test\",\"legajo\":\"9$STAMP\",\"email\":\"$AL\",
+    \"password\":\"passwordvalida1\",\"invitation_code\":\"PROG4-2026-A1\",\"terms_version\":\"v1\"}")"
 
 TOK=$(outbox "$AL" token)
 [ -n "$TOK" ] && ok "el mail trae un enlace, no un code" "si" "si" \
@@ -175,20 +175,20 @@ ok "usado e inventado dan la MISMA respuesta" "$(echo "$R2" | grep -oE '"detail"
                                               "$(echo "$R3" | grep -oE '"detail":"[^"]+')"
 
 okc "email duplicado" "duplicate-email" "$(tipo "$(body POST /api/users/public/registration/student \
-  "{\"firstNames\":\"R\",\"lastNames\":\"T\",\"legajo\":\"1\",\"email\":\"$AL\",
-    \"password\":\"passwordvalida1\",\"invitationCode\":\"X\",\"termsVersion\":\"v1\"}")")"
+  "{\"first_names\":\"R\",\"last_names\":\"T\",\"legajo\":\"1\",\"email\":\"$AL\",
+    \"password\":\"passwordvalida1\",\"invitation_code\":\"X\",\"terms_version\":\"v1\"}")")"
 
 okc "password corta" "validation" "$(tipo "$(body POST /api/users/public/registration/student \
-  "{\"firstNames\":\"R\",\"lastNames\":\"T\",\"legajo\":\"2\",\"email\":\"corta.$STAMP@utn.edu.ar\",
-    \"password\":\"corta\",\"invitationCode\":\"X\",\"termsVersion\":\"v1\"}")")"
+  "{\"first_names\":\"R\",\"last_names\":\"T\",\"legajo\":\"2\",\"email\":\"corta.$STAMP@utn.edu.ar\",
+    \"password\":\"corta\",\"invitation_code\":\"X\",\"terms_version\":\"v1\"}")")"
 
 okc "TyC no aceptados" "validation" "$(tipo "$(body POST /api/users/public/registration/student \
-  "{\"firstNames\":\"R\",\"lastNames\":\"T\",\"legajo\":\"3\",\"email\":\"tyc.$STAMP@utn.edu.ar\",
-    \"password\":\"passwordvalida1\",\"invitationCode\":\"X\",\"termsVersion\":\"v999\"}")")"
+  "{\"first_names\":\"R\",\"last_names\":\"T\",\"legajo\":\"3\",\"email\":\"tyc.$STAMP@utn.edu.ar\",
+    \"password\":\"passwordvalida1\",\"invitation_code\":\"X\",\"terms_version\":\"v999\"}")")"
 
 okc "profesor fuera de la whitelist" "email-not-whitelisted" "$(tipo "$(body POST /api/users/public/registration/professor \
-  "{\"firstNames\":\"P\",\"lastNames\":\"T\",\"email\":\"nowl.$STAMP@utn.edu.ar\",
-    \"password\":\"passwordvalida1\",\"termsVersion\":\"v1\"}")")"
+  "{\"first_names\":\"P\",\"last_names\":\"T\",\"email\":\"nowl.$STAMP@utn.edu.ar\",
+    \"password\":\"passwordvalida1\",\"terms_version\":\"v1\"}")")"
 
 M1=$(body POST /api/users/public/registration/resend-activation "{\"email\":\"nadie.$STAMP@utn.edu.ar\"}")
 M2=$(body POST /api/users/public/registration/resend-activation "{\"email\":\"$AL\"}")
@@ -200,19 +200,19 @@ sec "2 · Login en dos fases"
 okc "password incorrecta" "invalid-credentials" \
   "$(tipo "$(body POST /api/users/public/auth/login "{\"email\":\"$AL\",\"password\":\"noesladelaquehablamos\"}")")"
 
-D=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$AL\",\"password\":\"passwordvalida1\"}")" challengeId)
-[ -n "$D" ] && ok "fase 1 devuelve challengeId" "si" "si" || ok "fase 1 devuelve challengeId" "si" "no"
+D=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$AL\",\"password\":\"passwordvalida1\"}")" challenge_id)
+[ -n "$D" ] && ok "fase 1 devuelve challenge_id" "si" "si" || ok "fase 1 devuelve challenge_id" "si" "no"
 
 okc "code 2FA incorrecto" "invalid-code" \
-  "$(tipo "$(body POST /api/users/public/auth/2fa/verify "{\"challengeId\":\"$D\",\"code\":\"000000\"}")")"
+  "$(tipo "$(body POST /api/users/public/auth/2fa/verify "{\"challenge_id\":\"$D\",\"code\":\"000000\"}")")"
 
 C=$(outbox "$AL" code)
 JAR=$(mktemp); JARS+=("$JAR")
-TOKENS=$(body POST /api/users/public/auth/2fa/verify "{\"challengeId\":\"$D\",\"code\":\"$C\"}" "$JAR")
-EI=$(jsonnum "$TOKENS" expiresIn)
-[ -n "$EI" ] && ok "fase 2 devuelve expiresIn (nunca accessToken)" "si" "si" \
-             || ok "fase 2 devuelve expiresIn (nunca accessToken)" "si" "no"
-okc "el body de fase 2 NUNCA trae accessToken" "" "$(echo "$TOKENS" | grep -o accessToken)"
+TOKENS=$(body POST /api/users/public/auth/2fa/verify "{\"challenge_id\":\"$D\",\"code\":\"$C\"}" "$JAR")
+EI=$(jsonnum "$TOKENS" expires_in)
+[ -n "$EI" ] && ok "fase 2 devuelve expires_in (nunca access_token)" "si" "si" \
+             || ok "fase 2 devuelve expires_in (nunca access_token)" "si" "no"
+okc "el body de fase 2 NUNCA trae access_token" "" "$(echo "$TOKENS" | grep -o access_token)"
 
 ME=$(body GET /api/users/me "" "$JAR")
 okc "GET /me responde"          "$AL"              "$ME"
@@ -308,8 +308,8 @@ P2=$(body POST /api/users/public/auth/password/reset "{\"email\":\"$AL\"}")
 ok "respuesta anti-enumeracion" "$P1" "$P2"
 RTOK=$(outbox "$AL" token)
 ok "confirmar el reset" 200 "$(status POST /api/users/public/auth/password/reset/confirm \
-  "{\"token\":\"$RTOK\",\"newPassword\":\"otrapasswordvalida1\"}")"
-D=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$AL\",\"password\":\"otrapasswordvalida1\"}")" challengeId)
+  "{\"token\":\"$RTOK\",\"new_password\":\"otrapasswordvalida1\"}")"
+D=$(json "$(body POST /api/users/public/auth/login "{\"email\":\"$AL\",\"password\":\"otrapasswordvalida1\"}")" challenge_id)
 [ -n "$D" ] && ok "login con la password nueva" "si" "si" || ok "login con la password nueva" "si" "no"
 
 # --- 8 · operaciones de ADMIN ----------------------------------------------
@@ -322,7 +322,7 @@ else
   ok "login del ADMIN" 200 "$(status GET /api/users/me "" "$ADJAR")"
 
   NUEVO="creado.$STAMP@demo.utn.edu.ar"
-  CR=$(body POST /api/users "{\"firstNames\":\"Cre\",\"lastNames\":\"Ado\",\"email\":\"$NUEVO\",
+  CR=$(body POST /api/users "{\"first_names\":\"Cre\",\"last_names\":\"Ado\",\"email\":\"$NUEVO\",
         \"password\":\"passwordvalida1\",\"role\":\"STUDENT\"}" "$ADJAR")
   NID=$(json "$CR" id)
   [ -n "$NID" ] && ok "crear usuario" "si" "si" || ok "crear usuario" "si" "no"
@@ -334,8 +334,8 @@ else
 
   # El alta de profesor ahora SI tiene que pasar, y activarse por enlace.
   ok "alta de profesor con el email habilitado" 200 "$(status POST /api/users/public/registration/professor \
-    "{\"firstNames\":\"Profe\",\"lastNames\":\"Test\",\"email\":\"$WL\",
-      \"password\":\"passwordvalida1\",\"termsVersion\":\"v1\"}")"
+    "{\"first_names\":\"Profe\",\"last_names\":\"Test\",\"email\":\"$WL\",
+      \"password\":\"passwordvalida1\",\"terms_version\":\"v1\"}")"
   PTOK=$(outbox "$WL" token)
   ok "activar al profesor" 200 "$(status POST /api/users/public/registration/activate "{\"token\":\"$PTOK\"}")"
 
@@ -344,7 +344,7 @@ else
 
   # Onboarding: es lo que habilita al profesor a salir de los gates.
   ok "onboarding del profesor" 200 "$(status PATCH /api/users/me/onboarding \
-    '{"githubUsername":"profe-dev","avatarRef":null,"tourOk":true}' "$PJAR")"
+    '{"github_username":"profe-dev","avatar_ref":null,"tour_ok":true}' "$PJAR")"
   PJAR=$(login "$WL" passwordvalida1)
 
   SOL=$(body POST /api/users/whitelist/requests \
@@ -352,7 +352,7 @@ else
   SID=$(json "$SOL" id)
   [ -n "$SID" ] && ok "el profesor pide habilitacion" "si" "si" || ok "el profesor pide habilitacion" "si" "no"
   ok "el admin la resuelve" 200 "$(status PATCH "/api/users/whitelist/requests/$SID" \
-    '{"approve":true,"rejectionReason":null}' "$ADJAR")"
+    '{"approve":true,"rejection_reason":null}' "$ADJAR")"
   okc "un no-ADMIN no entra a /api/users" "access-denied" \
     "$(tipo "$(body GET /api/users/whitelist "" "$PJAR")")"
   ok  "  y ese 403 sale en problem+json" 403 "$(status GET /api/users/whitelist "" "$PJAR")"
@@ -364,18 +364,18 @@ else
 
   # --- el deadlock de gates (RF-USR-01) ---
   ADM2="admin2.$STAMP@demo.utn.edu.ar"
-  body POST /api/users "{\"firstNames\":\"Adm\",\"lastNames\":\"Dos\",\"email\":\"$ADM2\",
+  body POST /api/users "{\"first_names\":\"Adm\",\"last_names\":\"Dos\",\"email\":\"$ADM2\",
         \"password\":\"passwordvalida1\",\"role\":\"ADMIN\"}" "$ADJAR" >/dev/null
   A2JAR=$(login "$ADM2" passwordvalida1)
   if [ -z "${A2JAR:-}" ]; then
     skip "deadlock de gates" "no se pudo loguear el ADMIN recien creado"
   else
-    okc "el ADMIN nuevo debe cambiar password" "\"mustChangePassword\":true" "$(body GET /api/users/me "" "$A2JAR")"
+    okc "el ADMIN nuevo debe cambiar password" "\"must_change_password\":true" "$(body GET /api/users/me "" "$A2JAR")"
     ok "  cambia la password con onboarding pendiente" 200 "$(status POST /api/users/auth/password/change \
-      '{"currentPassword":"passwordvalida1","newPassword":"claveNuevaSegura2026"}' "$A2JAR")"
+      '{"current_password":"passwordvalida1","new_password":"claveNuevaSegura2026"}' "$A2JAR")"
     A2JAR=$(login "$ADM2" claveNuevaSegura2026)
     ok "  y completa el onboarding" 200 "$(status PATCH /api/users/me/onboarding \
-      '{"githubUsername":"admin2-dev","avatarRef":null,"tourOk":true}' "$A2JAR")"
+      '{"github_username":"admin2-dev","avatar_ref":null,"tour_ok":true}' "$A2JAR")"
   fi
 fi
 
