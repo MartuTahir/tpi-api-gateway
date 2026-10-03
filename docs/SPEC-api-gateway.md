@@ -935,7 +935,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 | Loguea | método, ruta, status, duración (ms), `serviceId` destino resuelto |
 |---|---|
-| **Nunca loguea** | **bodies**, **tokens**, headers `Authorization`, ni el `clientSecret` de `/auth/token` |
+| **Nunca loguea** | **bodies**, **tokens**, headers `Authorization`, ni el `client_secret` de `/auth/token` |
 
 - Un log al entrar (nivel `DEBUG`) y uno al salir con status + duración (nivel `INFO`), vía `chain.filter(exchange).doFinally(...)`.
 - Mensajes **estructurados y consistentes** entre filtros (§13).
@@ -1246,7 +1246,7 @@ La validación de `sid` contra Redis (§9.1) **no** es autorización: es **auten
 | Caso | Cuándo | Qué token viaja | Qué ve el destino |
 |---|---|---|---|
 | **a · con persona detrás** | Un micro atiende el pedido de un usuario y necesita datos de otro micro | **reenvía el mismo JWT de la persona** — no pide uno nuevo, no lo cambia por uno de servicio | el rol real de la persona (`ADMIN`/`PROFESSOR`/`STUDENT`) |
-| **b · sin persona detrás** | Un job, tarea programada o proceso que actúa como sistema | pide su propio token con `clientId`+`clientSecret` (§11.5) | rol `MS` + `aud` + `scope` |
+| **b · sin persona detrás** | Un job, tarea programada o proceso que actúa como sistema | pide su propio token con `client_id`+`client_secret` (§11.5) | rol `MS` + `aud` + `scope` |
 
 **Por qué se descarta "nunca JWT de persona entre micros":** existe una postura de industria que dice que un micro nunca debería recibir el JWT de una persona como credencial hacia otro micro (siempre token de servicio + header de contexto delegado). **Para este proyecto se descarta**: reenviar el JWT tal cual es más simple, evita inventar un mecanismo de delegación paralelo, y el destino igual necesita el rol real de la persona para autorizar — tenerlo en el propio token con firma verificada es más directo que reconstruirlo desde un header adicional.
 
@@ -1260,11 +1260,11 @@ Host: gateway:8080
 Content-Type: application/json
 
 {
-  "clientId":     "cursos-service",
-  "clientSecret": "…",                  // de una variable de entorno, NUNCA del repo
-  "grantType":    "client_credentials",
-  "scope":        "users.profile.read",
-  "audience":     "users-service"       // DEC-17 — campo nuevo, obligatorio
+  "client_id":     "cursos-service",
+  "client_secret": "…",                  // de una variable de entorno, NUNCA del repo
+  "grant_type":    "client_credentials",
+  "scope":         "users.profile.read",
+  "audience":      "users-service"       // DEC-17 — campo nuevo, obligatorio
 }
 ```
 

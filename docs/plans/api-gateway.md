@@ -25,7 +25,7 @@
 - **Headers de identidad** (`DEC-05`): separador **coma sin espacio**, sin values vacíos, sin coma final; `MS` **dentro** de `X-Service-Scopes`, primero los roles y después los scopes.
 - **Claims validados** (`DEC-44`): `iss` = `"users-service"` **siempre**, sin flag. `est`/`pwd`/`onb` obligatorios en el token de persona. Un rechazo loguea `JWT_RECHAZADO` **nombrando el claim**; el body del `401` no lo dice.
 - **`DEC-01` fail-closed distinguiendo cause:** Redis no responde → **503 + `Retry-After`**; key ausente → **401 sesión cerrada**; key distinta → **401 sesión superada**. Nunca fail-open.
-- **Nunca loguea:** bodies, tokens, header `Authorization`, ni el `clientSecret` de `/auth/token`.
+- **Nunca loguea:** bodies, tokens, header `Authorization`, ni el `client_secret` de `/auth/token`.
 - **Errores:** siempre `ProblemDetail` (RFC 9457), con los mismos `type` que `users-service` — en particular `https://tpi.utn.frc/errors/too-many-attempts` para el `429` (`DEC-24`).
 
 ---
