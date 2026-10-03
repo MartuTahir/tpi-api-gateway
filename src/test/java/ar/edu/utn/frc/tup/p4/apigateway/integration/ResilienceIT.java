@@ -11,9 +11,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+@TestPropertySource(properties = {
+        "gateway.bulkhead.max-concurrent-calls=1",
+        "gateway.bulkhead.max-wait=0ms"
+})
 class ResilienceIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
@@ -114,6 +124,51 @@ class ResilienceIT extends AbstractGatewayTest {
         client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
                 .exchange().expectStatus().isEqualTo(503)
                 .expectHeader().contentType("application/problem+json");
+    }
+
+    @Test
+    void a_saturated_destination_does_not_consume_capacity_from_another_destination() throws Exception {
+        CountDownLatch usersRequestEntered = new CountDownLatch(1);
+        CountDownLatch releaseUsersRequest = new CountDownLatch(1);
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest req) throws InterruptedException {
+                if (req.getPath() != null && req.getPath().startsWith("/api/users")) {
+                    usersRequestEntered.countDown();
+                    if (!releaseUsersRequest.await(10, TimeUnit.SECONDS)) {
+                        return new MockResponse().setResponseCode(500);
+                    }
+                }
+                return new MockResponse().setResponseCode(200).setBody("ok");
+            }
+        });
+
+        String t = token();
+        CompletableFuture<Void> inFlightUsersRequest = CompletableFuture.runAsync(() ->
+                client.get().uri("/api/users/me")
+                        .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                        .exchange().expectStatus().isOk());
+
+        try {
+            assertThat(usersRequestEntered.await(10, TimeUnit.SECONDS))
+                    .as("the first users-service request reached the destination")
+                    .isTrue();
+
+            client.get().uri("/api/users/me")
+                    .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                    .exchange().expectStatus().isEqualTo(503)
+                    .expectHeader().exists("Retry-After")
+                    .expectBody().jsonPath("$.type").value(type ->
+                            assertThat((String) type).endsWith("/service-unavailable"));
+
+            client.get().uri("/api/cursos/mis-cursos")
+                    .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                    .exchange().expectStatus().isOk();
+        } finally {
+            releaseUsersRequest.countDown();
+        }
+
+        inFlightUsersRequest.get(10, TimeUnit.SECONDS);
     }
 
     /**
