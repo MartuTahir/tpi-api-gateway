@@ -102,7 +102,7 @@ body() {
 }
 
 json() { echo "$1" | grep -oE "\"$2\":\"[^\"]+" | head -1 | cut -d'"' -f4; }
-# jsonnum <json> <campo> — para campos numéricos (expiresIn), que json() no
+# jsonnum <json> <campo> — para campos numéricos (expires_in), que json() no
 # matchea porque busca un valor entre comillas.
 jsonnum() { echo "$1" | grep -oE "\"$2\":[0-9]+" | head -1 | cut -d: -f2; }
 tipo() { echo "$1" | grep -oE '"type":"[^"]+' | head -1 | sed 's|.*/||'; }
@@ -120,7 +120,7 @@ outbox() {
 }
 
 # login completo en dos fases -> imprime la RUTA de un cookie jar con la
-# sesion ya puesta (fu_at + fu_rt). Ya no hay accessToken/refreshToken que
+# sesion ya puesta (fu_at + fu_rt). Ya no hay access_token/refresh_token que
 # imprimir: viven en las cookies que este mismo jar acumula.
 login() {
   local d
