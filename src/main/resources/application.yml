@@ -125,8 +125,12 @@ gateway:
   # X-Tpi-Variant is ignored. ON: X-Tpi-Variant selects instances by their
   # `hint` metadata, a variant route lane isolates them from the stable route
   # and X-Tpi-Served-By reports the chosen instance.
+  # hints: the allowlist of hints (CSV). Empty = no hint can select a variant.
   variants:
     enabled: ${GATEWAY_VARIANTS_ENABLED:false}
+    lane-timeout: ${GATEWAY_VARIANTS_LANE_TIMEOUT:28s}
+    hints: ${GATEWAY_VARIANTS_HINTS:}
+    excluded-services: ${GATEWAY_VARIANTS_EXCLUDED_SERVICES:users-service}
 
   session-cache:                        # DEC-25
     ttl: 3s

@@ -72,6 +72,8 @@ public abstract class VariantGatewayTest extends AbstractGatewayTest {
 
     @DynamicPropertySource
     static void variantInstances(DynamicPropertyRegistry r) {
+        r.add("gateway.variants.hints", () -> "ramiro,qa,martina,broken,solo");
+        r.add("gateway.variants.excluded-services", () -> "");
         // One permit per destination lane: the P3 test needs the variant lane
         // saturated without touching the stable one.
         r.add("gateway.bulkhead.max-concurrent-calls", () -> "1");
