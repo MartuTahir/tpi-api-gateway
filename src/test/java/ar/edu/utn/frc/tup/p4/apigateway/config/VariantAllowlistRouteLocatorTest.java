@@ -29,7 +29,8 @@ class VariantAllowlistRouteLocatorTest {
             new GatewayRoutingProperties(List.of("users-service"), "-service", "/api");
 
     private List<RouteDefinition> definitions(boolean enabled) {
-        AllowlistRouteLocator locator = new AllowlistRouteLocator(props, new VariantProperties(enabled));
+        AllowlistRouteLocator locator = new AllowlistRouteLocator(props,
+                new VariantProperties(enabled, null, null, List.of()));
         return locator.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
     }
 
@@ -97,6 +98,17 @@ class VariantAllowlistRouteLocatorTest {
         assertThat(on.getPredicates()).isEqualTo(off.getPredicates());
         assertThat(on.getFilters()).isEqualTo(off.getFilters());
         assertThat(on.getMetadata()).isEqualTo(off.getMetadata());
+    }
+
+    @Test
+    void an_excluded_service_gets_no_variant_lane_even_with_the_flag_on() {
+        AllowlistRouteLocator locator = new AllowlistRouteLocator(props,
+                new VariantProperties(true, null, null, List.of("users-service")));
+
+        List<RouteDefinition> definitions =
+                locator.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
+
+        assertThat(definitions).extracting(RouteDefinition::getId).containsExactly(STABLE_ID);
     }
 
     @Test

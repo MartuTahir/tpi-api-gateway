@@ -17,6 +17,7 @@ import reactor.core.publisher.Flux;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -57,6 +58,9 @@ public class AllowlistRouteLocator {
     /** Whether the variant route lane is generated. */
     private final boolean variantsEnabled;
 
+    /** Services that never get a variant lane. */
+    private final Set<String> excludedServices;
+
     /**
      * Creates a route locator with the variant lane disabled. Kept for callers
      * that build the locator by hand; Spring uses the two-argument constructor.
@@ -77,6 +81,7 @@ public class AllowlistRouteLocator {
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties) {
         this.props = routingProperties;
         this.variantsEnabled = variantProperties.enabled();
+        this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
 
     /**
@@ -104,7 +109,7 @@ public class AllowlistRouteLocator {
      */
     private Stream<RouteDefinition> routesFor(String serviceId) {
         RouteDefinition stable = routeFor(serviceId);
-        if (!variantsEnabled) {
+        if (!variantsEnabled || excludedServices.contains(serviceId)) {
             return Stream.of(stable);
         }
         return Stream.of(variantRouteFor(serviceId), stable);
