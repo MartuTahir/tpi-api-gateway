@@ -72,7 +72,7 @@ class VariantRoutingIT extends VariantGatewayTest {
         int broken = BROKEN.getRequestCount();
 
         ping().expectStatus().isOk()
-                .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
 
         assertThat(RAMIRO_A.getRequestCount()).isEqualTo(a);
         assertThat(RAMIRO_B.getRequestCount()).isEqualTo(b);
@@ -124,9 +124,14 @@ class VariantRoutingIT extends VariantGatewayTest {
     @Test
     void rule6_served_by_reports_the_instance_of_the_hop() {
         ping().expectStatus().isOk()
-                .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
         ping("ramiro").expectStatus().isOk()
                 .expectHeader().valueMatches(ServedByHeaderFilter.SERVED_BY_HEADER, "users-ramiro-[ab]");
+    }
+
+    @Test
+    void a_request_without_a_hint_gets_no_served_by_header() {
+        ping().expectStatus().isOk().expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
     }
 
     @Test
@@ -251,7 +256,7 @@ class VariantRoutingIT extends VariantGatewayTest {
             // The same serviceId, a different lane: the stable request must be
             // served even though the variant lane is saturated (max=1).
             ping().expectStatus().isOk()
-                    .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+                    .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
 
             release.countDown();
             variant.get(10, TimeUnit.SECONDS);

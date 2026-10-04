@@ -15,8 +15,8 @@ import reactor.core.publisher.Mono;
 import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.GATEWAY_LOADBALANCER_RESPONSE_ATTR;
 
 /**
- * Writes back the {@code X-Tpi-Served-By} response header with the instance id
- * the load balancer picked for this hop. Wired only while
+ * Writes the header only for requests that carry a valid X-Tpi-Variant;
+ * hint-free traffic is left untouched. Wired only while
  * {@code gateway.variants.enabled=true}.
  *
  * <p>It runs right after {@link ReactiveLoadBalancerClientFilter} and before
@@ -39,6 +39,9 @@ public class ServedByHeaderFilter implements GlobalFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        if (!exchange.getRequest().getHeaders().containsHeader(VariantServiceInstanceListSupplier.VARIANT_HEADER)) {
+            return chain.filter(exchange);
+        }
         Response<ServiceInstance> response = exchange.getAttribute(GATEWAY_LOADBALANCER_RESPONSE_ATTR);
         if (response != null && response.hasServer()) {
             String instanceId = response.getServer().getInstanceId();

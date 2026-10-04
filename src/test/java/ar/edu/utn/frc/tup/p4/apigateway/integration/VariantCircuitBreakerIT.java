@@ -82,8 +82,10 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
                 .as("the variant lane breaker is open after the failures")
                 .isEqualTo(CircuitBreaker.State.OPEN);
 
+        int stable = DESTINATION.getRequestCount();
         ping().expectStatus().isOk()
-                .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
+        assertThat(DESTINATION.getRequestCount()).as("the stable instance answered").isGreaterThan(stable);
 
         assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getState())
                 .as("the stable lane breaker never saw the variant failures")
@@ -101,8 +103,10 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
         ping("ghost").expectStatus().isEqualTo(503);
 
         // The stable lane, the one that carries production traffic, is intact.
+        int stable = DESTINATION.getRequestCount();
         ping().expectStatus().isOk()
-                .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
+        assertThat(DESTINATION.getRequestCount()).as("the stable instance answered").isGreaterThan(stable);
     }
 
     @Test

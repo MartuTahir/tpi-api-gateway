@@ -44,6 +44,19 @@ class ServedByHeaderFilterTest {
     }
 
     @Test
+    void writes_nothing_on_a_hint_free_request_even_when_an_instance_was_chosen() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/users/public/ping").build());
+        DefaultServiceInstance instance =
+                new DefaultServiceInstance("users-stable", "users-service", "localhost", 9000, false, Map.of());
+        exchange.getAttributes().put(GATEWAY_LOADBALANCER_RESPONSE_ATTR, new DefaultResponse(instance));
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+
+        assertThat(exchange.getResponse().getHeaders().getFirst(ServedByHeaderFilter.SERVED_BY_HEADER)).isNull();
+    }
+
+    @Test
     void runs_right_after_the_load_balancer_filter() {
         assertThat(filter.getOrder())
                 .isEqualTo(ReactiveLoadBalancerClientFilter.LOAD_BALANCER_CLIENT_FILTER_ORDER + 1);
@@ -51,7 +64,7 @@ class ServedByHeaderFilterTest {
 
     private static ServerWebExchange exchangeWithResponse() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
-                MockServerHttpRequest.get("/api/users/public/ping").build());
+                MockServerHttpRequest.get("/api/users/public/ping").header("X-Tpi-Variant", "ramiro").build());
         DefaultServiceInstance instance =
                 new DefaultServiceInstance("users-stable", "users-service", "localhost", 9000, false, Map.of());
         exchange.getAttributes().put(GATEWAY_LOADBALANCER_RESPONSE_ATTR, new DefaultResponse(instance));
