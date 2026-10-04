@@ -107,6 +107,15 @@ class VariantServiceInstanceListSupplierTest {
     }
 
     @Test
+    void a_malformed_header_selects_only_stable_instances() {
+        assertThat(ids(select("ramiro, qa"))).containsExactly("users-stable");
+        assertThat(ids(select("Ramiro"))).containsExactly("users-stable");
+        assertThat(ids(select("ramiro", "qa"))).containsExactly("users-stable");
+        assertThat(ids(select(","))).containsExactly("users-stable");
+        assertThat(ids(select("a,b,c,d,e,ramiro"))).containsExactly("users-stable");
+    }
+
+    @Test
     void hint_matching_is_case_sensitive() {
         assertThat(ids(select("RAMIRO"))).containsExactly("users-stable");
     }

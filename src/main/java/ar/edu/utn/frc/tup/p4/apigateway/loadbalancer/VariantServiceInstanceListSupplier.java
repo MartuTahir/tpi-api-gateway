@@ -1,11 +1,8 @@
 package ar.edu.utn.frc.tup.p4.apigateway.loadbalancer;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.Request;
@@ -137,7 +134,8 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
      * Extracts the requested hints from the {@code X-Tpi-Variant} header.
      *
      * @param request request context carrying the headers
-     * @return the hints in order, without blanks and without duplicates
+     * @return the grammar-validated hints in order, or an empty list when the header is
+     *         absent, repeated, or invalid
      */
     @SuppressWarnings("rawtypes")
     private List<String> requestedHints(Request request) {
@@ -150,14 +148,10 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
             return List.of();
         }
         List<String> values = headers.get(VARIANT_HEADER);
-        if (values == null || values.isEmpty()) {
+        if (values == null || values.size() != 1) {
             return List.of();
         }
-        Set<String> hints = new LinkedHashSet<>();
-        for (String value : values) {
-            hints.addAll(splitCsv(value));
-        }
-        return new ArrayList<>(hints);
+        return VariantGrammar.parse(values.get(0));
     }
 
     /**

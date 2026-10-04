@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantGrammar;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantServiceInstanceListSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,11 +46,10 @@ public class AllowlistRouteLocator {
     private static final int VARIANT_ROUTE_ORDER = -1;
 
     /**
-     * Regex a hint-looking header value must match to enter the variant lane:
-     * lower-case CSV tokens. Upper-case or blank values fail it and stay on
-     * the stable route.
+     * Regex a header value must match to enter the variant lane: the single
+     * grammar of {@code X-Tpi-Variant}. Anything else stays on the stable route.
      */
-    static final String VARIANT_HINT_PATTERN = "^[a-z0-9,-]+$";
+    static final String VARIANT_HINT_PATTERN = VariantGrammar.LIST_PATTERN;
 
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;

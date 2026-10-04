@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantGrammar;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantServiceInstanceListSupplier;
 import org.junit.jupiter.api.Test;
@@ -82,7 +83,7 @@ class VariantAllowlistRouteLocatorTest {
         PredicateDefinition header = predicateOf(variant, "Header");
         assertThat(header.getArgs())
                 .containsEntry("header", VariantServiceInstanceListSupplier.VARIANT_HEADER)
-                .containsEntry("regexp", "^[a-z0-9,-]+$");
+                .containsEntry("regexp", VariantGrammar.LIST_PATTERN);
     }
 
     @Test
