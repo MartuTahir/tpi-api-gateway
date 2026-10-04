@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Flux;
 
 import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -129,7 +130,7 @@ public class AllowlistRouteLocator {
         def.setId("allowlist-" + serviceId);
         def.setUri(URI.create("lb://" + serviceId));
         def.setPredicates(List.of(pathPredicate(serviceId)));
-        def.setFilters(List.of(circuitBreakerFor(serviceId)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId, true)));
         return def;
     }
 
@@ -146,7 +147,7 @@ public class AllowlistRouteLocator {
         def.setUri(URI.create("lb://" + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantHeaderPredicate()));
-        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
     }
@@ -189,17 +190,21 @@ public class AllowlistRouteLocator {
     // spring-cloud-gateway-server-webflux 5.0.3's RouteDefinitionRouteLocator.
     /**
      * Builds this route's own CircuitBreaker filter definition.
-     *
      * @param breakerName circuit-breaker name: the serviceId for the stable
      *                    lane, the serviceId plus a suffix for the variant lane
+     * @param convertStatusCodes whether a 5xx answer counts as a breaker failure
+     *                           (stable lane only)
      * @return filter definition wired to the shared fallback
      */
-    private FilterDefinition circuitBreakerFor(String breakerName) {
+    private FilterDefinition circuitBreakerFor(String breakerName, boolean convertStatusCodes) {
         FilterDefinition breaker = new FilterDefinition("CircuitBreaker");
-        breaker.setArgs(Map.of(
-                "name", breakerName,
-                "fallbackUri", "forward:/fallback/servicio",
-                "statusCodes", "500,502,503,504"));
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("name", breakerName);
+        args.put("fallbackUri", "forward:/fallback/servicio");
+        if (convertStatusCodes) {
+            args.put("statusCodes", "500,502,503,504");
+        }
+        breaker.setArgs(args);
         return breaker;
     }
 }

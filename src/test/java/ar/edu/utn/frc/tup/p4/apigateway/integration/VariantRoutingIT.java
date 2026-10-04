@@ -179,12 +179,10 @@ class VariantRoutingIT extends VariantGatewayTest {
     }
 
     @Test
-    void p2_a_BREAKER_FALLBACK_commits_the_response_and_defeats_the_retry() throws Exception {
-        // Real-pipeline interaction: a 500 IS converted by the route breaker's
-        // fallbackUri, the fallback writes the 503 and commits the response, and
-        // the Retry filter's reset then throws (response headers became
-        // read-only). Result: the request is NOT retried at all. Asserted here
-        // so the report can state it with evidence instead of assuming a retry.
+    void p2_on_the_variant_lane_a_5xx_is_retried_inside_the_hint_pool() {
+        // The lane breaker does not convert status codes, so nothing commits the
+        // response before the Retry filter runs: the GET is retried once, and the
+        // retry goes through the supplier again with the same hint.
         Dispatcher sharedAttempts = failOnceDispatcher(500);
         RAMIRO_A.setDispatcher(sharedAttempts);
         RAMIRO_B.setDispatcher(sharedAttempts);
@@ -192,11 +190,11 @@ class VariantRoutingIT extends VariantGatewayTest {
         int ramiroA = RAMIRO_A.getRequestCount();
         int ramiroB = RAMIRO_B.getRequestCount();
 
-        ping("ramiro").expectStatus().isEqualTo(503);
+        ping("ramiro").expectStatus().isOk();
 
         assertThat(RAMIRO_A.getRequestCount() - ramiroA + RAMIRO_B.getRequestCount() - ramiroB)
-                .as("only the first attempt reached the destination; there was no retry")
-                .isEqualTo(1);
+                .as("two attempts, both inside the ramiro pool")
+                .isEqualTo(2);
     }
 
     private static Dispatcher failOnceDispatcher(int failureStatus) {

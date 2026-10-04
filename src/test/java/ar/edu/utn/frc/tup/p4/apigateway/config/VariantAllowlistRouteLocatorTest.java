@@ -76,8 +76,7 @@ class VariantAllowlistRouteLocatorTest {
         assertThat(variant.getUri()).isEqualTo(stable.getUri());
         assertThat(breakerOf(variant).getArgs())
                 .containsEntry("name", "users-service.variant")
-                .containsEntry("fallbackUri", "forward:/fallback/servicio")
-                .containsEntry("statusCodes", "500,502,503,504");
+                .containsEntry("fallbackUri", "forward:/fallback/servicio");
         assertThat(variant.getMetadata()).containsEntry(VariantLanes.METADATA_KEY, VariantLanes.VARIANT);
         assertThat(predicateOf(variant, "Path")).isEqualTo(predicateOf(stable, "Path"));
 
@@ -109,6 +108,15 @@ class VariantAllowlistRouteLocatorTest {
                 locator.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
 
         assertThat(definitions).extracting(RouteDefinition::getId).containsExactly(STABLE_ID);
+    }
+
+    @Test
+    void the_lane_breaker_does_not_convert_status_codes_but_the_stable_one_still_does() {
+        List<RouteDefinition> definitions = definitions(true);
+
+        assertThat(breakerOf(byId(definitions, VARIANT_ID)).getArgs()).doesNotContainKey("statusCodes");
+        assertThat(breakerOf(byId(definitions, STABLE_ID)).getArgs())
+                .containsEntry("statusCodes", "500,502,503,504");
     }
 
     @Test
