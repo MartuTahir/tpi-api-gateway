@@ -121,6 +121,13 @@ gateway:
   jwt:
     expected-issuer: users-service      # DEC-07 - always validated (DEC-44)
 
+  # W2 - variant routing. OFF by default: the stock round-robin runs and
+  # X-Tpi-Variant is ignored. ON: X-Tpi-Variant selects instances by their
+  # `hint` metadata, a variant route lane isolates them from the stable route
+  # and X-Tpi-Served-By reports the chosen instance.
+  variants:
+    enabled: ${GATEWAY_VARIANTS_ENABLED:false}
+
   session-cache:                        # DEC-25
     ttl: 3s
     max-size: 10000

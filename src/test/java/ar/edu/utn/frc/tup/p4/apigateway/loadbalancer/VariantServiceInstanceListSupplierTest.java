@@ -1,0 +1,126 @@
+package ar.edu.utn.frc.tup.p4.apigateway.loadbalancer;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.cloud.client.DefaultServiceInstance;
+import org.springframework.cloud.client.ServiceInstance;
+import org.springframework.cloud.client.loadbalancer.DefaultRequest;
+import org.springframework.cloud.client.loadbalancer.Request;
+import org.springframework.cloud.client.loadbalancer.RequestData;
+import org.springframework.cloud.client.loadbalancer.RequestDataContext;
+import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+
+import reactor.core.publisher.Flux;
+
+import java.util.List;
+import java.util.Map;
+
+import static ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantServiceInstanceListSupplier.VARIANT_HEADER;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Unit tests for the six candidate-selection rules, without a Spring context.
+ */
+class VariantServiceInstanceListSupplierTest {
+
+    private static final ServiceInstance STABLE = instance("users-stable", null);
+    private static final ServiceInstance RAMIRO = instance("users-ramiro", "ramiro");
+    private static final ServiceInstance QA = instance("users-qa", "qa,martina");
+
+    private final VariantServiceInstanceListSupplier supplier =
+            new VariantServiceInstanceListSupplier(delegate(List.of(STABLE, RAMIRO, QA)));
+
+    private static ServiceInstance instance(String instanceId, String hints) {
+        Map<String, String> metadata = hints == null ? Map.of() : Map.of("hint", hints);
+        return new DefaultServiceInstance(instanceId, "users-service", "localhost", 9000, false, metadata);
+    }
+
+    @SuppressWarnings("rawtypes")
+    private static ServiceInstanceListSupplier delegate(List<ServiceInstance> instances) {
+        return new ServiceInstanceListSupplier() {
+            @Override
+            public String getServiceId() {
+                return "users-service";
+            }
+
+            @Override
+            public Flux<List<ServiceInstance>> get() {
+                return Flux.just(instances);
+            }
+
+            @Override
+            public Flux<List<ServiceInstance>> get(Request request) {
+                return Flux.just(instances);
+            }
+        };
+    }
+
+    private List<ServiceInstance> select(String... headerValues) {
+        MockServerHttpRequest.BaseBuilder<?> builder =
+                MockServerHttpRequest.get("http://localhost/api/users/public/ping");
+        for (String value : headerValues) {
+            builder.header(VARIANT_HEADER, value);
+        }
+        RequestData data = new RequestData(builder.build());
+        Request<RequestDataContext> request = new DefaultRequest<>(new RequestDataContext(data));
+        return supplier.get(request).blockFirst();
+    }
+
+    private static List<String> ids(List<ServiceInstance> instances) {
+        return instances.stream().map(ServiceInstance::getInstanceId).toList();
+    }
+
+    @Test
+    void rule3_without_the_header_only_stable_instances_are_returned() {
+        assertThat(ids(select())).containsExactly("users-stable");
+    }
+
+    @Test
+    void rule2_an_unmatched_hint_falls_back_to_stable_instances() {
+        assertThat(ids(select("ghost"))).containsExactly("users-stable");
+    }
+
+    @Test
+    void rule1_the_first_matching_hint_wins() {
+        assertThat(ids(select("qa,ramiro"))).containsExactly("users-qa");
+        assertThat(ids(select("ramiro,qa"))).containsExactly("users-ramiro");
+    }
+
+    @Test
+    void rule4_an_instance_with_several_hints_matches_any_of_them() {
+        assertThat(ids(select("martina"))).containsExactly("users-qa");
+        assertThat(ids(select("qa"))).containsExactly("users-qa");
+    }
+
+    @Test
+    void rule5_a_service_with_only_variants_and_no_match_returns_an_empty_list() {
+        VariantServiceInstanceListSupplier variantsOnly =
+                new VariantServiceInstanceListSupplier(delegate(List.of(RAMIRO, QA)));
+
+        MockServerHttpRequest.BaseBuilder<?> builder =
+                MockServerHttpRequest.get("http://localhost/api/users/public/ping");
+        builder.header(VARIANT_HEADER, "ghost");
+        RequestData data = new RequestData(builder.build());
+        Request<RequestDataContext> request = new DefaultRequest<>(new RequestDataContext(data));
+
+        assertThat(variantsOnly.get(request).blockFirst()).isEmpty();
+    }
+
+    @Test
+    void hint_matching_is_case_sensitive() {
+        assertThat(ids(select("RAMIRO"))).containsExactly("users-stable");
+    }
+
+    @Test
+    void blank_values_carry_no_hint() {
+        assertThat(ids(select(""))).containsExactly("users-stable");
+        assertThat(ids(select(",,"))).containsExactly("users-stable");
+        assertThat(ids(select(" , "))).containsExactly("users-stable");
+    }
+
+    @Test
+    void get_without_a_request_returns_only_stable_instances() {
+        assertThat(ids(supplier.get().blockFirst())).containsExactly("users-stable");
+    }
+
+}
