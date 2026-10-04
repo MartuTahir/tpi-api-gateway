@@ -1,9 +1,14 @@
 package ar.edu.utn.frc.tup.p4.apigateway.loadbalancer;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.Request;
 import org.springframework.cloud.client.loadbalancer.RequestData;
@@ -51,13 +56,25 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
     /** Instance metadata key that declares the hints of an instance. */
     private static final String HINT_METADATA_KEY = "hint";
 
+    /** Logger of the ignored-hint warnings. */
+    private static final Logger LOG = LoggerFactory.getLogger(VariantServiceInstanceListSupplier.class);
+
+    /** Hints allowed to select an instance. */
+    private final Set<String> allowedHints;
+
+    /** Instances already reported as ignored, so the warning is logged once. */
+    private final Set<String> reportedIgnored = ConcurrentHashMap.newKeySet();
+
     /**
      * Creates the supplier on top of the stock discovery chain.
      *
      * @param delegate stock supplier that resolves the full instance list
+     * @param hints hints allowed to select an instance; an empty collection allows no variant
      */
-    public VariantServiceInstanceListSupplier(ServiceInstanceListSupplier delegate) {
+    public VariantServiceInstanceListSupplier(ServiceInstanceListSupplier delegate,
+                                              Collection<String> hints) {
         super(delegate);
+        this.allowedHints = Set.copyOf(hints);
     }
 
     /**
@@ -91,7 +108,11 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
      * @return the matching instances, or the stable ones when nothing matches
      */
     private List<ServiceInstance> select(List<ServiceInstance> instances, List<String> requestedHints) {
+        reportIgnored(instances);
         for (String hint : requestedHints) {
+            if (!allowedHints.contains(hint)) {
+                continue;
+            }
             List<ServiceInstance> matches = instances.stream()
                     .filter(instance -> declaredHints(instance).contains(hint))
                     .toList();
@@ -100,6 +121,22 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
             }
         }
         return stableInstances(instances);
+    }
+
+    /**
+     * Logs once every instance that declares hints but none of them is allowed.
+     *
+     * @param instances all instances registered for the service
+     */
+    private void reportIgnored(List<ServiceInstance> instances) {
+        for (ServiceInstance instance : instances) {
+            List<String> declared = declaredHints(instance);
+            if (!declared.isEmpty() && declared.stream().noneMatch(allowedHints::contains)
+                    && reportedIgnored.add(instance.getInstanceId() + "=" + declared)) {
+                LOG.warn("VARIANT_HINT_NOT_ALLOWED service={} instance={} hints={}",
+                        instance.getServiceId(), instance.getInstanceId(), declared);
+            }
+        }
     }
 
     /**
@@ -127,7 +164,8 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
-        return splitCsv(raw);
+        List<String> tokens = splitCsv(raw);
+        return tokens.isEmpty() ? List.of(raw) : tokens;
     }
 
     /**

@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.p4.apigateway.loadbalancer;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
-import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplierBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -17,10 +17,6 @@ import org.springframework.context.annotation.Primary;
 @SuppressWarnings("PMD.AtLeastOneConstructor")
 public class VariantLoadBalancerConfiguration {
 
-    /** Delegate creator that appends the variant filter to the chain. */
-    private static final ServiceInstanceListSupplierBuilder.DelegateCreator VARIANT_FILTER = (context,
-            delegate) -> new VariantServiceInstanceListSupplier(delegate);
-
     /**
      * Builds the discovery and caching chain with the variant filter on top.
      *
@@ -31,10 +27,11 @@ public class VariantLoadBalancerConfiguration {
     @Primary
     @ConditionalOnProperty(prefix = "gateway.variants", name = "enabled", havingValue = "true")
     public ServiceInstanceListSupplier variantServiceInstanceListSupplier(ConfigurableApplicationContext context) {
+        VariantProperties variants = context.getBean(VariantProperties.class);
         return ServiceInstanceListSupplier.builder()
                 .withDiscoveryClient()
                 .withCaching()
-                .with(VARIANT_FILTER)
+                .with((ctx, delegate) -> new VariantServiceInstanceListSupplier(delegate, variants.hints()))
                 .build(context);
     }
 
