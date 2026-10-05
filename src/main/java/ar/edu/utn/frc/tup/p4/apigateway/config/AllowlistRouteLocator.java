@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLaneRoutePredicateFactory;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.FilterDefinition;
 import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -10,43 +14,99 @@ import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Flux;
 
 import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Creates gateway routes from the typed service allowlist in
  * {@link GatewayRoutingProperties}. Routes preserve the original path and
- * use load-balanced service URIs, so unavailable allowlisted services reach
- * the configured fallback instead of appearing to be missing routes.
+ * use load-balanced URIs, so unavailable services reach the fallback.
+ *
+ * <p>W2: with the variant flag on, each service also gets a variant-lane
+ * route with its own circuit breaker; the stable route is untouched.
  */
 @Configuration
 public class AllowlistRouteLocator {
 
+    /** Suffix of the variant-lane route, one per allowlisted service. */
+    static final String VARIANT_ROUTE_SUFFIX = "-variant";
+
+    /** Suffix of the variant-lane circuit-breaker name. */
+    static final String VARIANT_BREAKER_SUFFIX = ".variant";
+
+    /**
+     * The variant lane must be evaluated BEFORE the stable route: both match
+     * Path, and the first matching route wins, so a stable route would catch
+     * every request carrying a hint. Lower order = higher precedence; the
+     * stable route keeps its default (0), so its definition is identical with
+     * the flag on and off.
+     */
+    private static final int VARIANT_ROUTE_ORDER = -1;
+
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
+
+    /** Whether the variant route lane is generated. */
+    private final boolean variantsEnabled;
+
+    /** Services that never get a variant lane. */
+    private final Set<String> excludedServices;
+
+    /**
+     * Creates a route locator with the variant lane disabled. Kept for callers
+     * that build the locator by hand; Spring uses the two-argument constructor.
+     *
+     * @param routingProperties gateway routing and allowlist settings
+     */
+    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
+        this(routingProperties, new VariantProperties(false));
+    }
 
     /**
      * Creates a route locator backed by the configured allowlist.
      *
      * @param routingProperties gateway routing and allowlist settings
+     * @param variantProperties W2 variant-routing settings
      */
-    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
+    @Autowired
+    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties) {
         this.props = routingProperties;
+        this.variantsEnabled = variantProperties.enabled();
+        this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
 
     /**
      * Bean that Spring Cloud Gateway consumes to build the route table.
-     * It returns a {@code Flux} of definitions, one per serviceId present in
-     * the allowlist.
+     * It returns a {@code Flux} of definitions: one stable route per serviceId
+     * in the allowlist, plus one variant-lane route per serviceId while the
+     * variant flag is on.
      *
      * @return locator that publishes the allowlisted route definitions
      */
     @Bean
     public RouteDefinitionLocator allowlistRouteDefinitions() {
         List<RouteDefinition> definitions = props.allowlist().stream()
-                .map(this::routeFor)
+                .flatMap(this::routesFor)
                 .toList();
         return () -> Flux.fromIterable(definitions);
+    }
+
+    /**
+     * Returns the definitions for one service: the variant lane first (when
+     * enabled) and then the stable route.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return the route definitions for that service
+     */
+    private Stream<RouteDefinition> routesFor(String serviceId) {
+        RouteDefinition stable = routeFor(serviceId);
+        if (!variantsEnabled || excludedServices.contains(serviceId)) {
+            return Stream.of(stable);
+        }
+        return Stream.of(variantRouteFor(serviceId), stable);
     }
 
     /**
@@ -62,10 +122,52 @@ public class AllowlistRouteLocator {
         RouteDefinition def = new RouteDefinition();
         def.setId("allowlist-" + serviceId);
         def.setUri(URI.create("lb://" + serviceId));
-        def.setPredicates(List.of(new PredicateDefinition(
-                "Path=" + props.pathPrefix() + "/" + props.serviceIdToPathSegment(serviceId) + "/**")));
-        def.setFilters(List.of(circuitBreakerFor(serviceId)));
+        def.setPredicates(List.of(pathPredicate(serviceId)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId, true)));
         return def;
+    }
+
+    /**
+     * Same destination and path as the stable route, entered only by requests
+     * with a usable {@code X-Tpi-Variant} selector, with its own breaker.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return route definition for the variant lane of the service
+     */
+    private RouteDefinition variantRouteFor(String serviceId) {
+        RouteDefinition def = new RouteDefinition();
+        def.setId("allowlist-" + serviceId + VARIANT_ROUTE_SUFFIX);
+        def.setUri(URI.create("lb://" + serviceId));
+        def.setOrder(VARIANT_ROUTE_ORDER);
+        def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
+        def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
+        return def;
+    }
+
+    /**
+     * Builds the path predicate shared by both lanes.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return the Path predicate definition
+     */
+    private PredicateDefinition pathPredicate(String serviceId) {
+        return new PredicateDefinition(
+                "Path=" + props.pathPrefix() + "/" + props.serviceIdToPathSegment(serviceId) + "/**");
+    }
+
+    /**
+     * Builds the predicate that gates the variant lane: one valid selector
+     * line with a usable hint ({@link VariantLaneRoutePredicateFactory}).
+     *
+     * @param serviceId discovery identifier of the service the lane belongs to
+     * @return the VariantLane predicate definition
+     */
+    private PredicateDefinition variantLanePredicate(String serviceId) {
+        PredicateDefinition lane = new PredicateDefinition();
+        lane.setName(VariantLaneRoutePredicateFactory.NAME);
+        lane.setArgs(Map.of("serviceId", serviceId));
+        return lane;
     }
 
     // Per-route filters and default-filters are indexed independently: SCG's
@@ -80,16 +182,21 @@ public class AllowlistRouteLocator {
     // spring-cloud-gateway-server-webflux 5.0.3's RouteDefinitionRouteLocator.
     /**
      * Builds this route's own CircuitBreaker filter definition.
-     *
-     * @param serviceId discovery identifier, also used as the breaker name
+     * @param breakerName circuit-breaker name: the serviceId for the stable
+     *                    lane, the serviceId plus a suffix for the variant lane
+     * @param convertStatusCodes whether a 5xx answer counts as a breaker failure
+     *                           (stable lane only)
      * @return filter definition wired to the shared fallback
      */
-    private FilterDefinition circuitBreakerFor(String serviceId) {
+    private FilterDefinition circuitBreakerFor(String breakerName, boolean convertStatusCodes) {
         FilterDefinition breaker = new FilterDefinition("CircuitBreaker");
-        breaker.setArgs(Map.of(
-                "name", serviceId,
-                "fallbackUri", "forward:/fallback/servicio",
-                "statusCodes", "500,502,503,504"));
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("name", breakerName);
+        args.put("fallbackUri", "forward:/fallback/servicio");
+        if (convertStatusCodes) {
+            args.put("statusCodes", "500,502,503,504");
+        }
+        breaker.setArgs(args);
         return breaker;
     }
 }
