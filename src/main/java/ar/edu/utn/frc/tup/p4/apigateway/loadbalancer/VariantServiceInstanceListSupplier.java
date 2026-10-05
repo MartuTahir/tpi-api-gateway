@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.p4.apigateway.loadbalancer;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.client.ServiceInstance;
@@ -53,14 +52,14 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
     /** Header that carries the requested hints. */
     public static final String VARIANT_HEADER = "X-Tpi-Variant";
 
-    /** Instance metadata key that declares the hints of an instance. */
-    private static final String HINT_METADATA_KEY = "hint";
-
     /** Logger of the ignored-hint warnings. */
     private static final Logger LOG = LoggerFactory.getLogger(VariantServiceInstanceListSupplier.class);
 
     /** Hints allowed to select an instance. */
     private final Set<String> allowedHints;
+
+    /** Whether any well-formed hint may select, the instances' own declarations being the list. */
+    private final boolean anyHint;
 
     /** Instances already reported as ignored, so the warning is logged once. */
     private final Set<String> reportedIgnored = ConcurrentHashMap.newKeySet();
@@ -69,12 +68,14 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
      * Creates the supplier on top of the stock discovery chain.
      *
      * @param delegate stock supplier that resolves the full instance list
-     * @param hints hints allowed to select an instance; an empty collection allows no variant
+     * @param hints hints allowed to select an instance; an empty collection allows no variant and a
+     *              lone {@code *} allows any well-formed hint that an instance declares
      */
     public VariantServiceInstanceListSupplier(ServiceInstanceListSupplier delegate,
                                               Collection<String> hints) {
         super(delegate);
         this.allowedHints = Set.copyOf(hints);
+        this.anyHint = this.allowedHints.equals(Set.of(VariantProperties.ANY_HINT));
     }
 
     /**
@@ -110,7 +111,7 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
     private List<ServiceInstance> select(List<ServiceInstance> instances, List<String> requestedHints) {
         reportIgnored(instances);
         for (String hint : requestedHints) {
-            if (!allowedHints.contains(hint)) {
+            if (!isAllowed(hint)) {
                 continue;
             }
             List<ServiceInstance> matches = instances.stream()
@@ -131,7 +132,7 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
     private void reportIgnored(List<ServiceInstance> instances) {
         for (ServiceInstance instance : instances) {
             List<String> declared = declaredHints(instance);
-            if (!declared.isEmpty() && declared.stream().noneMatch(allowedHints::contains)
+            if (!declared.isEmpty() && declared.stream().noneMatch(this::isAllowed)
                     && reportedIgnored.add(instance.getInstanceId() + "=" + declared)) {
                 LOG.warn("VARIANT_HINT_NOT_ALLOWED service={} instance={} hints={}",
                         instance.getServiceId(), instance.getInstanceId(), declared);
@@ -150,22 +151,24 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
     }
 
     /**
+     * Tells whether a hint may select an instance: it is on the allowlist, or the allowlist is the
+     * lone {@code *} and the hint is well formed.
+     *
+     * @param hint one hint
+     * @return {@code true} when it may select
+     */
+    private boolean isAllowed(String hint) {
+        return anyHint ? VariantGrammar.isValidHint(hint) : allowedHints.contains(hint);
+    }
+
+    /**
      * Reads the {@code hint} metadata of one instance as a list.
      *
      * @param instance instance to inspect
      * @return the declared hints, empty when the instance has none
      */
     private List<String> declaredHints(ServiceInstance instance) {
-        Map<String, String> metadata = instance.getMetadata();
-        if (metadata == null || metadata.isEmpty()) {
-            return List.of();
-        }
-        String raw = metadata.get(HINT_METADATA_KEY);
-        if (raw == null || raw.isBlank()) {
-            return List.of();
-        }
-        List<String> tokens = splitCsv(raw);
-        return tokens.isEmpty() ? List.of(raw) : tokens;
+        return InstanceHints.declared(instance);
     }
 
     /**
@@ -204,16 +207,6 @@ public class VariantServiceInstanceListSupplier extends DelegatingServiceInstanc
             return context.getClientRequest();
         }
         return null;
-    }
-
-    /**
-     * Splits and trims a comma-separated list, dropping empty tokens.
-     *
-     * @param value raw value
-     * @return the non-empty tokens
-     */
-    private List<String> splitCsv(String value) {
-        return Arrays.stream(value.split(",")).map(String::trim).filter(hint -> !hint.isEmpty()).toList();
     }
 
 }

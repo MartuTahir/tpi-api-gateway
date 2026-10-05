@@ -10,6 +10,7 @@ import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinition;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,7 +81,8 @@ class VariantAllowlistRouteLocatorTest {
         assertThat(predicateOf(variant, "Path")).isEqualTo(predicateOf(stable, "Path"));
 
         PredicateDefinition lane = predicateOf(variant, VariantLaneRoutePredicateFactory.NAME);
-        assertThat(lane.getArgs()).as("the lane rule lives in the factory, not in arguments").isEmpty();
+        assertThat(lane.getArgs()).as("the factory only needs to know which service the lane is for")
+                .containsExactly(Map.entry("serviceId", "users-service"));
     }
 
     @Test

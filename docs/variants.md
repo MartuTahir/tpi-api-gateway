@@ -8,7 +8,7 @@ Lets several versions of the same micro run at once and lets the caller pick one
 | Variable | Default | Meaning |
 |---|---|---|
 | `GATEWAY_VARIANTS_ENABLED` | `false` | Master switch. Off = stock round-robin, header ignored. |
-| `GATEWAY_VARIANTS_HINTS` | empty | Allowlist of hints (CSV). Empty = no hint can select a variant. |
+| `GATEWAY_VARIANTS_HINTS` | empty | Allowlist of hints (CSV). Empty = no hint can select a variant. A lone `*` = any well-formed hint that a registered instance of the service declares: nobody has to be added to a list, the name an instance registers (`metadata.hint`) is what the caller sends. `*` cannot be mixed with named hints. |
 | `GATEWAY_VARIANTS_EXCLUDED_SERVICES` | `users-service` | Services that never get a variant lane. |
 | `GATEWAY_VARIANTS_LANE_TIMEOUT` | `28s` | Time limit of the variant lane breaker (above the production `GATEWAY_TIMEOUT` of 25 s, below nginx's 30 s read timeout). |
 
@@ -21,10 +21,12 @@ Lets several versions of the same micro run at once and lets the caller pick one
 4. A service with only hinted instances and no match answers 503.
 5. `X-Tpi-Served-By: <instance-id>` answers hinted requests only.
 6. A request enters a second route (the variant lane) only when it carries exactly one `X-Tpi-Variant` line,
-   valid per rule 1, with at least one hint on `GATEWAY_VARIANTS_HINTS`. The lane has its own breaker
+   valid per rule 1, with at least one usable hint: one on `GATEWAY_VARIANTS_HINTS` or, when that is `*`, one
+   that an instance of that service declares. The lane has its own breaker
    `<service>.variant` and its own bulkhead key. Everything else (no header, a malformed or repeated header, a
    hint that is not on the list, an empty list) runs on the stable route with today's breaker, bulkhead, time
-   limit and cookies. The stable route, breaker and bulkhead are unchanged.
+   limit and cookies (with `*`, a hint that no instance of the service declares is plain stable traffic too). The
+   stable route, breaker and bulkhead are unchanged.
 7. On the lane the `fu_at` cookie is removed before the micro sees the request.
 
 ## Before turning it on in an environment

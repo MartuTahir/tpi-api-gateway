@@ -183,4 +183,42 @@ class VariantServiceInstanceListSupplierTest {
         assertThat(ids(supplier.get().blockFirst())).containsExactly("users-stable");
     }
 
+    private VariantServiceInstanceListSupplier anyHint(ServiceInstance... instances) {
+        return new VariantServiceInstanceListSupplier(delegate(List.of(instances)), Set.of("*"));
+    }
+
+    @Test
+    void any_hint_mode_selects_the_instance_that_declares_the_requested_hint_without_a_list() {
+        VariantServiceInstanceListSupplier custom = anyHint(STABLE, RAMIRO, QA);
+
+        assertThat(ids(selectWith(custom, "ramiro"))).containsExactly("users-ramiro");
+        assertThat(ids(selectWith(custom, "martina"))).containsExactly("users-qa");
+        assertThat(ids(selectWith(custom, "ghost"))).containsExactly("users-stable");
+        assertThat(ids(selectWith(custom))).containsExactly("users-stable");
+    }
+
+    @Test
+    void any_hint_mode_keeps_the_first_match_order() {
+        VariantServiceInstanceListSupplier custom = anyHint(STABLE, RAMIRO, QA);
+
+        assertThat(ids(selectWith(custom, "martina,ramiro"))).containsExactly("users-qa");
+        assertThat(ids(selectWith(custom, "ghost,ramiro"))).containsExactly("users-ramiro");
+    }
+
+    @Test
+    void any_hint_mode_still_never_serves_an_instance_with_a_malformed_hint() {
+        ServiceInstance typo = instance("users-typo", "Ramiro");
+        VariantServiceInstanceListSupplier custom = anyHint(STABLE, typo);
+
+        assertThat(ids(selectWith(custom))).containsExactly("users-stable");
+        assertThat(ids(selectWith(custom, "ramiro"))).containsExactly("users-stable");
+        assertThat(ids(selectWith(custom, "Ramiro"))).containsExactly("users-stable");
+    }
+
+    @Test
+    void any_hint_mode_on_a_hinted_only_service_without_a_match_answers_nothing() {
+        VariantServiceInstanceListSupplier custom = anyHint(RAMIRO);
+
+        assertThat(ids(selectWith(custom, "qa"))).isEmpty();
+    }
 }

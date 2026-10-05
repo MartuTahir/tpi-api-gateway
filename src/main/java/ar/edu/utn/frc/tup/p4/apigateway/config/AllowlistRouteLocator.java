@@ -129,7 +129,7 @@ public class AllowlistRouteLocator {
 
     /**
      * Same destination and path as the stable route, entered only by requests
-     * with an allowlisted {@code X-Tpi-Variant} selector, with its own breaker.
+     * with a usable {@code X-Tpi-Variant} selector, with its own breaker.
      *
      * @param serviceId discovery identifier of the destination service
      * @return route definition for the variant lane of the service
@@ -139,7 +139,7 @@ public class AllowlistRouteLocator {
         def.setId("allowlist-" + serviceId + VARIANT_ROUTE_SUFFIX);
         def.setUri(URI.create("lb://" + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
-        def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate()));
+        def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
@@ -158,13 +158,15 @@ public class AllowlistRouteLocator {
 
     /**
      * Builds the predicate that gates the variant lane: one valid selector
-     * line with an allowlisted hint ({@link VariantLaneRoutePredicateFactory}).
+     * line with a usable hint ({@link VariantLaneRoutePredicateFactory}).
      *
+     * @param serviceId discovery identifier of the service the lane belongs to
      * @return the VariantLane predicate definition
      */
-    private PredicateDefinition variantLanePredicate() {
+    private PredicateDefinition variantLanePredicate(String serviceId) {
         PredicateDefinition lane = new PredicateDefinition();
         lane.setName(VariantLaneRoutePredicateFactory.NAME);
+        lane.setArgs(Map.of("serviceId", serviceId));
         return lane;
     }
 

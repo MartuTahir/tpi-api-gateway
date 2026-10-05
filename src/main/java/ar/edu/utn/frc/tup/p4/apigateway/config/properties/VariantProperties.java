@@ -15,7 +15,8 @@ import java.util.List;
  * @param laneTimeout time limit of the variant lane breakers, longer than the stable one so a
  *                    developer can debug a variant
  * @param hints the hints that are allowed to select an instance; an instance declaring only other
- *              hints is ignored
+ *              hints is ignored. A lone {@code *} allows any well-formed hint that a registered
+ *              instance declares, so nobody has to be added to a list
  * @param excludedServices services that never get a variant lane (their hinted requests go stable)
  */
 // Four components need four @param tags; the 6-line Javadoc cap cannot fit them.
@@ -31,6 +32,9 @@ public record VariantProperties(boolean enabled,
      * below nginx's 30 s read timeout.
      */
     private static final Duration DEFAULT_LANE_TIMEOUT = Duration.ofSeconds(28);
+
+    /** The lone allowlist entry that lets any hint declared by a registered instance select it. */
+    public static final String ANY_HINT = "*";
 
     /** Services that never get a variant lane unless the property says otherwise. */
     private static final List<String> DEFAULT_EXCLUDED = List.of("users-service");
@@ -51,10 +55,35 @@ public record VariantProperties(boolean enabled,
         hints = hints == null ? List.of() : List.copyOf(hints);
         excludedServices = excludedServices == null ? DEFAULT_EXCLUDED : List.copyOf(excludedServices);
         if (enabled) {
-            for (String hint : hints) {
-                if (!VariantGrammar.isValidHint(hint)) {
-                    throw new IllegalArgumentException("gateway.variants.hints contains an invalid hint: " + hint);
-                }
+            validate(hints);
+        }
+    }
+
+    /**
+     * Tells whether the allowlist is the lone {@code *}: any hint that a registered instance declares
+     * may select it.
+     *
+     * @return {@code true} in the any-hint mode
+     */
+    public boolean anyHint() {
+        return hints.equals(List.of(ANY_HINT));
+    }
+
+    /**
+     * Fails fast on an invalid allowlist: every entry follows the grammar, or the list is the lone star.
+     *
+     * @param hints the allowlist
+     */
+    private static void validate(List<String> hints) {
+        if (hints.contains(ANY_HINT)) {
+            if (!hints.equals(List.of(ANY_HINT))) {
+                throw new IllegalArgumentException("gateway.variants.hints: '*' cannot be mixed with named hints");
+            }
+            return;
+        }
+        for (String hint : hints) {
+            if (!VariantGrammar.isValidHint(hint)) {
+                throw new IllegalArgumentException("gateway.variants.hints contains an invalid hint: " + hint);
             }
         }
     }

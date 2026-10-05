@@ -42,4 +42,20 @@ class VariantPropertiesTest {
     void with_the_flag_off_a_typo_in_the_allowlist_does_not_stop_the_gateway() {
         assertThatCode(() -> new VariantProperties(false, null, List.of("Martina"), null)).doesNotThrowAnyException();
     }
+
+    @Test
+    void a_lone_star_means_any_hint_declared_by_a_registered_instance() {
+        VariantProperties props = new VariantProperties(true, null, List.of("*"), null);
+
+        assertThat(props.anyHint()).isTrue();
+        assertThat(new VariantProperties(true, null, List.of("ramiro"), null).anyHint()).isFalse();
+        assertThat(new VariantProperties(true).anyHint()).isFalse();
+    }
+
+    @Test
+    void the_star_cannot_be_mixed_with_named_hints() {
+        assertThatThrownBy(() -> new VariantProperties(true, null, List.of("*", "ramiro"), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("*");
+    }
 }
