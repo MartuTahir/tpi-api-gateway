@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import org.springframework.cloud.circuitbreaker.resilience4j.ReactiveResilience4JCircuitBreakerFactory;
@@ -8,6 +9,8 @@ import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JConfigB
 import org.springframework.cloud.client.circuitbreaker.Customizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.time.Duration;
 
 /**
  * DEC-42: default circuit-breaker and time-limiter settings.
@@ -26,26 +29,33 @@ public class ResilienceConfig {
      * Subclasses that override must keep the time limiter below client timeouts.
      *
      * @param props resilience thresholds from configuration
+     * @param variants variant routing settings, for the lane time limit
      * @return customizer for the reactive circuit-breaker factory
      */
     @Bean
-    Customizer<ReactiveResilience4JCircuitBreakerFactory> defaults(ResilienceProperties props) {
-        return factory -> factory.configureDefault(id -> new Resilience4JConfigBuilder(id)
-                .circuitBreakerConfig(CircuitBreakerConfig.custom()
-                        .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
-                        .slidingWindowSize(props.breakerSlidingWindowSize())
-                        // ~1 s of traffic at 120 concurrent users with the default
-                        .failureRateThreshold(props.breakerFailureRateThreshold())
-                        .waitDurationInOpenState(props.breakerWaitOpen())
-                        .permittedNumberOfCallsInHalfOpenState(props.breakerHalfOpenCalls())
-                        .build())
-                .timeLimiterConfig(TimeLimiterConfig.custom()
-                        // SMALLER than the client's timeout: if the browser
-                        // gives up at 5 s and the gateway at 10 s, the user
-                        // sees a generic error and the gateway occupies a
-                        // thread in vain.
-                        .timeoutDuration(props.timeLimiterTimeout())
-                        .build())
-                .build());
+    Customizer<ReactiveResilience4JCircuitBreakerFactory> defaults(ResilienceProperties props,
+                                                                   VariantProperties variants) {
+        return factory -> factory.configureDefault(id -> {
+            Duration timeout = id.endsWith(AllowlistRouteLocator.VARIANT_BREAKER_SUFFIX)
+                    ? variants.laneTimeout()
+                    : props.timeLimiterTimeout();
+            return new Resilience4JConfigBuilder(id)
+                    .circuitBreakerConfig(CircuitBreakerConfig.custom()
+                            .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+                            .slidingWindowSize(props.breakerSlidingWindowSize())
+                            // ~1 s of traffic at 120 concurrent users with the default
+                            .failureRateThreshold(props.breakerFailureRateThreshold())
+                            .waitDurationInOpenState(props.breakerWaitOpen())
+                            .permittedNumberOfCallsInHalfOpenState(props.breakerHalfOpenCalls())
+                            .build())
+                    .timeLimiterConfig(TimeLimiterConfig.custom()
+                            // SMALLER than the client's timeout: if the browser
+                            // gives up at 5 s and the gateway at 10 s, the user
+                            // sees a generic error and the gateway occupies a
+                            // thread in vain.
+                            .timeoutDuration(timeout)
+                            .build())
+                    .build();
+        });
     }
 }

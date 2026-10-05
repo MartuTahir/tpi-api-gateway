@@ -35,6 +35,7 @@ mvn test
 - Ejecuta todas las pruebas unitarias.
 - Resultado en consola y reportes en `target/surefire-reports/`.
 - Corrige el código o tests hasta que todas las pruebas pasen correctamente.
+- Variant routing control test: `unset GATEWAY_VARIANTS_ENABLED && mvn -B verify` (the variable must not be set). See `docs/variants.md`.
 
 ---
 

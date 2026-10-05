@@ -6,53 +6,55 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          # De donde saca el Gateway las claves publicas para validar firmas.
-          # Apunta al JWKS de users-service:
-          #   http://users-service:8082/.well-known/jwks.json   (asi lo setea el compose)
+          # Where the Gateway gets the public keys to verify signatures.
+          # Points at users-service's JWKS:
+          #   http://users-service:8082/.well-known/jwks.json   (as the compose sets it)
           #
-          # SIN DEFAULT, a proposito. Si falta, el servicio no arranca y nombra
-          # el placeholder que no pudo resolver. Un default seria peor: el
-          # Gateway levantaria apuntando a un JWKS equivocado y contestaria 401
-          # a TODO, que se reporta como "el login no anda" y se busca en el
-          # lugar equivocado.
+          # NO DEFAULT, on purpose. If it is missing the service does not start
+          # and names the placeholder it could not resolve. A default would be
+          # worse: the Gateway would come up pointing at the wrong JWKS and
+          # answer 401 to EVERYTHING, which gets reported as "login is broken"
+          # and searched for in the wrong place.
           #
-          # Estaba solo en un @Value de SecurityConfig y no aca, asi que el
-          # contenedor fallaba sin que nada dijera que variable exportar. Los
-          # tests no lo notaban: la inyectan por @DynamicPropertySource.
+          # It used to live only in a @Value in SecurityConfig and not here, so
+          # the container failed without anything saying which variable to
+          # export. The tests never noticed: they inject it through
+          # @DynamicPropertySource.
           jwk-set-uri: ${JWKS_URI}
 
   cloud:
     gateway:
       server:
         webflux:
-          # DEC-42 - son default filters, asi que los recibe TODA ruta que el
-          # locator genere, incluidas las de los servicios que se sumen despues.
+          # DEC-42 - these are default filters, so EVERY route the locator
+          # generates gets them, including those of services added later.
           #
-          # El manifiesto (§"patrones aplicados") lista la cadena como
+          # The manifesto (§"applied patterns") lists the chain as
           # rate limit -> bulkhead -> timeout -> retry -> circuit breaker -> fallback,
-          # pero NO es el orden en que corre. SCG ordena en una sola lista los
-          # filtros de ruta (sin Ordered => order 1, 2...) y los GlobalFilter,
-          # asi que retry y breaker (order 1) quedan AFUERA del rate limit (@80)
-          # y del bulkhead (@90). El timeout es el TimeLimiter de cada breaker.
+          # but that is NOT the order it runs in. SCG sorts route filters (no
+          # Ordered => order 1, 2...) and GlobalFilters into a single list, so
+          # retry and breaker (order 1) end up OUTSIDE the rate limit (@80) and
+          # the bulkhead (@90). The timeout is each breaker's TimeLimiter.
           #
-          # El CircuitBreaker YA NO esta aca: con nombre fijo, un filtro default
-          # lo comparte entre TODOS los destinos (bug de auditoria "Gateway
-          # resilience couples all destinations"). AllowlistRouteLocator lo
-          # agrega POR RUTA con name=serviceId, y la ruta estatica de jwks abajo
-          # trae el suyo a mano. SCG indexa los default-filters y los filtros
-          # propios de la ruta por separado y despues hace un sort ESTABLE
-          # (AnnotationAwareOrderComparator sobre RouteDefinitionRouteLocator),
-          # asi que Retry (default, primero en la lista combinada) sigue
-          # quedando afuera del CircuitBreaker aunque ahora venga de otro lado.
+          # The CircuitBreaker is NO LONGER here: with a fixed name, a default
+          # filter shares it across ALL destinations (audit bug "Gateway
+          # resilience couples all destinations"). AllowlistRouteLocator adds
+          # it PER ROUTE with name=serviceId, and the static jwks route below
+          # carries its own by hand. SCG indexes the default-filters and the
+          # route's own filters separately and then does a STABLE sort
+          # (AnnotationAwareOrderComparator over RouteDefinitionRouteLocator),
+          # so Retry (default, first in the combined list) still ends up
+          # outside the CircuitBreaker even though it now comes from elsewhere.
           default-filters:
-            # Solo GET: el unico verbo idempotente por definicion. Reintentar un
-            # POST /registration duplica un alta, y reintentar un POST /2fa/verify
-            # quema un intento del tope de 5. Con el breaker adentro, un reintento
-            # con el circuito abierto falla rapido y cuesta solo el backoff.
+            # GET only: the only verb that is idempotent by definition. Retrying
+            # a POST /registration duplicates a sign-up, and retrying a
+            # POST /2fa/verify burns one attempt of the cap of 5. With the breaker
+            # inside, a retry against an open circuit fails fast and costs only
+            # the backoff.
             #
-            # Sin jitter: el filtro de Spring Cloud Gateway no lo expone. Con
-            # retries=1 el thundering herd es acotado, pero si algun dia esto sube
-            # a 3 reintentos hay que reemplazarlo por un filtro propio.
+            # No jitter: the Spring Cloud Gateway filter does not expose it. With
+            # retries=1 the thundering herd is bounded, but if this ever goes up
+            # to 3 retries it must be replaced by a custom filter.
             - name: Retry
               args:
                 retries: 1
@@ -92,18 +94,18 @@ spring:
   reactor:
     context-propagation: auto
 
-  # DEC-42 - el presupuesto de resiliencia asume que una lectura de sesion
-  # tarda 500ms o falla. Sin este timeout, Lettuce usa su default de 60s: con
-  # un Redis que NO rechaza la conexion sino que se queda mudo -- una particion,
-  # una pausa de GC, un Redis bloqueado -- cada request autenticado cuelga un
-  # minuto en vez de contestar 503 al medio segundo. El fail-closed de DEC-01
-  # deja de existir, porque nunca llega a fallar.
+  # DEC-42 - the resilience budget assumes a session read takes 500ms or
+  # fails. Without this timeout, Lettuce uses its 60s default: with a Redis
+  # that does NOT refuse the connection but goes silent -- a partition, a GC
+  # pause, a blocked Redis -- every authenticated request hangs for a minute
+  # instead of answering 503 after half a second. DEC-01's fail-closed stops
+  # existing, because it never gets to fail.
   #
-  # RedisConfig ya afirmaba en su javadoc que esto estaba aca. No estaba: se
-  # perdio entre "el bloque lo manda L7" y "el bloque lo aplica Base", y el
-  # unico lugar donde el timeout existia era un @DynamicPropertySource dentro
-  # de SessionInvalidationIT -- o sea que la unica configuracion correcta vivia
-  # en el test que la necesitaba.
+  # RedisConfig's javadoc already claimed this was here. It was not: it got
+  # lost between "the block is sent by L7" and "the block is applied by Base",
+  # and the only place the timeout existed was a @DynamicPropertySource inside
+  # SessionInvalidationIT -- so the only correct configuration lived in the
+  # test that needed it.
   data:
     redis:
       host:    ${REDIS_HOST:localhost}
@@ -119,6 +121,17 @@ gateway:
   jwt:
     expected-issuer: users-service      # DEC-07 - always validated (DEC-44)
 
+  # W2 - variant routing. OFF by default: the stock round-robin runs and
+  # X-Tpi-Variant is ignored. ON: X-Tpi-Variant selects instances by their
+  # `hint` metadata, a variant route lane isolates them from the stable route
+  # and X-Tpi-Served-By reports the chosen instance.
+  # hints: the allowlist of hints (CSV). Empty = no hint can select a variant.
+  variants:
+    enabled: ${GATEWAY_VARIANTS_ENABLED:false}
+    lane-timeout: ${GATEWAY_VARIANTS_LANE_TIMEOUT:28s}
+    hints: ${GATEWAY_VARIANTS_HINTS:}
+    excluded-services: ${GATEWAY_VARIANTS_EXCLUDED_SERVICES:users-service}
+
   session-cache:                        # DEC-25
     ttl: 3s
     max-size: 10000
@@ -128,14 +141,14 @@ gateway:
     # to generate the routes, and the guards and ServiceAudienceFilter read it
     # to decide.
     #
-    # Descubrimiento y exposicion son cosas distintas (manifiesto del Gateway
-    # §04). Que un servicio se registre en Eureka NO lo expone: el gateway lo
-    # rutea recien cuando su serviceId esta en esta lista. Fuera de ella, 404.
-    # Es friccion a proposito, con doce equipos sumando servicios.
+    # Discovery and exposure are different things (Gateway manifesto §04).
+    # A service registering in Eureka does NOT expose it: the gateway only
+    # routes it once its serviceId is in this list. Outside it, 404. That is
+    # friction on purpose, with twelve teams adding services.
     #
-    # La lista se sobreescribe entera con GATEWAY_ALLOWLIST (separada por comas)
-    # para que dar de alta un equipo sea una linea del compose y no un PR a este
-    # repo. Sigue necesitando reiniciar el gateway; nunca es en caliente.
+    # The whole list is overridden with GATEWAY_ALLOWLIST (comma-separated) so
+    # that onboarding a team is one line in the compose and not a PR to this
+    # repo. It still needs a gateway restart; it is never hot.
     allowlist: ${GATEWAY_ALLOWLIST:users-service}
     service-id-suffix: "-service"
     path-prefix: "/api"
@@ -148,25 +161,27 @@ gateway:
       - X-User-Roles
       - X-Service-Scopes
 
-  # DEC-23 - a donde puede hablar una cuenta NO habilitada. Hoy todo lo exento
-  # es de users-service: si un micro nuevo trae su propio onboarding, se agrega
-  # su prefijo aca (coma-separado por env) en vez de tocar codigo.
+  # DEC-23 - where an account that is NOT enabled may talk to. Today everything
+  # exempt belongs to users-service: if a new micro brings its own onboarding,
+  # its prefix is added here (comma-separated through env) instead of touching
+  # code.
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 
-  # DEC-42 - concurrencia maxima por destino. Ver BulkheadFilter: el breaker
-  # mide fallas y el bulkhead mide ocupacion, y un destino lento que todavia no
-  # falla se come el pool del Gateway sin que el breaker se entere.
-  # Orden de magnitud para los 120 concurrentes de RF-NFR-03, sin calibrar.
+  # DEC-42 - maximum concurrency per destination. See BulkheadFilter: the
+  # breaker measures failures and the bulkhead measures occupancy, and a slow
+  # destination that is not failing yet eats the Gateway's pool without the
+  # breaker noticing.
+  # Order of magnitude for the 120 concurrent users of RF-NFR-03, not calibrated.
   bulkhead:
     enabled: ${BULKHEAD_ENABLED:true}
     max-concurrent-calls: ${BULKHEAD_MAX_CONCURRENT:64}
-    # 0 = rechaza en el acto. Encolar esperando un permiso es lo que el bulkhead
-    # viene a evitar: la request que espera igual ocupa memoria y conexion.
+    # 0 = reject on the spot. Queueing for a permit is exactly what the bulkhead
+    # exists to avoid: the waiting request still occupies memory and a connection.
     max-wait: 0ms
 
-  # Umbrales de resiliencia en CONFIG, no en codigo. Calibrar es cambiar env y
-  # recrear el gateway, no un PR con rebuild.
+  # Resilience thresholds live in CONFIG, not in code. Calibrating means
+  # changing env and recreating the gateway, not a PR with a rebuild.
   resilience:
     breaker-sliding-window-size: ${GATEWAY_BREAKER_WINDOW:20}
     breaker-failure-rate-threshold: ${GATEWAY_BREAKER_THRESHOLD:50}
@@ -184,25 +199,26 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_AUTH_CAPACITY:600}
         refill-per-minute: ${RATE_LIMIT_AUTH_REFILL:600}
-      # El registro manda mails, y /resend-activation los manda sin autenticar
-      # contra cualquier direccion que le pasen. Sin esta entrada el unico tope
-      # es el TTL del enlace, que no es un tope. Mucho mas ajustado que auth:
-      # una persona reintenta tres o cuatro veces, un script no.
-      # Orden de magnitud, sin calibrar.
+      # Registration sends emails, and /resend-activation sends them
+      # unauthenticated to any address it is given. Without this entry the only
+      # cap is the link TTL, which is not a cap. Much tighter than auth: a
+      # person retries three or four times, a script does not.
+      # Order of magnitude, not calibrated.
       - path: /api/users/public/registration/**
         key: IP
         capacity: ${RATE_LIMIT_REGISTRATION_CAPACITY:10}
         refill-per-minute: ${RATE_LIMIT_REGISTRATION_REFILL:10}
-    # DEC-24 - de donde sale la IP real para el bucket por IP.
+    # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
-    # Con el proxy reverso adelante esto YA NO PUEDE quedar vacio: si el gateway
-    # no confia en el hop anterior, ignora X-Forwarded-For y toma la IP de nginx,
-    # que es la misma para todo el mundo. El bucket por IP pasaria a ser un
-    # bucket global y el primer script que martille /auth deja sin login a todos.
+    # With the reverse proxy in front this can NO LONGER be left empty: if the
+    # gateway does not trust the previous hop, it ignores X-Forwarded-For and
+    # takes nginx's IP, which is the same for everyone. The per-IP bucket would
+    # become a global bucket and the first script to hammer /auth would leave
+    # everyone without login.
     #
-    # El default cubre el rango de redes bridge de Docker. Es amplio a proposito
-    # y es seguro porque el gateway no publica puerto: el unico que puede
-    # mandarle un request es nginx, que vive con el en la red tpi-edge.
+    # The default covers Docker's bridge network range. It is broad on purpose
+    # and safe because the gateway publishes no port: the only one that can
+    # send it a request is nginx, which lives with it on the tpi-edge network.
     trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:172.16.0.0/12,127.0.0.1/32}
 
 # ---------------------------------------------------------------------------
@@ -216,30 +232,30 @@ gateway:
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# OpenAPI / Swagger UI — LA pantalla de documentacion del subsistema.
+# OpenAPI / Swagger UI — THE documentation screen of the subsystem.
 #
-# El gateway casi no tiene endpoints propios (solo el fallback), asi que lo
-# que aporta aca NO es documentar lo suyo: es ser el UNICO lugar donde estan
-# TODAS las APIs. `urls` dibuja el desplegable con un spec por servicio.
+# The gateway has almost no endpoints of its own (just the fallback), so what
+# it contributes here is NOT documenting itself: it is being the ONLY place
+# where ALL the APIs are. `urls` draws the dropdown with one spec per service.
 #
-# TODO cuelga de /api/docs/**, y cada pedazo tiene su motivo:
+# EVERYTHING hangs off /api/docs/**, and each piece has its reason:
 #
-#   - Empieza con /api/ porque nginx solo proxea /api/, /.well-known/ y /dev/
-#     hacia aca. Cualquier otro path cae en la SPA de Angular y devuelve su
-#     index.html: una pantalla en blanco que no parece un problema de ruteo.
-#   - NO es /api/{servicio}/... a proposito. El locator genera una ruta por
-#     servicio de la allowlist, y "docs" no es un servicio: no matchea ninguna,
-#     asi que el request no se rutea y lo atiende este mismo proceso. Si algun
-#     dia existiera un "docs-service" en la allowlist, esto se lo comeria.
-#   - swagger-ui.path tiene un segmento DE MAS (/ui) a proposito: springdoc
-#     cuelga los recursos estaticos del PADRE de ese path, no del path. Con
-#     /api/docs los assets irian a /api/swagger-ui/** y habria que abrir DOS
-#     agujeros en SecurityConfig; con /api/docs/ui van a /api/docs/swagger-ui/**
-#     y alcanza con uno solo.
+#   - It starts with /api/ because nginx only proxies /api/, /.well-known/ and
+#     /dev/ to here. Any other path falls into the Angular SPA and returns its
+#     index.html: a blank screen that does not look like a routing problem.
+#   - It is NOT /api/{service}/... on purpose. The locator generates one route
+#     per allowlisted service, and "docs" is not a service: it matches none,
+#     so the request is not routed and is served by this very process. If a
+#     "docs-service" ever existed in the allowlist, it would swallow this.
+#   - swagger-ui.path has ONE EXTRA segment (/ui) on purpose: springdoc hangs
+#     the static resources off the PARENT of that path, not the path itself.
+#     With /api/docs the assets would go to /api/swagger-ui/** and TWO holes
+#     would have to be opened in SecurityConfig; with /api/docs/ui they go to
+#     /api/docs/swagger-ui/** and a single one is enough.
 #
-# Las `urls` son RELATIVAS: las resuelve el NAVEGADOR contra el mismo origen
-# (nginx :3000), no este proceso. Poner http://users-service:8082/... apuntaria
-# a un host que solo existe dentro de la red de Docker.
+# The `urls` are RELATIVE: the BROWSER resolves them against the same origin
+# (nginx :3000), not this process. Putting http://users-service:8082/... would
+# point at a host that only exists inside the Docker network.
 # ---------------------------------------------------------------------------
 springdoc:
   api-docs:
@@ -249,17 +265,18 @@ springdoc:
     path: /api/docs/ui
     enabled: ${OPENAPI_ENABLED:true}
     disable-swagger-default-url: true
-    # El desplegable. Cada equipo que se suma agrega SU linea aca, con el mismo
-    # prefijo publico que ya usa para que el spec pase sin token.
-    # SOLO ASCII en los VALORES de este archivo. No es estetica: un valor con
-    # un caracter no-ASCII sale mojibake en la respuesta ("Tema 01 Â· ..."),
-    # aunque los bytes del archivo sean UTF-8 correctos y la JVM corra con
-    # file.encoding=UTF-8. El mismo caracter puesto en un .java sale bien, asi
-    # que el problema es el loader de YAML, no el encoding del contenedor.
+    # The dropdown. Each team that joins adds ITS line here, with the same
+    # public prefix it already uses so the spec passes without a token.
+    # ASCII ONLY in the VALUES of this file. It is not aesthetics: a value with
+    # a non-ASCII character comes out as mojibake in the response
+    # ("Tema 01 Â· ..."), even though the file's bytes are correct UTF-8 and
+    # the JVM runs with file.encoding=UTF-8. The same character in a .java
+    # comes out fine, so the problem is the YAML loader, not the container's
+    # encoding.
     #
-    # Hoy no hay ningun otro valor no-ASCII en los application.yml de los dos
-    # repos -- por eso nadie lo habia pisado. Si alguna vez hace falta texto
-    # con acentos, va en un .java, no aca.
+    # Today there is no other non-ASCII value in the application.yml files of
+    # the two repos -- that is why nobody had stepped on it. If text with
+    # accents is ever needed, it goes in a .java, not here.
     urls:
       - name: users-service - Tema 01 - Identidad y Usuarios
         url: /api/users/public/v3/api-docs
@@ -274,10 +291,11 @@ eureka:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
     register-with-eureka: true
     fetch-registry: true          # the gateway is the ONLY one that needs the registry
-    # Manifiesto del Gateway §10. Sin esto Eureka marca UP con el solo heartbeat,
-    # que dice "el proceso vive", no "puede atender". Una instancia con readiness
-    # DOWN -sin base, sin Redis, todavia arrancando- seguiria recibiendo trafico
-    # del balanceador. Con esto, el estado que Eureka publica es el de Actuator.
+    # Gateway manifesto §10. Without this Eureka marks UP on the heartbeat
+    # alone, which says "the process is alive", not "it can serve". An instance
+    # with readiness DOWN -no database, no Redis, still starting- would keep
+    # receiving traffic from the balancer. With this, the status Eureka
+    # publishes is Actuator's.
     healthcheck:
       enabled: true
   instance:
@@ -297,16 +315,17 @@ management:
     port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
-      # `gateway` estaba en esta lista y NO hacia nada: con Boot 4.1 /
-      # Spring Cloud 2025.1.3 el endpoint no se registra (el actuator expone
-      # cuatro endpoints y /actuator/gateway/routes da 404). Config muerta que
-      # hace creer que hay una forma de ver la tabla de rutas, y no la hay.
+      # `gateway` used to be in this list and did NOTHING: with Boot 4.1 /
+      # Spring Cloud 2025.1.3 the endpoint is not registered (the actuator
+      # exposes four endpoints and /actuator/gateway/routes gives 404). Dead
+      # config that makes people think there is a way to see the route table,
+      # and there is not.
       #
-      # Para saber si un servicio esta ruteado, se pregunta por la puerta:
-      #   404 route-not-found  -> no esta en la allowlist
-      #   503 service-unavailable -> esta en la allowlist, sin instancias UP
-      #   cualquier otra cosa  -> esta ruteado y contesto el destino
-      # Y para ver quien esta registrado: http://localhost:8761/eureka/apps
+      # To find out whether a service is routed, ask at the door:
+      #   404 route-not-found  -> not in the allowlist
+      #   503 service-unavailable -> in the allowlist, no UP instances
+      #   anything else  -> it is routed and the destination answered
+      # And to see who is registered: http://localhost:8761/eureka/apps
       exposure:
         include: health,info,prometheus
   endpoint:

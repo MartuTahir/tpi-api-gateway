@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.BulkheadProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -34,10 +35,11 @@ import java.util.Locale;
 // retry, circuit breaker, fallback). Each layer covers a different failure and
 // that is why they all run. Actual order: retry and the breaker are route
 // filters (order 1), so they run OUTSIDE this GlobalFilter (order 90).
-// One semaphore per destination: with a single shared pool, a slow
+// One semaphore per destination lane: with a single shared pool, a slow
 // destination takes everyone else down with it - a Cursos problem becomes
 // a login outage. It runs after routing (like ServiceAudienceFilter)
-// because the destination is only known there.
+// because the destination is only known there. The lane suffix keeps the
+// W2 variant lane from eating the stable lane's permits.
 @Component
 public class BulkheadFilter implements GlobalFilter, Ordered {
 
@@ -106,15 +108,16 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         String destination = route.getUri().getHost().toLowerCase(Locale.ROOT);
+        String bulkheadKey = bulkheadKey(route, destination);
 
         return chain.filter(exchange)
-                .transformDeferred(BulkheadOperator.of(bulkheadFor(destination)))
+                .transformDeferred(BulkheadOperator.of(bulkheadFor(bulkheadKey)))
                 // Same 503 + Retry-After as the breaker's fallback: for the
                 // client, "the destination cannot serve you now" is the same
                 // situation, whichever layer it comes from.
                 .onErrorResume(BulkheadFullException.class, e -> {
                     LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
-                            destination, props.maxConcurrentCalls());
+                            bulkheadKey, props.maxConcurrentCalls());
                     return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
                             ErrorTypes.SERVICE_UNAVAILABLE, "Service unavailable",
                             "The service '" + destination + "' is saturated. Retry in a few seconds.",
@@ -123,13 +126,24 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     }
 
     /**
-     * Returns the bulkhead for the destination, creating it on first use.
-     *
-     * @param destination the routed service host
-     * @return the bulkhead for that destination
+     * Returns the bulkhead key: destination, plus a lane suffix on the variant lane.
+     * @param route the resolved route
+     * @param destination lower-case destination host
+     * @return the bulkhead key of this route
      */
-    private Bulkhead bulkheadFor(String destination) {
-        return byDestination.get(destination, id -> Bulkhead.of(id, BulkheadConfig.custom()
+    static String bulkheadKey(Route route, String destination) {
+        Object lane = route.getMetadata().get(VariantLanes.METADATA_KEY);
+        return lane == null ? destination : destination + "." + lane;
+    }
+
+    /**
+     * Returns the bulkhead for the key, creating it on first use.
+     *
+     * @param bulkheadKey the routed destination lane
+     * @return the bulkhead for that key
+     */
+    private Bulkhead bulkheadFor(String bulkheadKey) {
+        return byDestination.get(bulkheadKey, id -> Bulkhead.of(id, BulkheadConfig.custom()
                 .maxConcurrentCalls(props.maxConcurrentCalls())
                 .maxWaitDuration(props.maxWait() == null ? Duration.ZERO : props.maxWait())
                 .build()));
