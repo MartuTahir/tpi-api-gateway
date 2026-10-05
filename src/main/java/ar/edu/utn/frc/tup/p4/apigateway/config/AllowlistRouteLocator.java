@@ -2,9 +2,8 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantGrammar;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLaneRoutePredicateFactory;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
-import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantServiceInstanceListSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.FilterDefinition;
 import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
@@ -46,12 +45,6 @@ public class AllowlistRouteLocator {
      * the flag on and off.
      */
     private static final int VARIANT_ROUTE_ORDER = -1;
-
-    /**
-     * Regex a header value must match to enter the variant lane: the single
-     * grammar of {@code X-Tpi-Variant}. Anything else stays on the stable route.
-     */
-    static final String VARIANT_HINT_PATTERN = VariantGrammar.LIST_PATTERN;
 
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
@@ -136,7 +129,7 @@ public class AllowlistRouteLocator {
 
     /**
      * Same destination and path as the stable route, entered only by requests
-     * carrying a hint-looking {@code X-Tpi-Variant}, with its own breaker.
+     * with an allowlisted {@code X-Tpi-Variant} selector, with its own breaker.
      *
      * @param serviceId discovery identifier of the destination service
      * @return route definition for the variant lane of the service
@@ -146,7 +139,7 @@ public class AllowlistRouteLocator {
         def.setId("allowlist-" + serviceId + VARIANT_ROUTE_SUFFIX);
         def.setUri(URI.create("lb://" + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
-        def.setPredicates(List.of(pathPredicate(serviceId), variantHeaderPredicate()));
+        def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate()));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
@@ -164,18 +157,15 @@ public class AllowlistRouteLocator {
     }
 
     /**
-     * Builds the header predicate that gates the variant lane. Uses named args
-     * instead of the {@code Header=<name>,<regex>} shortcut: the shortcut splits
-     * its text on commas and the hint regex contains one.
+     * Builds the predicate that gates the variant lane: one valid selector
+     * line with an allowlisted hint ({@link VariantLaneRoutePredicateFactory}).
      *
-     * @return the Header predicate definition
+     * @return the VariantLane predicate definition
      */
-    private PredicateDefinition variantHeaderPredicate() {
-        PredicateDefinition header = new PredicateDefinition();
-        header.setName("Header");
-        header.setArgs(Map.of("header", VariantServiceInstanceListSupplier.VARIANT_HEADER,
-                "regexp", VARIANT_HINT_PATTERN));
-        return header;
+    private PredicateDefinition variantLanePredicate() {
+        PredicateDefinition lane = new PredicateDefinition();
+        lane.setName(VariantLaneRoutePredicateFactory.NAME);
+        return lane;
     }
 
     // Per-route filters and default-filters are indexed independently: SCG's

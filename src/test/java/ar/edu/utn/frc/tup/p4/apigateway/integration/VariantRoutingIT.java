@@ -81,9 +81,16 @@ class VariantRoutingIT extends VariantGatewayTest {
     }
 
     @Test
-    void rule2_an_unmatched_hint_falls_back_to_the_stable_instances() throws Exception {
-        ping("ghost").expectStatus().isOk()
+    void rule2_an_allowlisted_hint_that_no_instance_declares_falls_back_to_the_stable_instances() throws Exception {
+        ping("nobody").expectStatus().isOk()
                 .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
+        assertThat(requestTo(DESTINATION).getPath()).isEqualTo("/api/users/public/ping");
+    }
+
+    @Test
+    void a_hint_that_is_not_allowlisted_is_plain_stable_traffic_without_a_served_by_header() throws Exception {
+        ping("ghost").expectStatus().isOk()
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
         assertThat(requestTo(DESTINATION).getPath()).isEqualTo("/api/users/public/ping");
     }
 
@@ -136,10 +143,10 @@ class VariantRoutingIT extends VariantGatewayTest {
 
     @Test
     void rule2_through_the_variant_lane_an_unmatched_hint_is_served_by_a_stable_instance() {
-        // Same observable as rule 2: a hint-looking header that matches no
+        // Same observable as rule 2: an allowlisted hint that matches no
         // instance ends on a stable instance. VariantCircuitBreakerIT proves it
         // entered through the variant lane.
-        ping("does-not-exist").expectStatus().isOk()
+        ping("nobody").expectStatus().isOk()
                 .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
     }
 

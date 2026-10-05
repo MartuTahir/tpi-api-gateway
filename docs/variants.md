@@ -20,8 +20,11 @@ Lets several versions of the same micro run at once and lets the caller pick one
 3. Without a valid header only stable instances serve; an instance with `metadata.hint` is never stable.
 4. A service with only hinted instances and no match answers 503.
 5. `X-Tpi-Served-By: <instance-id>` answers hinted requests only.
-6. Hinted requests run on a second route (the variant lane) with its own breaker `<service>.variant` and its
-   own bulkhead key. The stable route, breaker and bulkhead are unchanged.
+6. A request enters a second route (the variant lane) only when it carries exactly one `X-Tpi-Variant` line,
+   valid per rule 1, with at least one hint on `GATEWAY_VARIANTS_HINTS`. The lane has its own breaker
+   `<service>.variant` and its own bulkhead key. Everything else (no header, a malformed or repeated header, a
+   hint that is not on the list, an empty list) runs on the stable route with today's breaker, bulkhead, time
+   limit and cookies. The stable route, breaker and bulkhead are unchanged.
 7. On the lane the `fu_at` cookie is removed before the micro sees the request.
 
 ## Before turning it on in an environment

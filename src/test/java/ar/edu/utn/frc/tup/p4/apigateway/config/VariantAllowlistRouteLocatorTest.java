@@ -2,9 +2,8 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantGrammar;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
-import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantServiceInstanceListSupplier;
+import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLaneRoutePredicateFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.FilterDefinition;
 import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
@@ -80,10 +79,8 @@ class VariantAllowlistRouteLocatorTest {
         assertThat(variant.getMetadata()).containsEntry(VariantLanes.METADATA_KEY, VariantLanes.VARIANT);
         assertThat(predicateOf(variant, "Path")).isEqualTo(predicateOf(stable, "Path"));
 
-        PredicateDefinition header = predicateOf(variant, "Header");
-        assertThat(header.getArgs())
-                .containsEntry("header", VariantServiceInstanceListSupplier.VARIANT_HEADER)
-                .containsEntry("regexp", VariantGrammar.LIST_PATTERN);
+        PredicateDefinition lane = predicateOf(variant, VariantLaneRoutePredicateFactory.NAME);
+        assertThat(lane.getArgs()).as("the lane rule lives in the factory, not in arguments").isEmpty();
     }
 
     @Test

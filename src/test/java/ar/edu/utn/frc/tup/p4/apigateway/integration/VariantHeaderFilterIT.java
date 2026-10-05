@@ -91,6 +91,43 @@ class VariantHeaderFilterIT extends VariantGatewayTest {
     }
 
     @Test
+    void a_valid_hint_that_is_not_allowlisted_stays_on_the_stable_lane() throws Exception {
+        UUID user = UUID.randomUUID();
+        seedSession(redis, user, "sid-foo");
+        String jwt = TokenFactory.person(user, "sid-foo");
+
+        client.get().uri("/api/users/me")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, jwt)
+                .header(VARIANT_HEADER, "foo")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader("Cookie"))
+                .as("not allowlisted: the request runs on the stable lane and keeps its session cookie")
+                .contains(CookieOrHeaderBearerConverter.ACCESS_COOKIE + "=");
+        assertThat(received.getHeader(VARIANT_HEADER)).isNull();
+    }
+
+    @Test
+    void repeated_header_lines_stay_on_the_stable_lane_even_when_one_line_is_allowlisted() throws Exception {
+        UUID user = UUID.randomUUID();
+        seedSession(redis, user, "sid-two-lines");
+        String jwt = TokenFactory.person(user, "sid-two-lines");
+
+        client.get().uri("/api/users/me")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, jwt)
+                .header(VARIANT_HEADER, "ramiro")
+                .header(VARIANT_HEADER, "qa")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader("Cookie"))
+                .as("two lines are not a valid selector: stable lane, session cookie untouched")
+                .contains(CookieOrHeaderBearerConverter.ACCESS_COOKIE + "=");
+        assertThat(received.getHeader(VARIANT_HEADER)).isNull();
+    }
+
+    @Test
     void the_stable_lane_keeps_the_access_cookie_exactly_as_today() throws Exception {
         UUID user = UUID.randomUUID();
         seedSession(redis, user, "sid-stable");

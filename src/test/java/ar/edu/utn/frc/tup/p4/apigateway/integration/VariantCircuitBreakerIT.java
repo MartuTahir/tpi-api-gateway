@@ -99,11 +99,13 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     void the_variant_lane_breaker_is_shared_by_EVERY_variant_of_the_service() {
         fillTheVariantLaneWithFailures();
 
-        // Another developer's variant and an unmatched hint both run on the
+        // Another developer's variant and an allowlisted hint nobody declares both run on the
         // shared variant lane, so they get the open breaker too: that is the
         // documented trade-off of one lane per service.
         ping("ramiro").expectStatus().isEqualTo(503);
-        ping("ghost").expectStatus().isEqualTo(503);
+        ping("nobody").expectStatus().isEqualTo(503);
+        // A hint that is not allowlisted never entered the lane: it is plain stable traffic.
+        ping("ghost").expectStatus().isOk();
 
         // The stable lane, the one that carries production traffic, is intact.
         int stable = DESTINATION.getRequestCount();
@@ -113,10 +115,10 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     }
 
     @Test
-    void a_hint_that_matches_NOTHING_uses_the_variant_lane() {
+    void an_allowlisted_hint_that_matches_NOTHING_uses_the_variant_lane() {
         // No need to fill anything: the unmatched hint is served by the stable
         // instance through the variant lane, so it still succeeds.
-        ping("does-not-exist").expectStatus().isOk()
+        ping("nobody").expectStatus().isOk()
                 .expectHeader().valueEquals(ServedByHeaderFilter.SERVED_BY_HEADER, "users-stable");
     }
 
