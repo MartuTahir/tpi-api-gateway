@@ -30,11 +30,11 @@ class CachingSessionRepositoryTest {
     void two_consecutive_reads_hit_Redis_ONLY_once() {
         AtomicInteger calls = new AtomicInteger();
         var cached = new CachingSessionRepository(
-                id -> { calls.incrementAndGet(); return Mono.just(new SessionState.Active("sid-1")); },
+                (id, sid) -> { calls.incrementAndGet(); return Mono.just(new SessionState.Active(sid)); },
                 props);
 
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
 
         assertThat(calls.get()).isEqualTo(1);
     }
@@ -45,12 +45,12 @@ class CachingSessionRepositoryTest {
         // outage. Only what could actually be read gets cached.
         AtomicInteger calls = new AtomicInteger();
         var cached = new CachingSessionRepository(
-                id -> { calls.incrementAndGet();
+                (id, sid) -> { calls.incrementAndGet();
                         return Mono.just(new SessionState.Unavailable(new RuntimeException("down"))); },
                 props);
 
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
 
         assertThat(calls.get()).isEqualTo(2);
     }
@@ -61,24 +61,24 @@ class CachingSessionRepositoryTest {
         // Redis on every request of an already closed session.
         AtomicInteger calls = new AtomicInteger();
         var cached = new CachingSessionRepository(
-                id -> { calls.incrementAndGet(); return Mono.just(new SessionState.Absent()); },
+                (id, sid) -> { calls.incrementAndGet(); return Mono.just(new SessionState.Absent()); },
                 props);
 
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
 
         assertThat(calls.get()).isEqualTo(1);
     }
 
     @Test
-    void each_user_has_its_own_entry() {
+    void each_session_has_its_own_entry() {
         AtomicInteger calls = new AtomicInteger();
         var cached = new CachingSessionRepository(
-                id -> { calls.incrementAndGet(); return Mono.just(new SessionState.Active(id)); },
+                (id, sid) -> { calls.incrementAndGet(); return Mono.just(new SessionState.Active(sid)); },
                 props);
 
-        StepVerifier.create(cached.findSid("u1")).expectNextCount(1).verifyComplete();
-        StepVerifier.create(cached.findSid("u2")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-1")).expectNextCount(1).verifyComplete();
+        StepVerifier.create(cached.findSession("u1", "sid-2")).expectNextCount(1).verifyComplete();
 
         assertThat(calls.get()).isEqualTo(2);
     }

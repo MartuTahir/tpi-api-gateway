@@ -14,7 +14,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Pipeline step 8 - @Order(70). Strips the five reserved identity headers,
+ * Pipeline step 8 - @Order(70). Strips the reserved identity headers,
  * then injects the set derived only from the validated Jwt — never from the
  * incoming request itself.
  */
@@ -26,7 +26,7 @@ import reactor.core.publisher.Mono;
 public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
     // THE ORDER OF THE TWO OPERATIONS IS PART OF THE CONTRACT:
-    //   1. FIRST strip the five reserved headers, wherever they came from.
+    //   1. FIRST strip the reserved headers, wherever they came from.
     //      ALWAYS - public routes included, where there is no token to inject.
     //   2. THEN inject the set derived ONLY from the validated Jwt.
     //
@@ -66,6 +66,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
             if (principal.type() == PrincipalType.USER) {
                 r.header(IdentityHeaders.USER_ID, principal.subject());
                 r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
+                r.header(IdentityHeaders.SESSION_ID, principal.sid());
             } else {
                 r.header(IdentityHeaders.SERVICE_ID, principal.subject());
                 r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());

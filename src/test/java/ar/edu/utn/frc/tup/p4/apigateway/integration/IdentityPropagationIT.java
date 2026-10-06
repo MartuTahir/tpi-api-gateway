@@ -34,6 +34,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenFor(real))
                 .header(IdentityHeaders.USER_ID, attacker.toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .exchange().expectStatus().isOk();
 
@@ -41,6 +42,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isEqualTo(real.toString());
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isEqualTo("STUDENT");
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isEqualTo("user");
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isEqualTo("sid-1");
     }
 
     @Test
@@ -52,12 +54,14 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         client.post().uri("/api/users/public/auth/login")
                 .header(IdentityHeaders.USER_ID, UUID.randomUUID().toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isNull();
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
     }
 
     @Test
@@ -76,6 +80,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .isEqualTo("MS,users.profile.read");
         // A service token carries no person headers.
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
     }
 
     /**

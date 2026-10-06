@@ -11,6 +11,8 @@ public final class IdentityHeaders {
     public static final String USER_ID = "X-User-Id";
     /** Header carrying the user roles. */
     public static final String USER_ROLES = "X-User-Roles";
+    /** Header carrying the validated user session id. */
+    public static final String SESSION_ID = "X-Session-Id";
     /** Header carrying the service id. */
     public static final String SERVICE_ID = "X-Service-Id";
     /** Header carrying the service scopes. */
@@ -25,7 +27,7 @@ public final class IdentityHeaders {
      * edge.
      */
     public static final List<String> RESERVED = List.of(
-            PRINCIPAL_TYPE, USER_ID, USER_ROLES, SERVICE_ID, SERVICE_SCOPES);
+            PRINCIPAL_TYPE, USER_ID, USER_ROLES, SESSION_ID, SERVICE_ID, SERVICE_SCOPES);
 
     private IdentityHeaders() {
     }

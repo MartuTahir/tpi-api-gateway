@@ -11,8 +11,8 @@ import reactor.core.publisher.Mono;
  * enforce fail-closed behavior.
  */
 // The only read the gateway does against Redis: it never writes, never
-// deletes. The `session:{userId}` key is written by users-service's login and
-// deleted by its logout and its deactivation (DEC-22). Key present -> ACTIVE,
+// deletes. The `session:{userId}:{sid}` key is written by users-service's login
+// and deleted by logout, remote close or deactivation. Key present -> ACTIVE,
 // key absent -> ABSENT, Redis error -> UNAVAILABLE (DEC-01, fail closed).
 // Confusing an error with an absent key is fail open disguised as fail
 // closed: a valid session would be logged out just because Redis went down.
@@ -40,9 +40,12 @@ public class RedisSessionRepository implements SessionRepository {
      * @return publisher containing the current session state
      */
     @Override
-    public Mono<SessionState> findSid(String userId) {
-        return redis.opsForValue().get("session:" + userId)
-                .<SessionState>map(SessionState.Active::new)
+    public Mono<SessionState> findSession(String userId, String sid) {
+        return redis.opsForValue().get("session:" + userId + ":" + sid)
+                .<SessionState>map(ignored -> new SessionState.Active(sid))
+                .switchIfEmpty(redis.opsForValue().get("session:" + userId)
+                        .filter(sid::equals)
+                        .<SessionState>map(SessionState.Active::new))
                 .defaultIfEmpty(new SessionState.Absent())
                 .onErrorResume(e -> Mono.just(new SessionState.Unavailable(e)));
     }

@@ -10,10 +10,11 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
 /**
- * v5 - single session. It is the gateway's ONLY Redis read, and it only
+ * Validates one of a user's concurrent sessions. It is the gateway's ONLY Redis read, and it only
  * applies to {@code type: user}: service tokens carry no {@code sid}.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class SessionValidator {
 
     // It is NOT an OAuth2TokenValidator, and it CANNOT be one. That interface
@@ -75,7 +76,7 @@ public class SessionValidator {
             return Mono.just(Decision.CLOSED);
         }
 
-        return sessions.findSid(jwt.getSubject()).map(status -> switch (status) {
+        return sessions.findSession(jwt.getSubject(), sidToken).map(status -> switch (status) {
             case SessionState.Active v when v.sid().equals(sidToken) -> Decision.VALID;
             case SessionState.Active v -> {
                 LOG.warn("JWT_REJECTED reason=session-superseded sub={}", jwt.getSubject());

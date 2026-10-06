@@ -52,16 +52,17 @@ public class CachingSessionRepository implements SessionRepository {
      * @return a {@link Mono} emitting the resolved session state.
      */
     @Override
-    public Mono<SessionState> findSid(String userId) {
-        SessionState cached = cache.getIfPresent(userId);
+    public Mono<SessionState> findSession(String userId, String sid) {
+        String key = userId + ':' + sid;
+        SessionState cached = cache.getIfPresent(key);
         if (cached != null) {
             return Mono.just(cached);
         }
-        return delegate.findSid(userId).doOnNext(status -> {
+        return delegate.findSession(userId, sid).doOnNext(status -> {
             // Unavailable NO: caching a Redis failure for 3s turns a hiccup
             // into a guaranteed 3s outage.
             if (!(status instanceof SessionState.Unavailable)) {
-                cache.put(userId, status);
+                cache.put(key, status);
             }
         });
     }
