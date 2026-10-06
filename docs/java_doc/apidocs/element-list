@@ -3,6 +3,7 @@ ar.edu.utn.frc.tup.p4.apigateway.config
 ar.edu.utn.frc.tup.p4.apigateway.config.properties
 ar.edu.utn.frc.tup.p4.apigateway.constants
 ar.edu.utn.frc.tup.p4.apigateway.filters
+ar.edu.utn.frc.tup.p4.apigateway.loadbalancer
 ar.edu.utn.frc.tup.p4.apigateway.ratelimit
 ar.edu.utn.frc.tup.p4.apigateway.ratelimit.impl
 ar.edu.utn.frc.tup.p4.apigateway.repository
