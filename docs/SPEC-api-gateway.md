@@ -999,7 +999,7 @@ Además valida la **coherencia mínima del token** antes de propagar:
 | Entrada | claims `est`, `pwd`, `onb` del token (`SPEC-users-service.md` §10.1, **DEC-23**) |
 | Condición de bloqueo | `est != "ACTIVE"` **o** `pwd == true` **o** `onb == true` |
 | Si bloquea | permite **solo** `/api/users/**` y `/api/*/public/**`. Cualquier otro path → **403** |
-| Cuerpo del error | `ProblemDetail` (§13) con `type` según la causa: `pending-account` (+ `accountStatus`), `password-change-required`, `onboarding-pending` — **los mismos `type` que devuelve `users-service`**, para que el frontend tenga una sola rama de manejo |
+| Cuerpo del error | `ProblemDetail` (§13) con `type` según la causa: `pending-account` (+ `account_status`), `password-change-required`, `onboarding-pending` — **los mismos `type` que devuelve `users-service`**, para que el frontend tenga una sola rama de manejo |
 | Claims ausentes | si `type: user` y falta alguno de los tres → **401**. Es un token emitido por una versión vieja de `users-service`; ver la nota de secuencia abajo |
 
 **La regla completa, en una línea:**
@@ -1350,7 +1350,7 @@ ratelimit/impl/PrincipalRateLimitKeyResolver.java
   "status":   401,
   "detail":   "La sesión fue invalidada por un login más reciente.",
   "instance": "/api/users/me",
-  "requestId": "…",     // X-Request-Id, para poder cruzar con los logs
+  "request_id": "…",     // X-Request-Id, para poder cruzar con los logs
   "traceId":   "…"
 }
 ```
