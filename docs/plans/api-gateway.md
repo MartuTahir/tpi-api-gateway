@@ -25,7 +25,7 @@
 - **Headers de identidad** (`DEC-05`): separador **coma sin espacio**, sin values vacíos, sin coma final; `MS` **dentro** de `X-Service-Scopes`, primero los roles y después los scopes.
 - **Claims validados** (`DEC-44`): `iss` = `"users-service"` **siempre**, sin flag. `est`/`pwd`/`onb` obligatorios en el token de persona. Un rechazo loguea `JWT_RECHAZADO` **nombrando el claim**; el body del `401` no lo dice.
 - **`DEC-01` fail-closed distinguiendo cause:** Redis no responde → **503 + `Retry-After`**; key ausente → **401 sesión cerrada**; key distinta → **401 sesión superada**. Nunca fail-open.
-- **Nunca loguea:** bodies, tokens, header `Authorization`, ni el `clientSecret` de `/auth/token`.
+- **Nunca loguea:** bodies, tokens, header `Authorization`, ni el `client_secret` de `/auth/token`.
 - **Errores:** siempre `ProblemDetail` (RFC 9457), con los mismos `type` que `users-service` — en particular `https://tpi.utn.frc/errors/too-many-attempts` para el `429` (`DEC-24`).
 
 ---
@@ -1240,10 +1240,10 @@ public final class ProblemDetails {
         body.put("detail", detail);
         body.put("instance", exchange.getRequest().getPath().value());
         String requestId = exchange.getRequest().getHeaders().getFirst(IdentityHeaders.REQUEST_ID);
-        if (requestId != null) body.put("requestId", requestId);
+        if (requestId != null) body.put("request_id", requestId);
 
         // Extra keys set by whoever cuts the request - AccountStateGuard adds
-        // `accountStatus`, which is what the frontend uses to decide which
+        // `account_status`, which is what the frontend uses to decide which
         // screen to show. Same criterion as users-service's ProblemDetail.
         Object extras = exchange.getAttribute(ATTR_EXTRAS);
         if (extras instanceof Map<?, ?> m) m.forEach((k, v) -> body.put(String.valueOf(k), v));
@@ -2781,7 +2781,7 @@ class AccountStateGuardIT extends AbstractGatewayTest {
         cliente.get().uri("/api/cursos/mis-cursos")
                 .header("Authorization", "Bearer " + tokenWithStatus(u, "PENDING_COURSE", false, false))
                 .exchange().expectStatus().isForbidden()
-                .expectBody().jsonPath("$.accountStatus").isEqualTo("PENDING_COURSE");
+                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE");
     }
 
     @Test
@@ -2912,7 +2912,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         // frontend has a single handling branch.
         if (!"ACTIVE".equals(est)) {
             return reject(exchange, ErrorTypes.PENDING_ACCOUNT, "Cuenta pending de validation",
-                    "La cuenta no esta activa.", Map.of("accountStatus", est));
+                    "La cuenta no esta activa.", Map.of("account_status", est));
         }
         if (pwd) {
             return reject(exchange, ErrorTypes.PASSWORD_CHANGE_REQUIRED,

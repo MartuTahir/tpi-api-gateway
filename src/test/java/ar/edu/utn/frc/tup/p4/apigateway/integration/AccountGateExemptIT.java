@@ -41,6 +41,6 @@ class AccountGateExemptIT extends AbstractGatewayTest {
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, pending(u))
                 .exchange().expectStatus().isForbidden()
-                .expectBody().jsonPath("$.accountStatus").isEqualTo("PENDING_COURSE");
+                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE");
     }
 }
