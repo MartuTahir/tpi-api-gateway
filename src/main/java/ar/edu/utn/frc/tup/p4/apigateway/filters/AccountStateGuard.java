@@ -107,7 +107,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         // frontend has a single handling branch.
         if (!"ACTIVE".equals(est)) {
             return reject(exchange, ErrorTypes.PENDING_ACCOUNT, "Account pending validation",
-                    "The account is not active.", Map.of("accountStatus", est));
+                    "The account is not active.", Map.of("account_status", est));
         }
         if (pwd) {
             return reject(exchange, ErrorTypes.PASSWORD_CHANGE_REQUIRED,
