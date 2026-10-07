@@ -94,11 +94,11 @@ public final class ProblemDetails {
 
         String requestId = exchange.getRequest().getHeaders().getFirst(IdentityHeaders.REQUEST_ID);
         if (requestId != null) {
-            body.put("requestId", requestId);
+            body.put("request_id", requestId);
         }
 
         // Extra keys put by whoever cuts the request. AccountStateGuard adds
-        // `accountStatus`, which is what the frontend uses to decide which
+        // `account_status`, which is what the frontend uses to decide which
         // screen to send it to. Same criterion as users-service's ProblemDetail.
         Object extras = exchange.getAttribute(ATTR_EXTRAS);
         if (extras instanceof Map<?, ?> m) {

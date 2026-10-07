@@ -63,29 +63,30 @@ class ProblemDetailsTest {
 
     @Test
     void the_extra_exchange_keys_end_up_in_the_body() {
-        // AccountStateGuard adds accountStatus, which is what the frontend uses
+        // AccountStateGuard adds account_status, which is what the frontend uses
         // to decide which screen to send the person to.
         var ex = exchange();
         ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS,
-                Map.of("accountStatus", "PENDING_COURSE"));
+                Map.of("account_status", "PENDING_COURSE"));
 
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.FORBIDDEN,
                         ErrorTypes.PENDING_ACCOUNT, "Account pending", "It is not active."))
                 .verifyComplete();
 
         String body = ex.getResponse().getBodyAsString().block();
-        assertThat(body).contains("\"accountStatus\":\"PENDING_COURSE\"");
+        assertThat(body).contains("\"account_status\":\"PENDING_COURSE\"");
     }
 
     @Test
-    void the_body_carries_the_requestId_so_the_user_can_report_it() {
+    void the_body_carries_the_request_id_so_the_user_can_report_it() {
         var ex = exchange();
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.UNAUTHORIZED,
                         ErrorTypes.NOT_AUTHENTICATED, "Not authenticated", "No token."))
                 .verifyComplete();
 
         assertThat(ex.getResponse().getBodyAsString().block())
-                .contains("\"requestId\":\"req-1\"")
+                .contains("\"request_id\":\"req-1\"")
+                .doesNotContain("requestId")
                 .contains("\"instance\":\"/api/users/me\"");
     }
 }

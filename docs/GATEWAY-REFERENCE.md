@@ -273,16 +273,22 @@ its own body is a bug.
   "status": 401,
   "detail": "Another device signed in with this account.",
   "instance": "/api/users/me",      // the path the CLIENT asked for
-  "requestId": "..."                // when present
+  "request_id": "..."               // when present
 }
 ```
+
+Extension members are **snake_case** on the wire (`request_id`,
+`account_status`) — the same convention users-service follows. Internal names
+(Java fields, MDC/log keys, header names) stay camelCase; only the wire keys
+change. The RFC 9457 members (`type`, `title`, `status`, `detail`, `instance`)
+are single words and keep their spec names.
 
 | `type` | HTTP | Raised by | Meaning |
 |---|---|---|---|
 | `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` | No valid identity, or a malformed token. |
 | `session-closed` | 401 | `SessionGuard` | No session in Redis for that user. |
 | `session-superseded` | 401 | `SessionGuard` | A newer login exists. |
-| `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `accountStatus`. |
+| `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
 | `invalid-audience` | 403 | `ServiceAudienceFilter` | Service token used against another destination. |

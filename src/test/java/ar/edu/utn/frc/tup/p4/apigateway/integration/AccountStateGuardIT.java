@@ -53,7 +53,7 @@ class AccountStateGuardIT extends AbstractGatewayTest {
         client.get().uri("/api/cursos/mis-cursos")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenWithStatus(u, "PENDING_COURSE", false, false))
                 .exchange().expectStatus().isForbidden()
-                .expectBody().jsonPath("$.accountStatus").isEqualTo("PENDING_COURSE");
+                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE");
     }
 
     @Test
