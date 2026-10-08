@@ -175,7 +175,7 @@ public abstract class AbstractGatewayTest {
     // nothing.
     //
     // The `sid` must be THE SAME as the token's `sid` claim, or SessionGuard
-    // rejects it with session-superseded, which is exactly what these tests
+    // rejects it with session-closed, which is exactly what these tests
     // are not testing.
     // -----------------------------------------------------------------------
 

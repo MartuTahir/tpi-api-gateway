@@ -39,7 +39,7 @@ public class SessionValidator {
     // nothing.
 
     /** The decision, already translated. The filter maps it to a response. */
-    public enum Decision { VALID, SUPERSEDED, CLOSED, UNVERIFIABLE }
+    public enum Decision { VALID, CLOSED, UNVERIFIABLE }
 
     /** Logger for the rejected-token reasons. */
     private static final Logger LOG = LoggerFactory.getLogger(SessionValidator.class);
@@ -77,11 +77,8 @@ public class SessionValidator {
         }
 
         return sessions.findSession(jwt.getSubject(), sidToken).map(status -> switch (status) {
-            case SessionState.Active v when v.sid().equals(sidToken) -> Decision.VALID;
-            case SessionState.Active v -> {
-                LOG.warn("JWT_REJECTED reason=session-superseded sub={}", jwt.getSubject());
-                yield Decision.SUPERSEDED;
-            }
+            // The lookup is by exact sid, so an Active answer is always this token's session.
+            case SessionState.Active ignored -> Decision.VALID;
             case SessionState.Absent ignored -> {
                 LOG.warn("JWT_REJECTED reason=session-closed sub={}", jwt.getSubject());
                 yield Decision.CLOSED;

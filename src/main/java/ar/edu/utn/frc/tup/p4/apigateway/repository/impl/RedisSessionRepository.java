@@ -43,6 +43,10 @@ public class RedisSessionRepository implements SessionRepository {
     public Mono<SessionState> findSession(String userId, String sid) {
         return redis.opsForValue().get("session:" + userId + ":" + sid)
                 .<SessionState>map(ignored -> new SessionState.Active(sid))
+                // Temporary legacy fallback: remove it once every access token issued before the
+                // per-session layout has expired (one access TTL after users-service#108 is
+                // deployed). It only covers the access token: sessions created by the old code
+                // cannot be listed or closed remotely.
                 .switchIfEmpty(redis.opsForValue().get("session:" + userId)
                         .filter(sid::equals)
                         .<SessionState>map(SessionState.Active::new))

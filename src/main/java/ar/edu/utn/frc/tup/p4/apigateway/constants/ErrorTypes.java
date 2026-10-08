@@ -18,11 +18,8 @@ public final class ErrorTypes {
     /** The token is valid but does not have the required permission. */
     public static final URI ACCESS_DENIED = URI.create(BASE + "access-denied");
 
-    /** The single session was closed by logout or a password change. */
+    /** The session was closed: logout, remote close or password change. */
     public static final URI SESSION_CLOSED = URI.create(BASE + "session-closed");
-
-    /** Another device signed in with this account. */
-    public static final URI SESSION_SUPERSEDED = URI.create(BASE + "session-superseded");
 
     /** The aud claim does not match the destination service. */
     public static final URI INVALID_AUDIENCE = URI.create(BASE + "invalid-audience");

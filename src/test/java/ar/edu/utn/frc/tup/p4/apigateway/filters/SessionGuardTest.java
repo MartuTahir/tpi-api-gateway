@@ -53,10 +53,10 @@ class SessionGuardTest {
     @Test
     void a_PUBLIC_route_does_NOT_get_its_session_checked() {
         // login / 2fa / refresh are the routes that CREATE or ROTATE the
-        // session. A stale fu_at cookie -- from an already superseded session,
+        // session. A stale fu_at cookie -- from an already closed session,
         // attached by the browser only because it shares the origin -- must not
         // reject a NEW login attempt.
-        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.SUPERSEDED));
+        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.CLOSED));
 
         Run run = through("/api/users/public/auth/login");
 
@@ -69,7 +69,7 @@ class SessionGuardTest {
     void a_PRIVATE_route_DOES_get_its_session_checked() {
         // The mirror of the test above: the skip must not open the guard for
         // everything.
-        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.SUPERSEDED));
+        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.CLOSED));
 
         Run run = through("/api/users/me");
 
