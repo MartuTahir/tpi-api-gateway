@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.FilterDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -53,6 +54,60 @@ class AllowlistRouteLocatorTest {
         assertThat(cursosBreaker).isEqualTo("cursos-service");
     }
 
+    @Test
+    void assets_route_has_its_own_timeout_and_keeps_the_users_destination_breaker() {
+        AllowlistRouteLocator configured = new AllowlistRouteLocator(props,
+                new ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties(false));
+        List<RouteDefinition> defs = configured.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
+
+        RouteDefinition assets = defs.stream().filter(d -> d.getId().endsWith("-public-assets")).findFirst().orElseThrow();
+        RouteDefinition users = defs.stream().filter(d -> d.getId().equals("allowlist-users-service")).findFirst().orElseThrow();
+
+        assertThat(assets.getUri().toString()).isEqualTo("lb://users-service");
+        assertThat(assets.getPredicates()).anySatisfy(predicate ->
+                assertThat(predicate.getArgs().values()).contains("/api/users/public/assets/**"));
+        assertThat(circuitBreakerOf(assets).getArgs()).containsEntry("name", "users-service");
+        assertThat(routeTimeoutOf(assets).getArgs()).containsEntry("timeout", "PT30S");
+        assertThat(routeTimeoutOf(users).getArgs()).containsEntry("timeout", "PT3S");
+    }
+
+    @Test
+    void every_generated_users_route_has_its_own_timeout_and_assets_is_the_only_longer_route() {
+        AllowlistRouteLocator configured = new AllowlistRouteLocator(props,
+                new ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties(true, null, null, List.of()));
+
+        List<RouteDefinition> usersRoutes = configured.allowlistRouteDefinitions().getRouteDefinitions()
+                .collectList().block().stream()
+                .filter(def -> "users-service".equals(def.getUri().getHost()))
+                .toList();
+
+        assertThat(usersRoutes).extracting(RouteDefinition::getId)
+                .containsExactly("allowlist-users-service-public-assets", "allowlist-users-service-variant",
+                        "allowlist-users-service");
+        for (RouteDefinition route : usersRoutes) {
+            assertThat(routeTimeoutOf(route).getArgs())
+                    .as("route %s", route.getId())
+                    .containsEntry("timeout", route.getId().endsWith("-public-assets") ? "PT30S" : "PT3S");
+        }
+    }
+
+    @Test
+    void the_resilience_properties_constructor_uses_the_configured_route_deadlines() {
+        ResilienceProperties resilience = new ResilienceProperties(20, 50, java.time.Duration.ofSeconds(10), 3,
+                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(5),
+                java.time.Duration.ofSeconds(10));
+        AllowlistRouteLocator configured = new AllowlistRouteLocator(props,
+                new ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties(false), resilience);
+
+        List<RouteDefinition> definitions = configured.allowlistRouteDefinitions().getRouteDefinitions()
+                .collectList().block();
+
+        assertThat(routeTimeoutOf(definitions.stream().filter(d -> d.getId().equals("allowlist-users-service"))
+                .findFirst().orElseThrow()).getArgs()).containsEntry("timeout", "PT3S");
+        assertThat(routeTimeoutOf(definitions.stream().filter(d -> d.getId().endsWith("-public-assets"))
+                .findFirst().orElseThrow()).getArgs()).containsEntry("timeout", "PT30S");
+    }
+
     private RouteDefinition byServiceId(List<RouteDefinition> defs, String serviceId) {
         return defs.stream()
                 .filter(d -> serviceId.equals(d.getUri().getHost()))
@@ -66,5 +121,9 @@ class AllowlistRouteLocatorTest {
                 .findFirst();
         assertThat(breaker).as("route %s has a CircuitBreaker filter", def.getId()).isPresent();
         return breaker.get();
+    }
+
+    private FilterDefinition routeTimeoutOf(RouteDefinition def) {
+        return def.getFilters().stream().filter(f -> "RouteTimeout".equals(f.getName())).findFirst().orElseThrow();
     }
 }

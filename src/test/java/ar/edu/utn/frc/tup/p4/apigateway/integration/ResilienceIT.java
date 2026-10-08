@@ -11,8 +11,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.cloud.gateway.route.RouteDefinition;
+import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.test.context.TestPropertySource;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -28,6 +31,7 @@ class ResilienceIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
     @Autowired CircuitBreakerRegistry circuitBreakerRegistry;
+    @Autowired RouteDefinitionLocator routeDefinitionLocator;
 
     private String token() {
         UUID u = UUID.randomUUID();
@@ -76,6 +80,25 @@ class ResilienceIT extends AbstractGatewayTest {
     }
 
     @Test
+    void every_users_service_route_including_static_jwks_has_a_route_timeout() {
+        List<RouteDefinition> usersRoutes = routeDefinitionLocator.getRouteDefinitions().collectList().block().stream()
+                .filter(route -> "users-service".equals(route.getUri().getHost()))
+                .toList();
+
+        assertThat(usersRoutes).extracting(RouteDefinition::getId)
+                .contains("jwks", "allowlist-users-service", "allowlist-users-service-public-assets");
+        for (RouteDefinition route : usersRoutes) {
+            assertThat(route.getFilters().stream().filter(filter -> "RouteTimeout".equals(filter.getName())))
+                    .as("route %s has a RouteTimeout", route.getId())
+                    .hasSize(1);
+            String expected = route.getId().endsWith("-public-assets") ? "PT30S"
+                    : route.getId().equals("jwks") ? "3s" : "PT3S";
+            assertThat(route.getFilters().stream().filter(filter -> "RouteTimeout".equals(filter.getName()))
+                    .findFirst().orElseThrow().getArgs()).containsEntry("timeout", expected);
+        }
+    }
+
+    @Test
     void a_SLOW_destination_cuts_by_timeout_before_the_client_does() {
         // DEC-42 - timeoutDuration 3 s < a browser's typical timeout. If the
         // gateway cut later, it would keep a thread busy for a response nobody
@@ -96,6 +119,45 @@ class ResilienceIT extends AbstractGatewayTest {
 
         client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
                 .exchange().expectStatus().isEqualTo(503);
+    }
+
+    @Test
+    void a_slow_public_asset_completes_with_original_cache_and_content_headers() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200)
+                        .setHeader("Cache-Control", "public, max-age=31536000, immutable")
+                        .setHeader("Content-Type", "model/gltf-binary")
+                        .setHeader("Content-Length", "5")
+                        .setBody("asset")
+                        .setHeadersDelay(4, TimeUnit.SECONDS);
+            }
+        });
+
+        client.get().uri("/api/users/public/assets/" + "a".repeat(64)).exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Cache-Control", "public, max-age=31536000, immutable")
+                .expectHeader().valueEquals("Content-Type", "model/gltf-binary")
+                .expectHeader().valueEquals("Content-Length", "5")
+                .expectBody(String.class).isEqualTo("asset");
+    }
+
+    @Test
+    void a_slow_non_asset_users_route_still_times_out_at_the_global_deadline() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200).setBody("ok")
+                        .setHeadersDelay(4, TimeUnit.SECONDS);
+            }
+        });
+
+        client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isEqualTo(503)
+                .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").value(v ->
+                        org.assertj.core.api.Assertions.assertThat((String) v).endsWith("/service-unavailable"));
+        assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getMetrics().getNumberOfFailedCalls())
+                .isGreaterThan(0);
     }
 
     @Test

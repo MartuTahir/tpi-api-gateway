@@ -34,7 +34,9 @@ spring:
           # but that is NOT the order it runs in. SCG sorts route filters (no
           # Ordered => order 1, 2...) and GlobalFilters into a single list, so
           # retry and breaker (order 1) end up OUTSIDE the rate limit (@80) and
-          # the bulkhead (@90). The timeout is each breaker's TimeLimiter.
+          # the bulkhead (@90). RouteTimeout bounds route completion through
+          # response headers inside the breaker; NettyWriteResponseFilter writes
+          # the body afterwards, so neither timeout bounds a stalled response body.
           #
           # The CircuitBreaker is NO LONGER here: with a fixed name, a default
           # filter shares it across ALL destinations (audit bug "Gateway
@@ -86,6 +88,9 @@ spring:
                     name: users-service
                     fallbackUri: forward:/fallback/servicio
                     statusCodes: 500,502,503,504
+                - name: RouteTimeout
+                  args:
+                    timeout: ${gateway.resilience.time-limiter-timeout}
 
   # In WebFlux a request hops between threads several times, so the traceId that
   # micrometer-tracing leaves in a ThreadLocal is gone by the time the logger
@@ -188,6 +193,7 @@ gateway:
     breaker-wait-open: ${GATEWAY_BREAKER_WAIT:10s}
     breaker-half-open-calls: ${GATEWAY_BREAKER_HALF_OPEN:3}
     time-limiter-timeout: ${GATEWAY_TIMEOUT:3s}
+    assets-timeout: ${GATEWAY_ASSETS_TIMEOUT:30s}
     bulkhead-retry-after: ${GATEWAY_BULKHEAD_RETRY_AFTER:5s}
     fallback-retry-after: ${GATEWAY_FALLBACK_RETRY_AFTER:10s}
 

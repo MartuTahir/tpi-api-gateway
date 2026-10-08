@@ -383,6 +383,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_WAIT` | wait in open state | `10s` |
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
+| `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
 
@@ -390,6 +391,21 @@ The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
 route with `name=serviceId` (the static `jwks` route declares
 `name: users-service`, the same destination). A Cursos outage does not open the
 circuit for login. The `TimeLimiter` is per breaker too.
+
+`/api/users/public/assets/**` has a specific route that keeps the same
+`users-service` breaker and applies `GATEWAY_ASSETS_TIMEOUT` (default `30s`)
+until response headers arrive. Other users-service routes keep
+`GATEWAY_TIMEOUT` (default `3s`) through their route-local deadline. Both
+timeouts complete the routed publisher after the downstream response headers
+arrive; `NettyWriteResponseFilter` writes the response body afterwards, so a
+stalled body is not bounded by either timeout. The asset deadline must be at
+least the default deadline, enforced at startup. The asset route remains
+covered by the shared anonymous `/api/*/public/**` rule, and response headers
+are passed through.
+
+The assets route intentionally bypasses the variant lane. Public,
+content-addressed asset bytes are variant-independent, so a valid
+`X-Tpi-Variant` header is stripped and the request uses the stable lane.
 
 Actual execution order: retry → circuit breaker (route filters, order 1) →
 rate limit (`GlobalFilter` @ 80) → bulkhead (@ 90) → backend. SCG sorts route
@@ -453,4 +469,3 @@ outage.
 fine that it expired, because Redis went down, sends them to re-login for
 nothing. Absent key and unreachable Redis are different states and stay
 different all the way to the response.
-

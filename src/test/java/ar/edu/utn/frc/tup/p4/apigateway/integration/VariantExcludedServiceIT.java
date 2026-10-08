@@ -31,4 +31,15 @@ class VariantExcludedServiceIT extends AbstractGatewayTest {
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(VARIANT_HEADER)).isNull();
     }
+
+    @Test
+    void a_valid_variant_hint_on_assets_bypasses_the_variant_lane() throws Exception {
+        client.get().uri("/api/users/public/assets/" + "a".repeat(64)).header(VARIANT_HEADER, "ramiro")
+                .exchange().expectStatus().isOk()
+                .expectHeader().doesNotExist(ServedByHeaderFilter.SERVED_BY_HEADER);
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo("/api/users/public/assets/" + "a".repeat(64));
+        assertThat(received.getHeader(VARIANT_HEADER)).isNull();
+    }
 }

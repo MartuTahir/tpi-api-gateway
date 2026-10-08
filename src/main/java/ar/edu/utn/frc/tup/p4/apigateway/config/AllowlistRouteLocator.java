@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLaneRoutePredicateFactory;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
@@ -14,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Flux;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,9 @@ public class AllowlistRouteLocator {
     /** Suffix of the variant-lane circuit-breaker name. */
     static final String VARIANT_BREAKER_SUFFIX = ".variant";
 
+    /** Shared circuit breaker identity for users-service destinations. */
+    static final String USERS_SERVICE_BREAKER = "users-service";
+
     /**
      * The variant lane must be evaluated BEFORE the stable route: both match
      * Path, and the first matching route wins, so a stable route would catch
@@ -46,8 +51,17 @@ public class AllowlistRouteLocator {
      */
     private static final int VARIANT_ROUTE_ORDER = -1;
 
+    /** Assets are evaluated before both the variant and stable users routes. */
+    private static final int ASSETS_ROUTE_ORDER = -2;
+
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
+
+    /** Response-header deadline for ordinary routes. */
+    private final Duration defaultTimeout;
+
+    /** Response-header deadline for the public assets route. */
+    private final Duration assetsTimeout;
 
     /** Whether the variant route lane is generated. */
     private final boolean variantsEnabled;
@@ -57,12 +71,13 @@ public class AllowlistRouteLocator {
 
     /**
      * Creates a route locator with the variant lane disabled. Kept for callers
-     * that build the locator by hand; Spring uses the two-argument constructor.
+     * that build the locator by hand; Spring uses the configured constructor.
      *
      * @param routingProperties gateway routing and allowlist settings
      */
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
-        this(routingProperties, new VariantProperties(false));
+        this(routingProperties, new VariantProperties(false), ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
     }
 
     /**
@@ -71,9 +86,30 @@ public class AllowlistRouteLocator {
      * @param routingProperties gateway routing and allowlist settings
      * @param variantProperties W2 variant-routing settings
      */
-    @Autowired
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties) {
+        this(routingProperties, variantProperties, ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
+    }
+
+    /**
+     * Creates a route locator using configured resilience deadlines.
+     *
+     * @param routingProperties gateway routing and allowlist settings
+     * @param variantProperties variant-routing settings
+     * @param resilienceProperties resilience deadlines
+     */
+    @Autowired
+    public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
+                                 ResilienceProperties resilienceProperties) {
+        this(routingProperties, variantProperties, resilienceProperties.timeLimiterTimeout(),
+                resilienceProperties.assetsTimeout());
+    }
+
+    private AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
+                                  Duration defaultTimeoutValue, Duration assetsTimeoutValue) {
         this.props = routingProperties;
+        this.defaultTimeout = defaultTimeoutValue;
+        this.assetsTimeout = assetsTimeoutValue;
         this.variantsEnabled = variantProperties.enabled();
         this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
@@ -104,9 +140,11 @@ public class AllowlistRouteLocator {
     private Stream<RouteDefinition> routesFor(String serviceId) {
         RouteDefinition stable = routeFor(serviceId);
         if (!variantsEnabled || excludedServices.contains(serviceId)) {
-            return Stream.of(stable);
+            return isUsersService(serviceId) ? Stream.of(assetsRouteFor(serviceId), stable) : Stream.of(stable);
         }
-        return Stream.of(variantRouteFor(serviceId), stable);
+        return isUsersService(serviceId)
+                ? Stream.of(assetsRouteFor(serviceId), variantRouteFor(serviceId), stable)
+                : Stream.of(variantRouteFor(serviceId), stable);
     }
 
     /**
@@ -123,8 +161,39 @@ public class AllowlistRouteLocator {
         def.setId("allowlist-" + serviceId);
         def.setUri(URI.create("lb://" + serviceId));
         def.setPredicates(List.of(pathPredicate(serviceId)));
-        def.setFilters(List.of(circuitBreakerFor(serviceId, true)));
+        def.setFilters(isUsersService(serviceId)
+                ? List.of(circuitBreakerFor(serviceId, true), routeTimeout(defaultTimeout))
+                : List.of(circuitBreakerFor(serviceId, true)));
         return def;
+    }
+
+    /**
+     * Dedicated anonymous assets route, ordered before the general users route.
+     * It shares the users-service breaker and carries its own response-header
+     * timeout.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return route definition for public assets
+     */
+    private RouteDefinition assetsRouteFor(String serviceId) {
+        RouteDefinition def = new RouteDefinition();
+        def.setId("allowlist-" + serviceId + "-public-assets");
+        def.setUri(URI.create("lb://" + serviceId));
+        def.setOrder(ASSETS_ROUTE_ORDER);
+        def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
+                + props.serviceIdToPathSegment(serviceId) + "/public/assets/**")));
+        def.setFilters(List.of(circuitBreakerFor(serviceId, true), routeTimeout(assetsTimeout)));
+        return def;
+    }
+
+    private boolean isUsersService(String serviceId) {
+        return USERS_SERVICE_BREAKER.equals(serviceId);
+    }
+
+    private FilterDefinition routeTimeout(Duration timeout) {
+        FilterDefinition filter = new FilterDefinition("RouteTimeout");
+        filter.setArgs(Map.of("timeout", timeout.toString()));
+        return filter;
     }
 
     /**
@@ -140,7 +209,8 @@ public class AllowlistRouteLocator {
         def.setUri(URI.create("lb://" + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
-        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),
+                routeTimeout(defaultTimeout)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
     }

@@ -24,6 +24,7 @@ class VariantAllowlistRouteLocatorTest {
 
     private static final String STABLE_ID = "allowlist-users-service";
     private static final String VARIANT_ID = "allowlist-users-service-variant";
+    private static final String ASSETS_ID = "allowlist-users-service-public-assets";
 
     private final GatewayRoutingProperties props =
             new GatewayRoutingProperties(List.of("users-service"), "-service", "/api");
@@ -55,21 +56,24 @@ class VariantAllowlistRouteLocatorTest {
     }
 
     @Test
-    void flag_OFF_keeps_the_single_stable_route_with_its_per_service_breaker() {
+    void flag_OFF_keeps_the_stable_route_and_specific_assets_route() {
         List<RouteDefinition> definitions = definitions(false);
 
-        assertThat(definitions).hasSize(1);
+        assertThat(definitions).hasSize(2);
         RouteDefinition stable = byId(definitions, STABLE_ID);
+        RouteDefinition assets = byId(definitions, ASSETS_ID);
         assertThat(stable.getUri()).hasToString("lb://users-service");
         assertThat(breakerOf(stable).getArgs()).containsEntry("name", "users-service");
         assertThat(stable.getMetadata()).isEmpty();
+        assertThat(assets.getUri()).isEqualTo(stable.getUri());
+        assertThat(assets.getOrder()).isLessThan(stable.getOrder());
     }
 
     @Test
     void flag_ON_adds_the_variant_lane_with_its_own_breaker_and_lane_metadata() {
         List<RouteDefinition> definitions = definitions(true);
 
-        assertThat(definitions).hasSize(2);
+        assertThat(definitions).hasSize(3);
         RouteDefinition stable = byId(definitions, STABLE_ID);
         RouteDefinition variant = byId(definitions, VARIANT_ID);
 
@@ -78,6 +82,8 @@ class VariantAllowlistRouteLocatorTest {
                 .containsEntry("name", "users-service.variant")
                 .containsEntry("fallbackUri", "forward:/fallback/servicio");
         assertThat(variant.getMetadata()).containsEntry(VariantLanes.METADATA_KEY, VariantLanes.VARIANT);
+        assertThat(variant.getFilters()).anySatisfy(filter ->
+                assertThat(filter.getName()).isEqualTo("RouteTimeout"));
         assertThat(predicateOf(variant, "Path")).isEqualTo(predicateOf(stable, "Path"));
 
         PredicateDefinition lane = predicateOf(variant, VariantLaneRoutePredicateFactory.NAME);
@@ -106,7 +112,7 @@ class VariantAllowlistRouteLocatorTest {
         List<RouteDefinition> definitions =
                 locator.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
 
-        assertThat(definitions).extracting(RouteDefinition::getId).containsExactly(STABLE_ID);
+        assertThat(definitions).extracting(RouteDefinition::getId).containsExactly(ASSETS_ID, STABLE_ID);
     }
 
     @Test
@@ -125,7 +131,20 @@ class VariantAllowlistRouteLocatorTest {
         RouteDefinition variant = byId(definitions, VARIANT_ID);
 
         assertThat(variant.getOrder()).isLessThan(stable.getOrder());
-        assertThat(definitions.get(0).getId()).isEqualTo(VARIANT_ID);
+        assertThat(definitions.get(0).getId()).isEqualTo(ASSETS_ID);
+        assertThat(definitions.get(1).getId()).isEqualTo(VARIANT_ID);
+    }
+
+    @Test
+    void an_assets_request_does_not_match_the_variant_lane_even_with_a_valid_hint() {
+        List<RouteDefinition> definitions = definitions(true);
+        RouteDefinition assets = byId(definitions, ASSETS_ID);
+        RouteDefinition variant = byId(definitions, VARIANT_ID);
+
+        assertThat(assets.getOrder()).isLessThan(variant.getOrder());
+        assertThat(assets.getPredicates()).extracting(PredicateDefinition::getArgs)
+                .anySatisfy(args -> assertThat(args.values()).contains("/api/users/public/assets/**"));
+        assertThat(assets.getMetadata()).doesNotContainKey(VariantLanes.METADATA_KEY);
     }
 
 }
