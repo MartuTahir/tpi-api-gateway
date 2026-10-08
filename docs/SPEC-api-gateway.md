@@ -118,7 +118,7 @@ Spring Cloud      2025.1.3  "Oakwood"   ← ver TODO-01
 | `org.springframework.cloud:spring-cloud-starter-netflix-eureka-client` | Registro + `fetch-registry` para resolver `lb://`. | Gateway §10 |
 | `org.springframework.cloud:spring-cloud-starter-loadbalancer` | Requerido por el discovery locator para resolver `lb://`. (Suele venir transitivo del starter de Eureka; declararlo explícito.) | derivado de R6/R7 |
 | `org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j` | Circuit breaker + bulkhead + retry por `serviceId`. | Gateway §08 |
-| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | **Solo** la lectura de `session:{userId}`. Reactive porque el stack es WebFlux: un cliente bloqueante en el filtro de Security bloquea el event loop. | Gateway §03 p.1 · users-service §04.1 |
+| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | **Solo** la lectura de `session:{userId}:{sid}`. Reactive porque el stack es WebFlux: un cliente bloqueante en el filtro de Security bloquea el event loop. | Gateway §03 p.1 · users-service §04.1 |
 | `org.springframework.boot:spring-boot-starter-actuator` | Health liveness/readiness (los usa Eureka), métricas. | Gateway §09, §10 |
 | `io.micrometer:micrometer-registry-prometheus` | Endpoint `/actuator/prometheus`. | Gateway §09 |
 | `io.micrometer:micrometer-tracing-bridge-otel` | W3C Trace Context (`traceparent`) + trace id en el MDC. | Gateway §03 p.2, §06 |
@@ -355,7 +355,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 
 **Además, avisarles a ellos** (no es algo que te tengan que responder, es lo que tienen que saber):
 
-- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
+- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `X-Session-Id` (solo personas), `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
 - **La autorización por rol es de ellos**, no del Gateway (R3): `@PreAuthorize` en sus controllers, capa 1 + capa 2 (§11.2).
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
@@ -478,7 +478,7 @@ spring:
   data:
     redis:
       # Única infraestructura de status que toca el Gateway: lectura de
-      # session:{userId} for the single session (v5). It never writes.
+      # session:{userId}:{sid} for the user's concurrent sessions. It never writes.
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 500ms
@@ -515,7 +515,7 @@ gateway:
   jwt:
     expected-issuer: users-service     # DEC-07 · se valida siempre (DEC-44)
 
-  # DEC-25 · caché local de session:{userId}. TTL corto a propósito:
+  # DEC-25 · caché local de session:{userId}:{sid}. TTL corto a propósito:
   # redefine "invalidación inmediata" de 0 s a <=3 s (§9.1.2).
   session-cache:
     ttl: 3s
@@ -666,7 +666,7 @@ Dos tipos de token, ambos firmados **RS256** por el módulo `auth/` de `users-se
 | `exp` | Gateway | 401 si expiró |
 | `iss` | Gateway | 401 si `!= "users-service"` (**DEC-07**) |
 | `type` | Gateway | determina `X-Principal-Type` |
-| `sid` (solo `type: user`) | Gateway | compara contra `session:{sub}` en Redis; 401 si no coincide |
+| `sid` (solo `type: user`) | Gateway | exige la clave `session:{sub}:{sid}` en Redis; 401 `session-closed` si no existe |
 | `est` / `pwd` / `onb` (solo `type: user`) | Gateway | **403** fuera de `/api/users/**` si la cuenta no está habilitada (**DEC-23**, §9.6). **401** si faltan en un token de persona |
 | `aud` (solo `type: service`) | Gateway | **403** si no coincide con el `serviceId` destino resuelto (**DEC-04**, §8.5 y §9.7) |
 | `roles` | **microservicio destino** | el Gateway solo lo copia a un header |
@@ -762,7 +762,7 @@ Todo request atraviesa esta cadena, en este orden.
 1. **Firma RS256** contra la clave pública del JWKS, buscada por `kid` (§8.4). Algoritmo permitido: **solo `RS256`** — rechazar cualquier otro, incluido `none`.
 2. **`iss`** — debe ser exactamente `users-service` (**DEC-07**). Se valida **siempre** (**DEC-44**, §9.1.0), con un `JwtClaimValidator<String>` y **no** con `issuer-uri` (§7).
 3. **`exp`** (`JwtTimestampValidator`, con el skew por defecto).
-4. **(v5) `sid` contra Redis**, **solo para `type: user`**: lee `session:{sub}`; si el value no coincide con el claim `sid` → **401 sesión superada**. Es la **única lectura de Redis de todo el Gateway**. **No aplica** a `type: service`.
+4. **(v5) `sid` contra Redis**, **solo para `type: user`**: lee `session:{sub}:{sid}`; si esa clave no existe (y el fallback `session:{sub}` de tokens previos al despliegue no coincide con el `sid`) → **401 `session-closed`**. Es la **única lectura de Redis de todo el Gateway**. **No aplica** a `type: service`.
 
 **`aud` no se valida acá**: no se puede, porque el destino todavía no está resuelto. Vive en `ServiceAudienceFilter` (§9.7, **DEC-04**).
 
@@ -860,7 +860,9 @@ Sin condicionales ni modos. Lo que sí hay que implementar es que el rechazo
 - Si `type == "user"`: `sessionRepository.findSid(userId)` → comparar con el claim `sid`.
 - El cliente Redis debe ser **reactivo** (`ReactiveStringRedisTemplate`): un cliente bloqueante acá bloquea el event loop de Netty.
 
-**Clave Redis:** `session:{userId}` → `sid`. Sin TTL propio. **El Gateway solo lee. Nunca escribe, nunca borra.**
+**Clave Redis:** `session:{userId}:{sid}` → metadatos de esa sesión (una por sesión concurrente). Con TTL propio, que fija users-service. **El Gateway solo lee. Nunca escribe, nunca borra.**
+
+> **Nota (sesiones concurrentes).** Las decisiones DEC-02, DEC-22 y DEC-25 y los INC de este documento se escribieron para el modelo de **sesión única** (`session:{userId}` con un solo `sid`). Se conservan como historia de por qué se decidió así. El comportamiento vigente es el de esta sección y de `GATEWAY-REFERENCE.md` §10: una clave por sesión y `session-superseded` ya no existe.
 
 #### 9.1.1 Fail-mode de la validación de `sid` — **DEC-01 + DEC-02**
 
@@ -868,17 +870,16 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 | Situación | Significado | Respuesta del Gateway |
 |---|---|---|
-| `session:{userId}` existe y **coincide** con el claim `sid` | sesión vigente | continúa el pipeline |
-| `session:{userId}` existe y **no coincide** | **sesión superada** por un login más nuevo en otro dispositivo | **401** · `type: session-superseded` |
-| `session:{userId}` **no existe** | **logout previo** — el logout de `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
+| `session:{userId}:{sid}` existe (o, solo para tokens previos al despliegue, `session:{userId}` coincide con el `sid`) | sesión vigente | continúa el pipeline |
+| ninguna de las dos existe | **logout previo**, **cierre remoto** desde otro dispositivo o cambio de contraseña — `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
 | Redis **no responde**: timeout, connection refused, pool agotado | falla de infraestructura | **503** + **`Retry-After`** · `type: session-store-unavailable` |
 
 **Reglas de implementación:**
 
 - El timeout de la operación es el de `spring.data.redis.timeout` (500 ms, §7). Si vence → **503**, nunca 401: un 401 le diría al frontend "volvé al login", que es la acción **equivocada** cuando el problema es que Redis está caído.
 - **Nunca fail-open.** Si Redis no responde, el Gateway **no** deja pasar el request validando solo firma + `exp`. El trade-off está aceptado explícitamente en `users-service` §04.1: *"la autenticación completa depende de que Redis esté arriba"*.
-- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|superseded|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
-- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras tres a `INFO`.
+- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
+- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras a `INFO`.
 
 > **DEC-02 · El logout borra `session:{userId}`.** Los tres documentos decían cosas distintas (INC-02). El equipo cerró: **`auth/` borra la key en el logout.** Efecto secundario deseado: el logout ahora corta el access token **al instante**, sin esperar los ~10 min de `exp` — el costo de esa lectura a Redis ya está pagado por la sesión única.
 > **Consecuencia asumida:** si Redis se reinicia y pierde todo, cada request de persona ve "key ausente" y recibe 401 — indistinguible de un logout. Es aceptable porque el 503 solo cubre el caso en que Redis **no responde**, no el caso en que responde vacío. Documentarlo en el runbook operativo.
@@ -886,14 +887,14 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 ---
 
-#### 9.1.2 Caché local de `session:{userId}` · **DEC-25**
+#### 9.1.2 Caché local de `session:{userId}:{sid}` · **DEC-25**
 
 La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso contradice la justificación de `manifiesto-flujos` §05 (*"sin martillar Redis"*, INC-04), pero la contradicción **no es la que parece**:
 
 - **No es un problema de carga.** 120 usuarios concurrentes, aun a 10 req/s cada uno, son ~1.200 GET/s. Un Redis single-node hace del orden de 100.000 ops/s: está dos órdenes de magnitud lejos de ser cuello de botella. La frase del manifiesto está mal **por el motivo que da**, pero el diseño aguanta el pico de examen sin problema.
 - **Sí es un problema de disponibilidad.** Con `DEC-01` fail-closed, **Redis caído = plataforma caída**: `503` para toda persona. Antes de v5 eso no pasaba. Redis pasó a ser el SPOF más crítico del sistema.
 
-**Mitigación:** caché local en memoria del Gateway (Caffeine) de `session:{userId} → sid`, con **TTL de 3 segundos** y tamaño máximo acotado.
+**Mitigación:** caché local en memoria del Gateway (Caffeine) de `session:{userId}:{sid}`, con **TTL de 3 segundos** y tamaño máximo acotado.
 
 - Corta ~90 % de las lecturas bajo carga sostenida.
 - Da una ventana acotada en la que un hipo de Redis no dispara `503` a todo el mundo.
@@ -1146,6 +1147,7 @@ Como las **claves son distintas**, los dos limitadores no pueden dispararse por 
 | `X-User-Id` | `X-Principal-Type: user` | UUID de la persona | `sub` |
 | `X-Service-Id` | `X-Principal-Type: service` | `sub` del servicio llamador | `sub` |
 | `X-User-Roles` | `X-Principal-Type: user` | lista separada por coma sin espacio: `STUDENT` / `PROFESSOR` / `ADMIN` | `roles` |
+| `X-Session-Id` | `X-Principal-Type: user` | `sid` de la sesión que hizo el request (el logout y las sesiones activas de users-service dependen de él) | `sid` |
 | `X-Service-Scopes` | `X-Principal-Type: service` | lista separada por coma sin espacio: `MS` **+** el `scope` del token | `roles` + `scope` |
 | `traceparent` | **siempre** | W3C Trace Context — propagado o generado en el primer salto | `CorrelationIdFilter` |
 | `X-Request-Id` | **siempre** | id de request, para correlacionar logs además del trace | `CorrelationIdFilter` |
@@ -1345,10 +1347,10 @@ ratelimit/impl/PrincipalRateLimitKeyResolver.java
 
 ```jsonc
 {
-  "type":     "https://tpi.utn.frc/errors/session-superseded",
-  "title":    "Sesión superada",
+  "type":     "https://tpi.utn.frc/errors/session-closed",
+  "title":    "Sesión cerrada",
   "status":   401,
-  "detail":   "La sesión fue invalidada por un login más reciente.",
+  "detail":   "La sesión ya no está activa. Iniciá sesión de nuevo.",
   "instance": "/api/users/me",
   "request_id": "…",     // X-Request-Id, para poder cruzar con los logs
   "traceId":   "…"

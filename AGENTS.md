@@ -21,10 +21,10 @@ CorrelationIdFilter (10)   request id and traceparent, generated or preserved
 LoggingFilter       (20)   one line per request, both ids in the MDC
 PublicRouteGuard           decides whether the route needs a token
 PrivateRouteGuard          validates signature, expiry and issuer
-SessionGuard               single session: the sid against Redis
+SessionGuard               concurrent sessions: the sid against Redis, one key per session
 AccountStateGuard          account state on routes belonging to other services
 RateLimitFilter            per IP on /public/auth/**
-IdentityPropagationFilter  strips the five reserved headers, injects its own
+IdentityPropagationFilter  strips the reserved identity headers, injects its own
 ServiceAudienceFilter      validates the aud claim of a service token
 ```
 
@@ -79,8 +79,9 @@ English.
 
 ## Two windows worth knowing about
 
-**Session state is cached for 3 seconds.** A revoked token survives that long,
-and a freshly issued one can be rejected during the same window. The cache exists
+**Session state is cached for 3 seconds.** A revoked token survives that long
+(this includes a session closed remotely from the active-sessions screen), and a
+freshly issued one can be rejected during the same window. The cache exists
 because the gateway is fail-closed: without it, a brief Redis hiccup takes the
 whole platform down. The "unavailable" state is deliberately **not** cached —
 caching a Redis failure would turn a hiccup into a guaranteed three-second

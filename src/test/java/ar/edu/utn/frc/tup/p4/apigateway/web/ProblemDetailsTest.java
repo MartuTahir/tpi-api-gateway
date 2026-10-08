@@ -24,8 +24,8 @@ class ProblemDetailsTest {
     void writes_a_ProblemDetail_with_RFC_9457_content_type() {
         var ex = exchange();
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.UNAUTHORIZED,
-                        ErrorTypes.SESSION_SUPERSEDED, "Session superseded",
-                        "Another device signed in."))
+                        ErrorTypes.SESSION_CLOSED, "Session closed",
+                        "The session is no longer active."))
                 .verifyComplete();
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);

@@ -164,6 +164,7 @@ gateway:
       - X-User-Id
       - X-Service-Id
       - X-User-Roles
+      - X-Session-Id
       - X-Service-Scopes
 
   # DEC-23 - where an account that is NOT enabled may talk to. Today everything

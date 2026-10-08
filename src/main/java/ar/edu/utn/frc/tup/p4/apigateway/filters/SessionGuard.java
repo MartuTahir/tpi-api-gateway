@@ -19,8 +19,8 @@ import reactor.core.publisher.Mono;
 import java.time.Duration;
 
 /**
- * Verifies the single session AFTER Security validated signature, exp and iss,
- * and BEFORE the request is routed.
+ * Verifies the token's own session (users have several) AFTER Security validated
+ * signature, exp and iss, and BEFORE the request is routed.
  *
  * It is a WebFilter and not an OAuth2TokenValidator for the reason explained in
  * {@code SessionValidator}: the validator interface is synchronous and reading
@@ -51,7 +51,7 @@ public class SessionGuard implements WebFilter, Ordered {
 
     /**
      * Skips public routes and, for the rest, rejects the request when the sid
-     * is superseded or closed, or when Redis cannot be reached (503).
+     * is closed, or when Redis cannot be reached (503).
      *
      * @param exchange the current server exchange
      * @param chain the rest of the filter chain
@@ -62,7 +62,7 @@ public class SessionGuard implements WebFilter, Ordered {
         // Same as PrivateRouteGuard/AccountStateGuard: a public route does not
         // need a current session, it is the one that CREATES or ROTATES it
         // (login, 2fa, refresh). Without this skip, a stale fu_at cookie -from
-        // an already superseded session- that the browser attaches only because
+        // a session that was already closed- that the browser attaches only because
         // it shares the origin (not by the frontend's choice, as used to happen
         // with the header) rejects the NEW login attempt because of the OLD
         // session. Before cookies this never fired: the interceptor never sent
@@ -98,10 +98,6 @@ public class SessionGuard implements WebFilter, Ordered {
                 .defaultIfEmpty(SessionValidator.Decision.VALID)
                 .flatMap(decision -> switch (decision) {
                     case VALID -> chain.filter(exchange);
-                    case SUPERSEDED -> ProblemDetails.write(exchange,
-                            HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
-                            "Session superseded",
-                            "Another device signed in with this account.");
                     case CLOSED -> ProblemDetails.write(exchange,
                             HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_CLOSED,
                             "Session closed",
