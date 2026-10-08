@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
  *  - a MockWebServer serving the JWKS with TokenFactory's key;
  *  - a MockWebServer acting as the destination microservice and RECORDING
  *    what it receives, so assertions can be made on the injected headers;
- *  - real Redis, because the single session and the fail-mode of DEC-01
+ *  - real Redis, because the per-session lookup and the fail-mode of DEC-01
  *    cannot be simulated with a mock without losing exactly what is meant to
  *    be tested.
  *

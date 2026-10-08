@@ -21,7 +21,7 @@ public final class IdentityHeaders {
     public static final String REQUEST_ID = "X-Request-Id";
 
     /**
-     * The five that the Gateway ALWAYS strips before injecting. Anti-spoofing.
+     * The six that the Gateway ALWAYS strips before injecting. Anti-spoofing.
      * traceparent is NOT here: the incoming one is accepted (W3C Trace
      * Context), because overwriting it splits the trace in two right at the
      * edge.

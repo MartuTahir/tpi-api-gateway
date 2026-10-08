@@ -19,8 +19,8 @@ import reactor.core.publisher.Mono;
 import java.time.Duration;
 
 /**
- * Verifies the single session AFTER Security validated signature, exp and iss,
- * and BEFORE the request is routed.
+ * Verifies the token's own session (users have several) AFTER Security validated
+ * signature, exp and iss, and BEFORE the request is routed.
  *
  * It is a WebFilter and not an OAuth2TokenValidator for the reason explained in
  * {@code SessionValidator}: the validator interface is synchronous and reading
