@@ -45,8 +45,8 @@ public class RedisSessionRepository implements SessionRepository {
                 .<SessionState>map(ignored -> new SessionState.Active(sid))
                 // Temporary legacy fallback: remove it once every access token issued before the
                 // per-session layout has expired (one access TTL after users-service#108 is
-                // deployed). It only covers the access token: sessions created by the old code
-                // cannot be listed or closed remotely.
+                // deployed). It only bridges the access token of sessions created by the old
+                // code; their refresh and their remote close are handled by users-service.
                 .switchIfEmpty(redis.opsForValue().get("session:" + userId)
                         .filter(sid::equals)
                         .<SessionState>map(SessionState.Active::new))
