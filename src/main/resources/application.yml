@@ -215,6 +215,32 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_REGISTRATION_CAPACITY:10}
         refill-per-minute: ${RATE_LIMIT_REGISTRATION_REFILL:10}
+      # Invitation buckets are per endpoint and per IP. Keep these specific
+      # entries before any future invitations wildcard: the first match wins.
+      - path: /api/users/public/invitations/register
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/resend-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/avatar-upload
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/verify-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/peek
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
+      - path: /api/users/public/invitations/redeem
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the
