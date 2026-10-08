@@ -44,7 +44,7 @@ Two different orderings are in play, and they are not interchangeable:
 | 6 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token **shape**: `type`, `sub`, `roles`, and channel (cookie vs header). |
 | 7 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`). |
 | 8 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | `aud` of a service token vs the resolved destination. |
-| 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the five reserved headers, injects the derived ones. |
+| 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the reserved identity headers, injects the derived ones. |
 | 10 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
 | 11 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
 | 12 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
@@ -158,15 +158,15 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The five reserved headers
+### The six reserved headers
 
-`X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Service-Id`,
+`X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
 `X-Service-Scopes`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all five**, wherever they came from, on **every** request — public
+1. **Strips all six**, wherever they came from, on **every** request — public
    routes included.
 2. **Injects** the set derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
@@ -176,13 +176,14 @@ contract:
 | `X-Principal-Type` | `user` | `service` |
 | `X-User-Id` | the `sub` (UUID) | — |
 | `X-User-Roles` | `roles`, comma-separated, no spaces | — |
+| `X-Session-Id` | the `sid` claim: the session that made the request | — |
 | `X-Service-Id` | — | the `sub` (client id) |
 | `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated |
 
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the five are stripped and
+On an anonymous request (a public route with no token) the six are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
@@ -268,10 +269,10 @@ its own body is a bug.
 
 ```jsonc
 {
-  "type": "https://tpi.utn.frc/errors/session-superseded",
-  "title": "Session superseded",
+  "type": "https://tpi.utn.frc/errors/session-closed",
+  "title": "Session closed",
   "status": 401,
-  "detail": "Another device signed in with this account.",
+  "detail": "The session is no longer active. Sign in again.",
   "instance": "/api/users/me",      // the path the CLIENT asked for
   "request_id": "..."               // when present
 }
@@ -286,8 +287,7 @@ are single words and keep their spec names.
 | `type` | HTTP | Raised by | Meaning |
 |---|---|---|---|
 | `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` | No valid identity, or a malformed token. |
-| `session-closed` | 401 | `SessionGuard` | No session in Redis for that user. |
-| `session-superseded` | 401 | `SessionGuard` | A newer login exists. |
+| `session-closed` | 401 | `SessionGuard` | No session in Redis for that `sid`: logout, closed remotely from another device, or a password change. A login on another device no longer closes it. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
@@ -339,7 +339,7 @@ Everything below is read at startup. Nothing is hot-reloadable.
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists the five stripped headers. Do not
+`gateway.identity.reserved-headers` lists the six stripped headers. Do not
 invent new names — the list is the contract.
 
 ### Session
@@ -442,8 +442,10 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/cursos/anythi
 
 ## 10. Two windows worth knowing about
 
-**Session state is cached for 3 seconds.** A revoked token survives that long,
-and a freshly issued one can be rejected inside the same window. The cache
+**Session state is cached for 3 seconds.** A revoked token survives that long
+(a session closed remotely from the active-sessions screen can still pass each
+gateway instance for up to 3 s), and a freshly issued one can be rejected inside
+the same window. The cache
 exists because the gateway is fail-closed: without it, a brief Redis hiccup
 takes the whole platform down. The "unavailable" state is deliberately **not**
 cached — caching a Redis failure turns a hiccup into a guaranteed three-second

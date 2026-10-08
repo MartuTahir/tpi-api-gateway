@@ -355,7 +355,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 
 **Además, avisarles a ellos** (no es algo que te tengan que responder, es lo que tienen que saber):
 
-- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
+- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `X-Session-Id` (solo personas), `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
 - **La autorización por rol es de ellos**, no del Gateway (R3): `@PreAuthorize` en sus controllers, capa 1 + capa 2 (§11.2).
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
@@ -868,17 +868,16 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 | Situación | Significado | Respuesta del Gateway |
 |---|---|---|
-| `session:{userId}` existe y **coincide** con el claim `sid` | sesión vigente | continúa el pipeline |
-| `session:{userId}` existe y **no coincide** | **sesión superada** por un login más nuevo en otro dispositivo | **401** · `type: session-superseded` |
-| `session:{userId}` **no existe** | **logout previo** — el logout de `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
+| `session:{userId}:{sid}` existe (o, solo para tokens previos al despliegue, `session:{userId}` coincide con el `sid`) | sesión vigente | continúa el pipeline |
+| ninguna de las dos existe | **logout previo**, **cierre remoto** desde otro dispositivo o cambio de contraseña — `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
 | Redis **no responde**: timeout, connection refused, pool agotado | falla de infraestructura | **503** + **`Retry-After`** · `type: session-store-unavailable` |
 
 **Reglas de implementación:**
 
 - El timeout de la operación es el de `spring.data.redis.timeout` (500 ms, §7). Si vence → **503**, nunca 401: un 401 le diría al frontend "volvé al login", que es la acción **equivocada** cuando el problema es que Redis está caído.
 - **Nunca fail-open.** Si Redis no responde, el Gateway **no** deja pasar el request validando solo firma + `exp`. El trade-off está aceptado explícitamente en `users-service` §04.1: *"la autenticación completa depende de que Redis esté arriba"*.
-- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|superseded|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
-- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras tres a `INFO`.
+- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
+- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras a `INFO`.
 
 > **DEC-02 · El logout borra `session:{userId}`.** Los tres documentos decían cosas distintas (INC-02). El equipo cerró: **`auth/` borra la key en el logout.** Efecto secundario deseado: el logout ahora corta el access token **al instante**, sin esperar los ~10 min de `exp` — el costo de esa lectura a Redis ya está pagado por la sesión única.
 > **Consecuencia asumida:** si Redis se reinicia y pierde todo, cada request de persona ve "key ausente" y recibe 401 — indistinguible de un logout. Es aceptable porque el 503 solo cubre el caso en que Redis **no responde**, no el caso en que responde vacío. Documentarlo en el runbook operativo.
@@ -1146,6 +1145,7 @@ Como las **claves son distintas**, los dos limitadores no pueden dispararse por 
 | `X-User-Id` | `X-Principal-Type: user` | UUID de la persona | `sub` |
 | `X-Service-Id` | `X-Principal-Type: service` | `sub` del servicio llamador | `sub` |
 | `X-User-Roles` | `X-Principal-Type: user` | lista separada por coma sin espacio: `STUDENT` / `PROFESSOR` / `ADMIN` | `roles` |
+| `X-Session-Id` | `X-Principal-Type: user` | `sid` de la sesión que hizo el request (el logout y las sesiones activas de users-service dependen de él) | `sid` |
 | `X-Service-Scopes` | `X-Principal-Type: service` | lista separada por coma sin espacio: `MS` **+** el `scope` del token | `roles` + `scope` |
 | `traceparent` | **siempre** | W3C Trace Context — propagado o generado en el primer salto | `CorrelationIdFilter` |
 | `X-Request-Id` | **siempre** | id de request, para correlacionar logs además del trace | `CorrelationIdFilter` |
