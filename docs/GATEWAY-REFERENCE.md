@@ -361,10 +361,23 @@ minute instead of answering 503 in half a second.
 |---|---|
 | `RATE_LIMIT_AUTH_CAPACITY` / `RATE_LIMIT_AUTH_REFILL` | `600` / `600` per minute, keyed by IP, on `/api/users/public/auth/**` |
 | `RATE_LIMIT_REGISTRATION_CAPACITY` / `RATE_LIMIT_REGISTRATION_REFILL` | `10` / `10` per minute, keyed by IP, on `/api/users/public/registration/**` |
+| `RATE_LIMIT_INVITATIONS_STRICT_CAPACITY` / `RATE_LIMIT_INVITATIONS_STRICT_REFILL` | `10` / `10` per minute, keyed by IP, separately on invitation `register`, `resend-otp`, `avatar-upload` and `verify-otp` |
+| `RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY` / `RATE_LIMIT_INVITATIONS_RELAXED_REFILL` | `30` / `30` per minute, keyed by IP, separately on invitation `peek` and `redeem` |
 | `GATEWAY_TRUSTED_PROXIES` | `172.16.0.0/12,127.0.0.1/32` |
 
 Only the routes listed in `expensive-routes` are limited; everything else is a
 no-op. A route configured with a threshold of `0` **fails at startup**.
+
+The six invitation paths are `/api/users/public/invitations/{endpoint}`. Each
+endpoint has its own token bucket per IP; exhausting `register` does not spend
+the budget for `verify-otp`, `peek` or `redeem`. The strict defaults match
+registration, while the relaxed defaults allow more classroom traffic behind a
+shared NAT. Capacity is the initial burst budget and refill restores tokens
+continuously at the configured per-minute rate. Exhaustion returns `429` with
+`Retry-After` and the shared `too-many-attempts` ProblemDetails type. These
+buckets are local to each gateway instance; per-token and per-email limits
+remain in users-service. The filter uses the first matching entry, so keep the
+specific invitation entries before any future wildcard entry.
 
 `trusted-proxies` cannot be empty behind nginx: without it the gateway ignores
 `X-Forwarded-For` and buckets everyone under nginx's IP — one script hammering
