@@ -99,6 +99,40 @@ class ResilienceIT extends AbstractGatewayTest {
     }
 
     @Test
+    void a_slow_public_asset_completes_with_original_cache_and_content_headers() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200)
+                        .setHeader("Cache-Control", "public, max-age=31536000, immutable")
+                        .setHeader("Content-Type", "model/gltf-binary")
+                        .setHeader("Content-Length", "5")
+                        .setBody("asset")
+                        .setBodyDelay(4, TimeUnit.SECONDS);
+            }
+        });
+
+        client.get().uri("/api/users/public/assets/" + "a".repeat(64)).exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Cache-Control", "public, max-age=31536000, immutable")
+                .expectHeader().valueEquals("Content-Type", "model/gltf-binary")
+                .expectHeader().valueEquals("Content-Length", "5")
+                .expectBody(String.class).isEqualTo("asset");
+    }
+
+    @Test
+    void a_slow_non_asset_users_route_still_times_out_at_the_global_deadline() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200).setBody("ok")
+                        .setHeadersDelay(4, TimeUnit.SECONDS);
+            }
+        });
+
+        client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isEqualTo(503);
+    }
+
+    @Test
     void the_fallback_invoked_DIRECTLY_gives_404_not_503() {
         // The fallback only exists as the breaker forward's destination. With no
         // resolved route there is no down destination to report: a direct 503

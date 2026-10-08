@@ -15,10 +15,11 @@ import java.time.Duration;
  * @param breakerWaitOpen wait before probing again after the breaker opens
  * @param breakerHalfOpenCalls calls allowed through while half-open
  * @param timeLimiterTimeout per-call timeout enforced downstream
+ * @param assetsTimeout users-service public asset response deadline
  * @param bulkheadRetryAfter Retry-After when the bulkhead rejects a call
  * @param fallbackRetryAfter Retry-After advertised by the fallback response
  */
-// 7 components need 7 @param tags; the 6-line Javadoc cap cannot fit them.
+// 8 components need 8 @param tags; the 6-line Javadoc cap cannot fit them.
 @SuppressWarnings("PMD.CommentSize")
 @Validated
 @ConfigurationProperties(prefix = "gateway.resilience")
@@ -27,6 +28,7 @@ public record ResilienceProperties(@Positive int breakerSlidingWindowSize,
                                    Duration breakerWaitOpen,
                                    @Positive int breakerHalfOpenCalls,
                                    Duration timeLimiterTimeout,
+                                   Duration assetsTimeout,
                                    Duration bulkheadRetryAfter,
                                    Duration fallbackRetryAfter) {
 
