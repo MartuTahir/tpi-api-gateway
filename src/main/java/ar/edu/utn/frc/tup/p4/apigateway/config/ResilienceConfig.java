@@ -38,7 +38,7 @@ public class ResilienceConfig {
         return factory -> factory.configureDefault(id -> {
             Duration timeout = id.endsWith(AllowlistRouteLocator.VARIANT_BREAKER_SUFFIX)
                     ? variants.laneTimeout()
-                    : id.equals(AllowlistRouteLocator.USERS_SERVICE_BREAKER)
+                    : AllowlistRouteLocator.USERS_SERVICE_BREAKER.equals(id)
                             ? props.assetsTimeout()
                             : props.timeLimiterTimeout();
             return new Resilience4JConfigBuilder(id)

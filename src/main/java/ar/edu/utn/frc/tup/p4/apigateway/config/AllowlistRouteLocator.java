@@ -51,11 +51,16 @@ public class AllowlistRouteLocator {
      */
     private static final int VARIANT_ROUTE_ORDER = -1;
 
+    /** Assets are evaluated before both the variant and stable users routes. */
+    private static final int ASSETS_ROUTE_ORDER = -2;
+
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
 
+    /** Response-header deadline for ordinary routes. */
     private final Duration defaultTimeout;
 
+    /** Response-header deadline for the public assets route. */
     private final Duration assetsTimeout;
 
     /** Whether the variant route lane is generated. */
@@ -71,7 +76,8 @@ public class AllowlistRouteLocator {
      * @param routingProperties gateway routing and allowlist settings
      */
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
-        this(routingProperties, new VariantProperties(false), Duration.ofSeconds(3), Duration.ofSeconds(30));
+        this(routingProperties, new VariantProperties(false), ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
     }
 
     /**
@@ -81,10 +87,17 @@ public class AllowlistRouteLocator {
      * @param variantProperties W2 variant-routing settings
      */
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties) {
-        this(routingProperties, variantProperties, Duration.ofSeconds(3), Duration.ofSeconds(30));
+        this(routingProperties, variantProperties, ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
     }
 
-    /** Creates a route locator using configured resilience deadlines. */
+    /**
+     * Creates a route locator using configured resilience deadlines.
+     *
+     * @param routingProperties gateway routing and allowlist settings
+     * @param variantProperties variant-routing settings
+     * @param resilienceProperties resilience deadlines
+     */
     @Autowired
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
                                  ResilienceProperties resilienceProperties) {
@@ -93,10 +106,10 @@ public class AllowlistRouteLocator {
     }
 
     private AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
-                                  Duration defaultTimeout, Duration assetsTimeout) {
+                                  Duration defaultTimeoutValue, Duration assetsTimeoutValue) {
         this.props = routingProperties;
-        this.defaultTimeout = defaultTimeout;
-        this.assetsTimeout = assetsTimeout;
+        this.defaultTimeout = defaultTimeoutValue;
+        this.assetsTimeout = assetsTimeoutValue;
         this.variantsEnabled = variantProperties.enabled();
         this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
@@ -156,13 +169,17 @@ public class AllowlistRouteLocator {
 
     /**
      * Dedicated anonymous assets route, ordered before the general users route.
-     * It shares the users-service breaker while carrying its own request timeout.
+     * It shares the users-service breaker and carries its own response-header
+     * timeout.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return route definition for public assets
      */
     private RouteDefinition assetsRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
         def.setId("allowlist-" + serviceId + "-public-assets");
         def.setUri(URI.create("lb://" + serviceId));
-        def.setOrder(-2);
+        def.setOrder(ASSETS_ROUTE_ORDER);
         def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
                 + props.serviceIdToPathSegment(serviceId) + "/public/assets/**")));
         def.setFilters(List.of(circuitBreakerFor(serviceId, true), routeTimeout(assetsTimeout)));
@@ -192,7 +209,8 @@ public class AllowlistRouteLocator {
         def.setUri(URI.create("lb://" + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
-        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),
+                routeTimeout(defaultTimeout)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
     }

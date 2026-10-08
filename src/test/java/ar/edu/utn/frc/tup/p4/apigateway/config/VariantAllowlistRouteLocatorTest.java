@@ -82,6 +82,8 @@ class VariantAllowlistRouteLocatorTest {
                 .containsEntry("name", "users-service.variant")
                 .containsEntry("fallbackUri", "forward:/fallback/servicio");
         assertThat(variant.getMetadata()).containsEntry(VariantLanes.METADATA_KEY, VariantLanes.VARIANT);
+        assertThat(variant.getFilters()).anySatisfy(filter ->
+                assertThat(filter.getName()).isEqualTo("RouteTimeout"));
         assertThat(predicateOf(variant, "Path")).isEqualTo(predicateOf(stable, "Path"));
 
         PredicateDefinition lane = predicateOf(variant, VariantLaneRoutePredicateFactory.NAME);
@@ -131,6 +133,18 @@ class VariantAllowlistRouteLocatorTest {
         assertThat(variant.getOrder()).isLessThan(stable.getOrder());
         assertThat(definitions.get(0).getId()).isEqualTo(ASSETS_ID);
         assertThat(definitions.get(1).getId()).isEqualTo(VARIANT_ID);
+    }
+
+    @Test
+    void an_assets_request_does_not_match_the_variant_lane_even_with_a_valid_hint() {
+        List<RouteDefinition> definitions = definitions(true);
+        RouteDefinition assets = byId(definitions, ASSETS_ID);
+        RouteDefinition variant = byId(definitions, VARIANT_ID);
+
+        assertThat(assets.getOrder()).isLessThan(variant.getOrder());
+        assertThat(assets.getPredicates()).extracting(PredicateDefinition::getArgs)
+                .anySatisfy(args -> assertThat(args.values()).contains("/api/users/public/assets/**"));
+        assertThat(assets.getMetadata()).doesNotContainKey(VariantLanes.METADATA_KEY);
     }
 
 }

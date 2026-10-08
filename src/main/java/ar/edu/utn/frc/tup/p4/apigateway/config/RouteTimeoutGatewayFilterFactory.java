@@ -6,39 +6,60 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeoutException;
 
-/** Applies a route-specific deadline inside the route's CircuitBreaker filter. */
+/** Applies a route-specific deadline through response headers. */
 @Component
-public class RouteTimeoutGatewayFilterFactory extends AbstractGatewayFilterFactory<RouteTimeoutGatewayFilterFactory.Config> {
+public final class RouteTimeoutGatewayFilterFactory
+        extends AbstractGatewayFilterFactory<RouteTimeoutGatewayFilterFactory.Config> {
 
+    /** Creates the route timeout filter factory. */
     public RouteTimeoutGatewayFilterFactory() {
         super(Config.class);
     }
 
+    /**
+     * Returns the shortcut argument order.
+     *
+     * @return the timeout argument name
+     */
     @Override
     public List<String> shortcutFieldOrder() {
         return List.of("timeout");
     }
 
+    /**
+     * Applies a timeout to route completion through response headers.
+     *
+     * @param config timeout configuration
+     * @return the route filter
+     */
     @Override
     public GatewayFilter apply(Config config) {
         return (exchange, chain) -> chain.filter(exchange)
-                .timeout(config.getTimeout())
-                .onErrorMap(java.util.concurrent.TimeoutException.class,
-                        error -> new TimeoutException("Route exceeded timeout of " + config.getTimeout()));
+                .timeout(config.getTimeout());
     }
 
-    /** Timeout for the downstream request and response stream. */
-    public static class Config {
+    /** Timeout through response headers; it does not bound body streaming. */
+    public static final class Config {
+        /** Configured route timeout. */
         private Duration timeout;
 
+        /**
+         * Returns the configured route timeout.
+         *
+         * @return the timeout
+         */
         public Duration getTimeout() {
             return timeout;
         }
 
-        public void setTimeout(Duration timeout) {
-            this.timeout = timeout;
+        /**
+         * Sets the configured route timeout.
+         *
+         * @param timeoutValue the timeout
+         */
+        public void setTimeout(Duration timeoutValue) {
+            this.timeout = timeoutValue;
         }
     }
 }
