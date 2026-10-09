@@ -61,8 +61,9 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
      */
     public AssessmentTransportAdmissionFilter(AssessmentTransportProperties transportProperties) {
         this.properties = transportProperties;
-        this.gitPermits = new Semaphore(transportProperties.gitMaxConcurrent(), true);
-        this.ssePermits = new Semaphore(transportProperties.sseMaxConcurrent(), true);
+        this.gitPermits = new Semaphore(transportProperties.gitMaxConcurrent());
+        this.ssePermits = transportProperties.sseEnabled()
+                ? new Semaphore(transportProperties.sseMaxConcurrent()) : null;
     }
 
     /**

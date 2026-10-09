@@ -1410,9 +1410,9 @@ neither the default GET Retry (and its request-body caching) nor a
 CircuitBreaker. It has no retry, cache, path rewrite, body aggregation or
 content-type rewrite. The original path, query, request body, `Authorization`
 and `X-Assessment-Contract` pass through. The route remains private and uses the
-normal security, authentication, account and audience pipeline. The gateway
-does not implement the assessment principal, token claims, revocation or new
-identity headers; those belong to issue #48.
+normal security, authentication, account and audience pipeline. Assessment
+principal authentication, token claims, revocation and identity headers are
+implemented by issues #48 and #49.
 
 The Git lane defaults to 50 concurrent transfers per gateway process and uses
 its own semaphore, independent of the common destination bulkhead. The permit

@@ -39,6 +39,8 @@ public record AssessmentTransportProperties(
 
     /** Smallest supported Git response-header deadline in seconds. */
     private static final int MIN_GIT_HEADER_TIMEOUT_SECONDS = 180;
+    /** Largest timeout representable by Spring Cloud Gateway's integer metadata. */
+    private static final long MAX_CONNECT_TIMEOUT_MILLIS = Integer.MAX_VALUE;
     /** Ant matcher used for overlap checks on the first path segment. */
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
     /** Private path prefix shared by Git and the staged SSE profile. */
@@ -57,22 +59,35 @@ public record AssessmentTransportProperties(
         }
         requirePositive(gitResponseIdleTimeout, "git-response-idle-timeout");
         requirePositive(gitConnectTimeout, "git-connect-timeout");
+        requireConnectTimeoutBounded(gitConnectTimeout, "git-connect-timeout");
         if (sseMaxConcurrent <= 0) {
             throw new IllegalArgumentException("gateway.assessment-transport.sse-max-concurrent must be positive");
         }
         requirePositive(sseHeaderTimeout, "sse-header-timeout");
         requirePositive(sseResponseIdleTimeout, "sse-response-idle-timeout");
         requirePositive(sseConnectTimeout, "sse-connect-timeout");
+        requireConnectTimeoutBounded(sseConnectTimeout, "sse-connect-timeout");
         requirePositive(overloadRetryAfter, "overload-retry-after");
         requirePositive(unavailableRetryAfter, "unavailable-retry-after");
         ssePath = ssePath == null ? "" : ssePath.trim();
+        if (sseEnabled && ssePath.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "gateway.assessment-transport.sse-path is required when sse-enabled is true");
+        }
         if (sseEnabled && !isPrivateSsePath(ssePath)) {
             throw new IllegalArgumentException(
                     "gateway.assessment-transport.sse-path must be a private assessment path disjoint from Git");
         }
-        if (!ssePath.isEmpty() && !isPrivateSsePath(ssePath)) {
+        if (!sseEnabled && !ssePath.isEmpty() && !isPrivateSsePath(ssePath)) {
             throw new IllegalArgumentException(
                     "gateway.assessment-transport.sse-path must be a private assessment path disjoint from Git");
+        }
+    }
+
+    private static void requireConnectTimeoutBounded(Duration timeout, String property) {
+        if (timeout.compareTo(Duration.ofMillis(MAX_CONNECT_TIMEOUT_MILLIS)) > 0) {
+            throw new IllegalArgumentException("gateway.assessment-transport." + property
+                    + " must not exceed " + MAX_CONNECT_TIMEOUT_MILLIS + "ms");
         }
     }
 

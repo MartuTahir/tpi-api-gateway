@@ -31,9 +31,18 @@ class AssessmentTransportPropertiesTest {
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
-                            .hasRootCauseMessage("gateway.assessment-transport.sse-path must be a private assessment path "
-                                    + "disjoint from Git");
+                            .hasRootCauseMessage("gateway.assessment-transport.sse-path is required when sse-enabled is true");
                 });
+    }
+
+    @Test
+    void connect_timeout_cannot_exceed_integer_millisecond_route_metadata() {
+        assertThatThrownBy(() -> new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofMillis((long) Integer.MAX_VALUE + 1),
+                false, "", 50, java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("git-connect-timeout must not exceed 2147483647ms");
     }
 
     @Test

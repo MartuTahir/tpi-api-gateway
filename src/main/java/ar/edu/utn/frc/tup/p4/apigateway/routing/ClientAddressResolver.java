@@ -7,7 +7,9 @@ import org.springframework.web.server.ServerWebExchange;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Resolves caller addresses from trusted ingress using the gateway's rate
@@ -27,9 +29,13 @@ public class ClientAddressResolver {
 
     /** Unsigned byte mask. */
     private static final int BYTE_MASK = 0xFF;
+    /** Accepted hexadecimal characters for IPv6 literals. */
+    private static final Pattern IPV6_LITERAL = Pattern.compile("[0-9a-fA-F:.]+");
+    /** Decimal digits in one IPv4 octet. */
+    private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]+");
 
     /** Trusted proxy ranges shared with per-IP rate limiting. */
-    private final RateLimitProperties properties;
+    private final List<CidrRange> trustedProxyRanges;
 
     /**
      * Creates the resolver using the configured trusted proxies.
@@ -37,7 +43,15 @@ public class ClientAddressResolver {
      * @param rateLimitProperties configured proxy CIDRs
      */
     public ClientAddressResolver(RateLimitProperties rateLimitProperties) {
-        this.properties = rateLimitProperties;
+        this.trustedProxyRanges = new ArrayList<>();
+        if (rateLimitProperties.trustedProxies() != null) {
+            for (String cidr : rateLimitProperties.trustedProxies()) {
+                CidrRange range = parseCidr(cidr);
+                if (range != null) {
+                    trustedProxyRanges.add(range);
+                }
+            }
+        }
     }
 
     /**
@@ -85,8 +99,8 @@ public class ClientAddressResolver {
     }
 
     private boolean isTrustedProxy(String address) {
-        return properties.trustedProxies() != null
-                && properties.trustedProxies().stream().anyMatch(cidr -> matches(address, cidr));
+        byte[] addressBytes = addressBytes(address);
+        return addressBytes.length > 0 && trustedProxyRanges.stream().anyMatch(range -> range.matches(addressBytes));
     }
 
     /**
@@ -97,36 +111,50 @@ public class ClientAddressResolver {
      * @return whether the literal belongs to the network
      */
     public boolean matches(String ip, String cidr) {
+        CidrRange range = parseCidr(cidr);
+        byte[] address = addressBytes(ip);
+        return range != null && address.length > 0 && range.matches(address);
+    }
+
+    private CidrRange parseCidr(String cidr) {
         try {
+            if (cidr == null) {
+                return null;
+            }
             String[] parts = cidr.split("/");
             if (parts.length != CIDR_COMPONENTS) {
-                return false;
+                return null;
             }
             byte[] network = addressBytes(parts[0]);
-            byte[] address = addressBytes(ip);
             int bits = Integer.parseInt(parts[1].trim());
-            if (network.length == 0 || address.length == 0 || network.length != address.length
-                    || bits < 0 || bits > network.length * BITS_PER_OCTET) {
-                return false;
+            if (network.length == 0 || bits < 0 || bits > network.length * BITS_PER_OCTET) {
+                return null;
             }
-            int fullOctets = bits / BITS_PER_OCTET;
-            for (int index = 0; index < fullOctets; index++) {
-                if (network[index] != address[index]) {
-                    return false;
-                }
-            }
-            int remainder = bits % BITS_PER_OCTET;
-            if (remainder > 0) {
-                int mask = (BYTE_MASK << (BITS_PER_OCTET - remainder)) & BYTE_MASK;
-                if (((network[fullOctets] & BYTE_MASK) & mask)
-                        != ((address[fullOctets] & BYTE_MASK) & mask)) {
-                    return false;
-                }
-            }
-            return true;
+            return new CidrRange(network, bits);
         } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private static boolean matches(byte[] network, int bits, byte[] address) {
+        if (network.length != address.length) {
             return false;
         }
+        int fullOctets = bits / BITS_PER_OCTET;
+        for (int index = 0; index < fullOctets; index++) {
+            if (network[index] != address[index]) {
+                return false;
+            }
+        }
+        int remainder = bits % BITS_PER_OCTET;
+        if (remainder > 0) {
+            int mask = (BYTE_MASK << (BITS_PER_OCTET - remainder)) & BYTE_MASK;
+            if (((network[fullOctets] & BYTE_MASK) & mask)
+                    != ((address[fullOctets] & BYTE_MASK) & mask)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String canonicalLiteral(String value) {
@@ -159,7 +187,7 @@ public class ClientAddressResolver {
             }
             return bytes;
         }
-        if (candidate.indexOf(':') < 0 || !candidate.matches("[0-9a-fA-F:.]+")) {
+        if (candidate.indexOf(':') < 0 || !IPV6_LITERAL.matcher(candidate).matches()) {
             return new byte[0];
         }
         try {
@@ -175,10 +203,16 @@ public class ClientAddressResolver {
             return false;
         }
         for (String part : parts) {
-            if (part.isEmpty() || !part.matches("[0-9]+")) {
+            if (part.isEmpty() || !IPV4_OCTET.matcher(part).matches()) {
                 return false;
             }
         }
         return true;
+    }
+
+    private record CidrRange(byte[] network, int prefixLength) {
+        private boolean matches(byte[] address) {
+            return ClientAddressResolver.matches(network, prefixLength, address);
+        }
     }
 }
