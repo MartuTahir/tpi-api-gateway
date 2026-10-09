@@ -1326,6 +1326,63 @@ Todo lo demás **no es un endpoint propio**: es tráfico reenviado siguiendo el 
 
 ---
 
+### 12.4 Assessment Git and staged AI/SSE transport
+
+The gateway exposes the private Git Smart HTTP prefix
+`/api/practical-challenge/assessment/git/**` through a fixed Java route to
+`lb://practical-challenge-service`. The public path segment is
+`practical-challenge`; the discovery id and service-token audience remain
+`practical-challenge-service`. The special route is created only when that
+exact id is in `gateway.routing.allowlist`, and its order is `-3`, ahead of
+variant and generic routes. The repository's default allowlist remains
+`users-service`.
+
+The transport route bypasses route-definition default filters, so it inherits
+neither the default GET Retry (and its request-body caching) nor a
+CircuitBreaker. It has no retry, cache, path rewrite, body aggregation or
+content-type rewrite. The original path, query, request body, `Authorization`
+and `X-Assessment-Contract` pass through. The route remains private and uses the
+normal security, authentication, account and audience pipeline. The gateway
+does not implement the assessment principal, token claims, revocation or new
+identity headers; those belong to issue #48.
+
+The Git lane defaults to 50 concurrent transfers per gateway process and uses
+its own semaphore, independent of the common destination bulkhead. The permit
+is held until the response body completes, errors or is cancelled. Its
+response-header timeout is 300 seconds and cannot be configured below 180
+seconds. Its response-body idle window is 300 seconds and resets on each
+emitted chunk. Neither setting establishes an absolute stream duration.
+Saturation returns 503 plus `Retry-After` and
+`https://tpi.utn.frc/errors/service-overloaded`. A gateway-observed missing
+instance, connection failure or response-header timeout returns 503 plus
+`Retry-After` and
+`https://tpi.utn.frc/errors/gateway-upstream-unavailable`. Upstream HTTP error
+responses pass through unchanged; after response commitment, a failed stream
+is closed because it cannot be replaced by a second problem response.
+
+The future AI/SSE profile has its own configurable concurrency lane, 300
+second response-header and response-idle defaults, no retry, no breaker and no
+cache. It is disabled by default and its path has no default. Enabling the flag
+without a private configured path under
+`/api/practical-challenge/assessment/` fails startup. A configured path with
+the flag off is privately authenticated, then returns 404 without reaching the
+upstream. This route is staged for the LLM team's future SSE endpoint.
+
+For practical-challenge routes, a final outbound header filter replaces
+`X-Forwarded-For` with the verified caller address as a single final value. The
+resolver shares the rate limiter's trusted-proxy CIDRs, accepts only IP
+literals, and ignores forwarding headers from an untrusted direct peer.
+`X-Assessment-Contract` is application data and passes through. `X-Request-Id`
+keeps the existing safe syntax: valid ids are preserved and absent or
+malformed ids are generated again.
+
+This gateway change does not include the nginx Git location or body ceiling,
+the compose-side `GATEWAY_ALLOWLIST` entry, a shared/distributed pairing rate
+limit, sidecar-down signaling inside the container, device proof, the
+scope/client catalog, Redis revocation or actual LLM SSE. The gateway can only
+report failures it observes while reaching its own upstream; it cannot observe
+a sidecar failure that prevents the request from arriving.
+
 ## 13. Convenciones de código y errores
 
 Aplican desde el primer commit (Gateway §11).

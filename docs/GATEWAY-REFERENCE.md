@@ -38,6 +38,7 @@ Two different orderings are in play, and they are not interchangeable:
 |---|---|---|---|
 | 1 | `SecurityConfig` chain | `WebFilter` @ -100 | Extracts the raw JWT, decodes it, validates signature + `exp` + `iss`. Public patterns are `permitAll`. |
 | 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis (legacy `session:{userId}` accepted while it matches the `sid`). Skips public routes by asking `PublicRouteMatcher` itself. |
+| 2a | `AssessmentTransportLifecycleFilter` | `GlobalFilter` @ -2 | Special Git/SSE response idle deadline, upstream reachability problem, and permit release after the response body finishes. |
 | 3 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
 | 4 | `LoggingFilter` | `GlobalFilter` @ 20 | One line per request. Never bodies, tokens or `Authorization`. |
 | 5 | `PublicRouteGuard` | `GlobalFilter` @ 30 | Marks the exchange public/private (`/api/*/public/**`). |
@@ -45,9 +46,11 @@ Two different orderings are in play, and they are not interchangeable:
 | 7 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`). |
 | 8 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | `aud` of a service token vs the resolved destination. |
 | 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the reserved identity headers, injects the derived ones. |
-| 10 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
-| 11 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
-| 12 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
+| 10 | `CallerAddressFilter` | `GlobalFilter` @ 75 | Caches the trusted caller address for practical-challenge routes. |
+| 11 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
+| 12 | `AssessmentTransportAdmissionFilter` | `GlobalFilter` @ 89 | Independent, zero-wait Git/SSE semaphores; saturation is `service-overloaded`. |
+| 13 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per ordinary destination service; special transports bypass this shared profile. |
+| 14 | `Retry` → `CircuitBreaker` | route filters @ 1 | Generic routes use GET-only default Retry outside the per-route breaker. Special Java transport routes have neither filter. |
 
 Facts that are part of the contract, not implementation detail:
 
@@ -64,6 +67,9 @@ Facts that are part of the contract, not implementation detail:
   whose `aud` has not been checked would break anti-spoofing.
 - `PipelineOrderIT` pins all of the above. It verifies the order the filters
   *actually* run in, not the one they declare.
+- On special routes the lifecycle filter is outside `NettyWriteResponseFilter`;
+  its permit therefore remains held until the streamed response completes or
+  terminates, including cancellation and failure.
 
 ---
 
@@ -101,10 +107,60 @@ rebuilds a service id from a path segment.
 |---|---|
 | `/api/{name}/public/**` | none — anonymous |
 | `/api/{name}/**` | person token (cookie) or service token (header) |
+| `/api/practical-challenge/assessment/git/**` | private; practical-challenge Git Smart HTTP |
+| configured `/api/practical-challenge/assessment/...` SSE path | private; absent by default and staged behind a flag |
 | `/.well-known/jwks.json` | none — static route to `lb://users-service` |
 | `/api/docs/**` | none — the Swagger screen for the whole subsystem |
 | `/fallback/**` | none — internal circuit-breaker destination |
 | `/actuator/health/**`, `/actuator/prometheus` | none |
+
+### Assessment Git and staged SSE transports
+
+The gateway adds two stable Java routes only when the exact
+`practical-challenge-service` service id is in `gateway.routing.allowlist`:
+
+| Profile | Path | Upstream | Policy |
+|---|---|---|---|
+| Git Smart HTTP | `/api/practical-challenge/assessment/git/**` | `lb://practical-challenge-service` | Private; 50 concurrent transfers by default; 300 s response-header timeout (minimum configurable value 180 s) and 300 s response-body idle window. |
+| Future AI/SSE | `gateway.assessment-transport.sse-path` | `lb://practical-challenge-service` | Disabled by default; requires a configured private path to enable; 50 independent concurrent streams, 300 s response-header timeout and 300 s response-body idle window. |
+
+Both routes preserve the full path and query, `Content-Type`, request body,
+`Authorization`, and `X-Assessment-Contract`. They stream request and response
+bodies without aggregation, have no retry, circuit breaker or cache, and always
+use the stable lane even while variants are enabled. The 300 s response idle
+window resets for each emitted body chunk or SSE heartbeat; there is no
+absolute stream duration cap. A failure after headers have been sent closes the
+stream because an already committed response cannot be replaced by a problem
+document.
+
+Special-route saturation returns `503` with `Retry-After` and
+`https://tpi.utn.frc/errors/service-overloaded`. A gateway-observed missing
+instance, connection refusal, or response-header timeout returns `503` with
+`Retry-After` and
+`https://tpi.utn.frc/errors/gateway-upstream-unavailable`. Upstream HTTP status
+codes, including service-owned `413` and `503` responses, pass through intact.
+
+For all practical-challenge routes, outbound `X-Forwarded-For` contains one
+verified caller address. The resolver uses `X-Real-IP` only behind a configured
+trusted proxy; otherwise it uses the direct peer. Its fallback walks
+`X-Forwarded-For` from the right and skips trusted proxy hops. This preserves
+the existing proxy trust rule and discards client-controlled earlier values.
+`X-Assessment-Contract` passes through unchanged. `X-Request-Id` is preserved
+only when it meets the existing safe syntax; absent or malformed values are
+generated again.
+
+Enabling SSE with a blank path, a public path, or a path overlapping Git fails
+at startup. A configured SSE path with the flag off is routed through the
+private guards and then returns 404 without contacting the service. The path
+has no default because the LLM endpoint is not agreed yet.
+
+These gateway routes do not add the compose allowlist entry. Follow-ups owned
+outside this repository include the nginx Git location and request body limit,
+the `GATEWAY_ALLOWLIST` deployment change, shared/distributed pairing rate
+limiting, sidecar-local outage signaling, device proof, scope/client catalog,
+Redis revocation and the eventual LLM SSE endpoint. The route reports only
+whether the gateway can reach practical-challenge; it cannot observe a sidecar
+failure that prevents a request from reaching the gateway.
 
 ---
 
@@ -298,6 +354,8 @@ are single words and keep their spec names.
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
 | `service-unavailable` | 503 | `SessionGuard` / `BulkheadFilter` / fallback | Redis, saturation or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-overloaded` | 503 | assessment transport admission | The dedicated Git or SSE lane is full. Carries `Retry-After`; distinct from an unreachable service. |
+| `gateway-upstream-unavailable` | 503 | assessment transport lifecycle | The gateway could not reach practical-challenge before response headers. Carries `Retry-After`; upstream HTTP errors are passed through. |
 
 Four things worth knowing:
 
@@ -399,6 +457,33 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
+
+### Assessment transport
+
+Every assessment transport setting is configurable at startup. The two
+concurrency limits are per gateway process and independent of each other and
+the ordinary bulkhead.
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_ASSESSMENT_GIT_MAX_CONCURRENT` | `gateway.assessment-transport.git-max-concurrent` | `50` |
+| `GATEWAY_ASSESSMENT_GIT_HEADER_TIMEOUT` | `gateway.assessment-transport.git-header-timeout` | `300s` (minimum `180s`) |
+| `GATEWAY_ASSESSMENT_GIT_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.git-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_GIT_CONNECT_TIMEOUT` | `gateway.assessment-transport.git-connect-timeout` | `5s` |
+| `GATEWAY_ASSESSMENT_SSE_ENABLED` | `gateway.assessment-transport.sse-enabled` | `false` |
+| `GATEWAY_ASSESSMENT_SSE_PATH` | `gateway.assessment-transport.sse-path` | empty; no route is created |
+| `GATEWAY_ASSESSMENT_SSE_MAX_CONCURRENT` | `gateway.assessment-transport.sse-max-concurrent` | `50` |
+| `GATEWAY_ASSESSMENT_SSE_HEADER_TIMEOUT` | `gateway.assessment-transport.sse-header-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_SSE_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.sse-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_SSE_CONNECT_TIMEOUT` | `gateway.assessment-transport.sse-connect-timeout` | `5s` |
+| `GATEWAY_ASSESSMENT_OVERLOAD_RETRY_AFTER` | `gateway.assessment-transport.overload-retry-after` | `5s` |
+| `GATEWAY_ASSESSMENT_UNAVAILABLE_RETRY_AFTER` | `gateway.assessment-transport.unavailable-retry-after` | `10s` |
+
+The Git header timeout cannot be reduced below 180 seconds. The response idle
+timeouts reset on each streamed response chunk and do not set an absolute
+response duration. SSE requires a private path under
+`/api/practical-challenge/assessment/`; that exact endpoint is intentionally
+unset until the LLM team agrees it.
 
 The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
 route with `name=serviceId` (the static `jwks` route declares
