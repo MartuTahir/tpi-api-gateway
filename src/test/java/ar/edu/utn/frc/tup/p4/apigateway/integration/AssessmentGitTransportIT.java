@@ -145,6 +145,32 @@ class AssessmentGitTransportIT extends AbstractGatewayTest {
     }
 
     @Test
+    void upstream_http_500_503_and_413_responses_pass_through_unchanged() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        for (int status : List.of(500, 503, 413)) {
+            DESTINATION.setDispatcher(new Dispatcher() {
+                @Override
+                public MockResponse dispatch(RecordedRequest request) {
+                    attempts.incrementAndGet();
+                    return new MockResponse().setResponseCode(status).setBody("downstream response");
+                }
+            });
+
+            client.post().uri(GIT_PATH + "/git-receive-pack")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken())
+                    .contentType(MediaType.parseMediaType("application/x-git-receive-pack-request"))
+                    .bodyValue(new byte[] {0, 1, 2})
+                    .exchange().expectStatus().isEqualTo(status)
+                    .expectBody(String.class).isEqualTo("downstream response");
+
+            lastRequestToDestination();
+        }
+
+        assertThat(attempts).hasValue(3);
+        assertThat(DESTINATION.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
     void git_lane_saturation_returns_service_overloaded_without_using_the_generic_bulkhead() throws Exception {
         CountDownLatch requestReachedService = new CountDownLatch(1);
         CountDownLatch releaseRequest = new CountDownLatch(1);

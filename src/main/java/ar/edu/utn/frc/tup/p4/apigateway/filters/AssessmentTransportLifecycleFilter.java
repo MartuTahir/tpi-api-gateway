@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -116,8 +117,7 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
                     || "ReadTimeoutException".equals(simpleName)
                     || "PoolAcquireTimeoutException".equals(simpleName)
                     || "org.springframework.web.reactive.function.client.WebClientRequestException".equals(className)
-                    || ("NotFoundException".equals(simpleName)
-                        && className.startsWith("org.springframework.cloud.client"))) {
+                    || current instanceof NotFoundException) {
                 return true;
             }
             current = current.getCause();
