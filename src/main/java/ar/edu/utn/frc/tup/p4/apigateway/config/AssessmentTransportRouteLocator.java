@@ -7,7 +7,8 @@ import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 
@@ -27,8 +28,11 @@ public final class AssessmentTransportRouteLocator {
     /** Special routes must win before variant, assets and ordinary service routes. */
     private static final int TRANSPORT_ORDER = -3;
 
-    /** Spring path matching for the configured private route patterns. */
-    private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
+    /**
+     * Same segment-decoding matcher as the generic route predicates, so an
+     * encoded path such as {@code %67it} cannot dodge the transfer routes.
+     */
+    private static final PathPatternParser PATH_PARSER = PathPatternParser.defaultInstance;
 
     /**
      * Publishes assessment transport routes only when their service is
@@ -67,6 +71,7 @@ public final class AssessmentTransportRouteLocator {
     }
 
     private boolean matches(String path, ServerWebExchange exchange) {
-        return PATH_MATCHER.match(path, exchange.getRequest().getPath().pathWithinApplication().value());
+        PathPattern pattern = PATH_PARSER.parse(path);
+        return pattern.matches(exchange.getRequest().getPath().pathWithinApplication());
     }
 }

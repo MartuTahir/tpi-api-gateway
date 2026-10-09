@@ -44,9 +44,9 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
     private static final int FILTER_ORDER = -2;
 
     /** Problem copy for upstream failures observed before response commitment. */
-    private static final String UNAVAILABLE_TITLE = "Servicio temporalmente no disponible";
+    private static final String UNAVAILABLE_TITLE = "Service temporarily unavailable";
     /** Safe user-facing explanation for a temporary upstream outage. */
-    private static final String UNAVAILABLE_DETAIL = "Intenta nuevamente en unos segundos.";
+    private static final String UNAVAILABLE_DETAIL = "Try again in a few seconds.";
 
     /** Configured per-profile deadlines and retry delays. */
     private final AssessmentTransportProperties properties;

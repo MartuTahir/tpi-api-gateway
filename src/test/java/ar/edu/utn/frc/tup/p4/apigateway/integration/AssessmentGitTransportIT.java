@@ -222,4 +222,24 @@ class AssessmentGitTransportIT extends AbstractGatewayTest {
         assertThat(received.getHeader("X-Tpi-Variant")).isNull();
     }
 
+
+    @Test
+    void git_lane_rejects_tokens_without_the_git_scope() {
+        String ingestOnly = TokenFactory.service("assessment-client", SERVICE_ID, "assessment.ingest");
+
+        for (String token : new String[]{ingestOnly}) {
+            client.get().uri(GIT_PATH + "/info/refs?service=git-upload-pack")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .exchange().expectStatus().isForbidden();
+        }
+    }
+
+    @Test
+    void an_encoded_git_segment_never_reaches_the_service() {
+        String ingestOnly = TokenFactory.service("assessment-client", SERVICE_ID, "assessment.ingest");
+
+        client.get().uri("/api/practical-challenge/assessment/%67it/info/refs?service=git-upload-pack")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + ingestOnly)
+                .exchange().expectStatus().isBadRequest();
+    }
 }

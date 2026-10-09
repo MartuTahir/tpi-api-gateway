@@ -62,4 +62,18 @@ class InvitationRateLimitIT extends AbstractGatewayTest {
                     .exchange().expectStatus().isOk();
         }
     }
+
+    @Test
+    void a_trailing_slash_shares_the_endpoint_bucket() {
+        for (int i = 0; i < 10; i++) {
+            client.post().uri("/api/users/public/invitations/register")
+                    .header("X-Real-IP", "203.0.113.123")
+                    .exchange().expectStatus().isOk();
+        }
+        for (String variant : new String[]{"/api/users/public/invitations/register/"}) {
+            client.post().uri(variant)
+                    .header("X-Real-IP", "203.0.113.123")
+                    .exchange().expectStatus().isEqualTo(429);
+        }
+    }
 }

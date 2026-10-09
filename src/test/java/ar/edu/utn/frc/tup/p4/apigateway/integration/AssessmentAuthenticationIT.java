@@ -89,17 +89,17 @@ class AssessmentAuthenticationIT extends AbstractGatewayTest {
     }
 
     @Test
-    void assessment_for_another_audience_is_rejected_with_401() throws InterruptedException {
+    void assessment_for_another_audience_is_rejected_with_403() throws InterruptedException {
         UUID attemptId = UUID.randomUUID();
         seedAttempt(attemptId);
 
         client.get().uri(PATH)
                 .header("Authorization", "Bearer " + assessmentToken(
                         attemptId, "users-service", "assessment.ingest"))
-                .exchange().expectStatus().isUnauthorized()
+                .exchange().expectStatus().isForbidden()
                 .expectHeader().contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .expectBody().jsonPath("$.type").value(type ->
-                        assertThat((String) type).endsWith("/not-authenticated"))
+                        assertThat((String) type).endsWith("/invalid-audience"))
                 .jsonPath("$.instance").isEqualTo(PATH)
                 .jsonPath("$.request_id").exists();
 

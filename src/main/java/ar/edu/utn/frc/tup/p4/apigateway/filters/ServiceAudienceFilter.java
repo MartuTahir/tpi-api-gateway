@@ -69,7 +69,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         if (route == null) {
             // Should not happen: RoutePredicateHandlerMapping sets it BEFORE the
             // GlobalFilter chain starts. If it does happen, fail closed.
-            LOG.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
+            LOG.error("GATEWAY_ROUTE_ATTR missing at order 60 - see PipelineOrderIT");
             return reject(exchange, "Could not determine the destination.");
         }
 
@@ -93,7 +93,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
                                                   GatewayFilterChain chain, Jwt jwt) {
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
         if (route == null) {
-            LOG.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
+            LOG.error("GATEWAY_ROUTE_ATTR missing at order 60 - see PipelineOrderIT");
             return rejectAssessment(exchange, "No se pudo determinar el destino del intento.");
         }
 
@@ -108,8 +108,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         if (!audiences.getFirst().equals(destination)) {
             LOG.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
                     jwt.getSubject(), audiences, destination);
-            return rejectAssessment(exchange,
-                    "El token del intento no fue emitido para este destino.");
+            return reject(exchange, "The token was not issued for this destination.");
         }
         return chain.filter(exchange);
     }

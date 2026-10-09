@@ -9,6 +9,7 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.server.ServerWebExchange;
@@ -78,7 +79,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        String path = exchange.getRequest().getPath().value();
+        String path = normalizedPath(exchange);
         var match = props.expensiveRoutes().stream()
                 .filter(r -> MATCHER.match(r.path(), path)).findFirst();
         if (match.isEmpty()) {
@@ -106,5 +107,22 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     @Override
     public int getOrder() {
         return FILTER_ORDER;
+    }
+
+    /**
+     * Decoded path without empty segments, so a trailing slash, a doubled slash
+     * or an encoded character cannot dodge a per-endpoint bucket.
+     *
+     * @param exchange current server exchange
+     * @return the normalized request path
+     */
+    private static String normalizedPath(ServerWebExchange exchange) {
+        StringBuilder path = new StringBuilder();
+        for (PathContainer.Element element : exchange.getRequest().getPath().pathWithinApplication().elements()) {
+            if (element instanceof PathContainer.PathSegment segment && !segment.valueToMatch().isEmpty()) {
+                path.append('/').append(segment.valueToMatch());
+            }
+        }
+        return path.isEmpty() ? "/" : path.toString();
     }
 }
