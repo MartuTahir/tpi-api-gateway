@@ -177,6 +177,11 @@ gateway:
   # exempt belongs to users-service: if a new micro brings its own onboarding,
   # its prefix is added here (comma-separated through env) instead of touching
   # code.
+  # Migration only: disable one access-token TTL after users 2.1.0 deployment.
+  session:
+    legacy-fallback:
+      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
+
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 

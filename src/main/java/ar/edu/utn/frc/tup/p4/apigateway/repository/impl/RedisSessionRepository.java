@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.apigateway.repository.impl;
 
 import ar.edu.utn.frc.tup.p4.apigateway.repository.SessionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Mono;
@@ -22,13 +24,28 @@ public class RedisSessionRepository implements SessionRepository {
     /** Reactive Redis client used for session lookups. */
     private final ReactiveStringRedisTemplate redis;
 
+    /** Migration switch for tokens minted before users 2.1.0. */
+    private final boolean legacyFallbackEnabled;
+
     /**
      * Creates a Redis-backed session repository.
      *
      * @param redisTemplate reactive Redis client
      */
     public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate) {
+        this(redisTemplate, true);
+    }
+
+    /**
+     * Creates a repository with the configured migration switch.
+     * @param redisTemplate reactive Redis client
+     * @param legacyEnabled whether pre-2.1.0 sessions may use the legacy key
+     */
+    @Autowired
+    public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate,
+            @Value("${gateway.session.legacy-fallback.enabled:true}") boolean legacyEnabled) {
         this.redis = redisTemplate;
+        this.legacyFallbackEnabled = legacyEnabled;
     }
 
     /**
@@ -43,13 +60,13 @@ public class RedisSessionRepository implements SessionRepository {
     public Mono<SessionState> findSession(String userId, String sid) {
         return redis.opsForValue().get("session:" + userId + ":" + sid)
                 .<SessionState>map(ignored -> new SessionState.Active(sid))
-                // Temporary legacy fallback: remove it once every access token issued before the
-                // per-session layout has expired (one access TTL after users-service#108 is
-                // deployed). It only bridges the access token of sessions created by the old
-                // code; their refresh and their remote close are handled by users-service.
-                .switchIfEmpty(redis.opsForValue().get("session:" + userId)
-                        .filter(sid::equals)
-                        .<SessionState>map(SessionState.Active::new))
+                // Only sessions minted before users 2.1.0 need this fallback, bounded by
+                // their access-token lifetime. Disable/remove it one access-token TTL after
+                // users 2.1.0 is deployed. Users deletes matching legacy keys on closure.
+                .switchIfEmpty(Mono.defer(() -> legacyFallbackEnabled
+                        ? redis.opsForValue().get("session:" + userId)
+                                .filter(sid::equals).<SessionState>map(SessionState.Active::new)
+                        : Mono.empty()))
                 .defaultIfEmpty(new SessionState.Absent())
                 .onErrorResume(e -> Mono.just(new SessionState.Unavailable(e)));
     }

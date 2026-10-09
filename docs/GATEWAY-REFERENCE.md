@@ -643,3 +643,14 @@ regardless of its value; Redis TTL is the issuer's expiry backstop and the JWT
 `assessment-revoked`; a Redis read failure or timeout is 503
 `service-unavailable` with `Retry-After`. The gateway only reads these keys and
 never writes or deletes them.
+
+### Legacy session migration
+
+`gateway.session.legacy-fallback.enabled` defaults to `true`
+(`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`). It accepts matching legacy
+`session:{userId}` keys only when the per-session key is absent, for sessions
+minted before users 2.1.0. Disable and remove this fallback one access-token TTL
+after users 2.1.0 deployment; the migration window is bounded by the old access
+token lifetime, separately from the 3 s session-state cache. Users 2.1.0 deletes
+matching legacy keys on logout and remote close, and deletes the legacy key on
+bulk revocation. Disabling the flag avoids a second GET for absent sessions.

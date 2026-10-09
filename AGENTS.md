@@ -87,6 +87,13 @@ whole platform down. The "unavailable" state is deliberately **not** cached —
 caching a Redis failure would turn a hiccup into a guaranteed three-second
 outage.
 
+Legacy `session:{userId}` fallback exists only for sessions minted before users
+2.1.0 and is bounded by their access-token lifetime. Disable
+`gateway.session.legacy-fallback.enabled` (default `true`) and remove the fallback
+one access-token TTL after users 2.1.0 is deployed. Users 2.1.0 deletes matching
+legacy keys on logout and remote close; this migration window is separate from
+the 3 s cache window above.
+
 **The `traceparent` is generated here** when the request does not carry one. The
 id that travels downstream is the one in `traceparent`, and that is the one that
 goes into the MDC.
