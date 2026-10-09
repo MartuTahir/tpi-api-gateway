@@ -204,6 +204,24 @@ gateway:
     bulkhead-retry-after: ${GATEWAY_BULKHEAD_RETRY_AFTER:5s}
     fallback-retry-after: ${GATEWAY_FALLBACK_RETRY_AFTER:10s}
 
+  # Assessment transport routes bypass default Retry/CircuitBreaker filters and
+  # use independent per-process transfer lanes. The Git path and service id are
+  # fixed by the practical-challenge contract; allowlist membership still gates
+  # both routes.
+  assessment-transport:
+    git-max-concurrent: ${GATEWAY_ASSESSMENT_GIT_MAX_CONCURRENT:50}
+    git-header-timeout: ${GATEWAY_ASSESSMENT_GIT_HEADER_TIMEOUT:300s}
+    git-response-idle-timeout: ${GATEWAY_ASSESSMENT_GIT_RESPONSE_IDLE_TIMEOUT:300s}
+    git-connect-timeout: ${GATEWAY_ASSESSMENT_GIT_CONNECT_TIMEOUT:5s}
+    sse-enabled: ${GATEWAY_ASSESSMENT_SSE_ENABLED:false}
+    sse-path: ${GATEWAY_ASSESSMENT_SSE_PATH:}
+    sse-max-concurrent: ${GATEWAY_ASSESSMENT_SSE_MAX_CONCURRENT:50}
+    sse-header-timeout: ${GATEWAY_ASSESSMENT_SSE_HEADER_TIMEOUT:300s}
+    sse-response-idle-timeout: ${GATEWAY_ASSESSMENT_SSE_RESPONSE_IDLE_TIMEOUT:300s}
+    sse-connect-timeout: ${GATEWAY_ASSESSMENT_SSE_CONNECT_TIMEOUT:5s}
+    overload-retry-after: ${GATEWAY_ASSESSMENT_OVERLOAD_RETRY_AFTER:5s}
+    unavailable-retry-after: ${GATEWAY_ASSESSMENT_UNAVAILABLE_RETRY_AFTER:10s}
+
   rate-limit:
     enabled: true
     # DEC-24 - the auth route IS expensive and its bucket is keyed by IP.

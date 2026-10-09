@@ -103,7 +103,7 @@ public abstract class AbstractGatewayTest {
     }
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry r) {
+    public static void properties(DynamicPropertyRegistry r) {
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
 
@@ -134,13 +134,21 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
-        r.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
-                () -> destinationUri);
         r.add("gateway.routing.allowlist",
                 () -> "users-service,cursos-service,practical-challenge-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
+    }
+
+    /**
+     * Registers the shared downstream instance for assessment tests without a specialized upstream.
+     *
+     * @param registry dynamic test properties
+     */
+    public static void practicalChallengeProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
+                () -> "http://localhost:" + DESTINATION.getPort());
     }
 
     /**

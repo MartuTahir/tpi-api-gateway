@@ -1,0 +1,104 @@
+package ar.edu.utn.frc.tup.p4.apigateway.config.properties;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Configuration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class AssessmentTransportPropertiesTest {
+
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withUserConfiguration(TransportPropertiesConfiguration.class);
+
+    @Test
+    void enabled_sse_with_blank_path_fails_during_property_binding() {
+        contextRunner.withPropertyValues(
+                "gateway.assessment-transport.git-max-concurrent=50",
+                "gateway.assessment-transport.git-header-timeout=300s",
+                "gateway.assessment-transport.git-response-idle-timeout=300s",
+                "gateway.assessment-transport.git-connect-timeout=5s",
+                "gateway.assessment-transport.sse-enabled=true",
+                "gateway.assessment-transport.sse-path=",
+                "gateway.assessment-transport.sse-max-concurrent=50",
+                "gateway.assessment-transport.sse-header-timeout=300s",
+                "gateway.assessment-transport.sse-response-idle-timeout=300s",
+                "gateway.assessment-transport.sse-connect-timeout=5s",
+                "gateway.assessment-transport.overload-retry-after=5s",
+                "gateway.assessment-transport.unavailable-retry-after=10s")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
+                            .hasRootCauseMessage("gateway.assessment-transport.sse-path is required when sse-enabled is true");
+                });
+    }
+
+    @Test
+    void connect_timeout_cannot_exceed_integer_millisecond_route_metadata() {
+        assertThatThrownBy(() -> new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofMillis((long) Integer.MAX_VALUE + 1),
+                false, "", 50, java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("git-connect-timeout must not exceed 2147483647ms");
+    }
+
+    @Test
+    void sse_paths_whose_ant_pattern_overlaps_git_are_rejected() {
+        for (String path : new String[] {
+                "/api/practical-challenge/assessment/**",
+                "/api/practical-challenge/assessment/g*/**",
+                "/api/practical-challenge/assessment/git/**",
+                "/api/practical-challenge/assessment/**/ai/**",
+                "/api/practical-challenge/assessment/{profile}/**"
+        }) {
+            assertThatThrownBy(() -> properties(true, path))
+                    .as("SSE path %s overlaps the Git route", path)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("disjoint from Git");
+        }
+    }
+
+    @Test
+    void disjoint_private_sse_patterns_remain_valid() {
+        assertThat(properties(true, "/api/practical-challenge/assessment/ai/**").ssePath())
+                .isEqualTo("/api/practical-challenge/assessment/ai/**");
+        assertThat(properties(true, "/api/practical-challenge/assessment/ai/events/**").ssePath())
+                .isEqualTo("/api/practical-challenge/assessment/ai/events/**");
+    }
+
+    @Test
+    void git_header_deadline_cannot_be_configured_below_one_hundred_eighty_seconds() {
+        assertThatThrownBy(() -> new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(179),
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5), false, "", 50,
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("at least 180s");
+    }
+
+    @Test
+    void disabled_sse_accepts_a_blank_path_and_default_lane_size_is_fifty() {
+        AssessmentTransportProperties properties = new AssessmentTransportProperties(50,
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5),
+                false, "", 50, java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
+
+        assertThat(properties.gitMaxConcurrent()).isEqualTo(50);
+        assertThat(properties.ssePath()).isEmpty();
+    }
+
+    private AssessmentTransportProperties properties(boolean sseEnabled, String ssePath) {
+        return new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5), sseEnabled, ssePath, 50,
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(AssessmentTransportProperties.class)
+    static class TransportPropertiesConfiguration {
+    }
+}
