@@ -1366,7 +1366,9 @@ cache. It is disabled by default and its path has no default. Enabling the flag
 without a private configured path under
 `/api/practical-challenge/assessment/` fails startup. A configured path with
 the flag off is privately authenticated, then returns 404 without reaching the
-upstream. This route is staged for the LLM team's future SSE endpoint.
+upstream. Ant patterns whose first segment can match `git`, including a broad
+`/**` path, fail startup as well. This route is staged for the LLM team's future
+SSE endpoint.
 
 For practical-challenge routes, a final outbound header filter replaces
 `X-Forwarded-For` with the verified caller address as a single final value. The

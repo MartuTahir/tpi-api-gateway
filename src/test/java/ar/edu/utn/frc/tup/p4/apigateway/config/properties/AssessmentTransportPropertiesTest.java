@@ -31,8 +31,33 @@ class AssessmentTransportPropertiesTest {
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
-                            .hasRootCauseMessage("gateway.assessment-transport.sse-path must be a private assessment path");
+                            .hasRootCauseMessage("gateway.assessment-transport.sse-path must be a private assessment path "
+                                    + "disjoint from Git");
                 });
+    }
+
+    @Test
+    void sse_paths_whose_ant_pattern_overlaps_git_are_rejected() {
+        for (String path : new String[] {
+                "/api/practical-challenge/assessment/**",
+                "/api/practical-challenge/assessment/g*/**",
+                "/api/practical-challenge/assessment/git/**",
+                "/api/practical-challenge/assessment/**/ai/**",
+                "/api/practical-challenge/assessment/{profile}/**"
+        }) {
+            assertThatThrownBy(() -> properties(true, path))
+                    .as("SSE path %s overlaps the Git route", path)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("disjoint from Git");
+        }
+    }
+
+    @Test
+    void disjoint_private_sse_patterns_remain_valid() {
+        assertThat(properties(true, "/api/practical-challenge/assessment/ai/**").ssePath())
+                .isEqualTo("/api/practical-challenge/assessment/ai/**");
+        assertThat(properties(true, "/api/practical-challenge/assessment/ai/events/**").ssePath())
+                .isEqualTo("/api/practical-challenge/assessment/ai/events/**");
     }
 
     @Test
@@ -54,6 +79,13 @@ class AssessmentTransportPropertiesTest {
 
         assertThat(properties.gitMaxConcurrent()).isEqualTo(50);
         assertThat(properties.ssePath()).isEmpty();
+    }
+
+    private AssessmentTransportProperties properties(boolean sseEnabled, String ssePath) {
+        return new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5), sseEnabled, ssePath, 50,
+                java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
     }
 
     @Configuration(proxyBeanMethods = false)

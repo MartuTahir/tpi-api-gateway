@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config.properties;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.AntPathMatcher;
 
 import java.time.Duration;
 
@@ -38,6 +39,10 @@ public record AssessmentTransportProperties(
 
     /** Smallest supported Git response-header deadline in seconds. */
     private static final int MIN_GIT_HEADER_TIMEOUT_SECONDS = 180;
+    /** Ant matcher used for overlap checks on the first path segment. */
+    private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
+    /** Private path prefix shared by Git and the staged SSE profile. */
+    private static final String PRIVATE_ASSESSMENT_PREFIX = "/api/practical-challenge/assessment/";
 
     /**
      * Rejects values which could silently remove the transport protections.
@@ -62,18 +67,23 @@ public record AssessmentTransportProperties(
         requirePositive(unavailableRetryAfter, "unavailable-retry-after");
         ssePath = ssePath == null ? "" : ssePath.trim();
         if (sseEnabled && !isPrivateSsePath(ssePath)) {
-            throw new IllegalArgumentException("gateway.assessment-transport.sse-path must be a private assessment path");
+            throw new IllegalArgumentException(
+                    "gateway.assessment-transport.sse-path must be a private assessment path disjoint from Git");
         }
         if (!ssePath.isEmpty() && !isPrivateSsePath(ssePath)) {
-            throw new IllegalArgumentException("gateway.assessment-transport.sse-path must be a private assessment path");
+            throw new IllegalArgumentException(
+                    "gateway.assessment-transport.sse-path must be a private assessment path disjoint from Git");
         }
     }
 
     private static boolean isPrivateSsePath(String path) {
-        return path.startsWith("/api/practical-challenge/assessment/")
-                && !path.startsWith("/api/practical-challenge/assessment/git")
-                && !path.contains("..")
-                && !path.contains("?");
+        if (!path.startsWith(PRIVATE_ASSESSMENT_PREFIX) || path.contains("..") || path.contains("?")) {
+            return false;
+        }
+        String relativePath = path.substring(PRIVATE_ASSESSMENT_PREFIX.length());
+        int nextSlash = relativePath.indexOf('/');
+        String firstSegment = nextSlash < 0 ? relativePath : relativePath.substring(0, nextSlash);
+        return !firstSegment.isBlank() && !"**".equals(firstSegment) && !PATH_MATCHER.match(firstSegment, "git");
     }
 
     private static void requirePositive(Duration value, String property) {

@@ -149,10 +149,12 @@ the existing proxy trust rule and discards client-controlled earlier values.
 only when it meets the existing safe syntax; absent or malformed values are
 generated again.
 
-Enabling SSE with a blank path, a public path, or a path overlapping Git fails
-at startup. A configured SSE path with the flag off is routed through the
-private guards and then returns 404 without contacting the service. The path
-has no default because the LLM endpoint is not agreed yet.
+Enabling SSE with a blank path, a public path, or an Ant pattern overlapping
+Git fails at startup. The first path segment after
+`/api/practical-challenge/assessment/` must not match `git`; broad patterns such
+as `/**`, `g*/**`, and `**/ai/**` are rejected. A configured SSE path with the
+flag off is authenticated and then returns 404 without contacting the service.
+The path has no default because the LLM endpoint is not agreed yet.
 
 These gateway routes do not add the compose allowlist entry. Follow-ups owned
 outside this repository include the nginx Git location and request body limit,
