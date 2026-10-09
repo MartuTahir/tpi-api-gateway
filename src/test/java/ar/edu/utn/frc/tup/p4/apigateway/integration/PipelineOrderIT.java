@@ -1,34 +1,56 @@
 package ar.edu.utn.frc.tup.p4.apigateway.integration;
 
 import ar.edu.utn.frc.tup.p4.apigateway.filters.PrivateRouteGuard;
+import ar.edu.utn.frc.tup.p4.apigateway.filters.AssessmentTransportAdmissionFilter;
+import ar.edu.utn.frc.tup.p4.apigateway.filters.CallerAddressFilter;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.support.*;
+import org.reactivestreams.Publisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(PipelineOrderIT.FilterSpies.class)
+@org.springframework.test.context.TestPropertySource(properties = "gateway.assessment-transport.git-max-concurrent=1")
 class PipelineOrderIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
 
+    @DynamicPropertySource
+    static void practicalChallengeInstance(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
+                () -> "http://localhost:" + DESTINATION.getPort());
+    }
+
     @BeforeEach
-    void clear() { FilterSequence.clear(); }
+    void clear() {
+        FilterSequence.clear();
+        FilterSpies.OBSERVED_PERMIT.set(null);
+    }
 
     private void anAuthenticatedRequest() {
         UUID u = UUID.randomUUID();
@@ -83,12 +105,37 @@ class PipelineOrderIT extends AbstractGatewayTest {
         assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("order-7"));
     }
 
+    @Test
+    void assessment_transport_admits_after_identity_and_completes_after_the_response_body() {
+        String token = TokenFactory.service("assessment-client", "practical-challenge-service", "assessment.git");
+        client.get().uri("/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack")
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isOk()
+                .expectBody(String.class).isEqualTo("ok");
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps.indexOf("order-7")).isLessThan(steps.indexOf("caller-address-ready"));
+        assertThat(steps.indexOf("caller-address-ready")).isLessThan(steps.indexOf("order-8"));
+        assertThat(steps.indexOf("order-8")).isLessThan(steps.indexOf("admission-permit-present"));
+        assertThat(steps.indexOf("admission-permit-present")).isLessThan(steps.indexOf("response-body-complete"));
+        assertThat(steps.indexOf("response-body-complete")).isLessThan(steps.indexOf("transport-chain-complete"));
+        AssessmentTransportAdmissionFilter.Permit permit = FilterSpies.OBSERVED_PERMIT.get();
+        assertThat(permit).isNotNull();
+        assertThat(permit.isReleased()).isTrue();
+        FilterSequence.register("permit-released-after-body");
+        assertThat(FilterSequence.steps()).containsSubsequence("response-body-complete", "transport-chain-complete",
+                "permit-released-after-body");
+    }
+
     @TestConfiguration
     static class FilterSpies {
 
+        /** Permit captured from the actual exchange for the lifecycle observation. */
+        private static final AtomicReference<AssessmentTransportAdmissionFilter.Permit> OBSERVED_PERMIT =
+                new AtomicReference<>();
+
         private static GlobalFilter spy(int order) {
-            return new GlobalFilter() {
-                @Override public Mono<Void> filter(ServerWebExchange ex, GatewayFilterChain chain) {
+            return ordered(order * 10 - 1, (ex, chain) -> {
                     FilterSequence.register("order-" + order);
                     if (order == 6 && ex.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR) != null) {
                         FilterSequence.register("route-resolved-at-order-6");
@@ -99,11 +146,7 @@ class PipelineOrderIT extends AbstractGatewayTest {
                         FilterSequence.register("jwt-not-yet-in-attribute");
                     }
                     return chain.filter(ex);
-                }
-                // The spies run IMMEDIATELY before the real filter of that
-                // order, subtracting 1 from the base weight.
-                public int getOrder() { return order * 10 - 1; }
-            };
+            });
         }
 
         @Bean GlobalFilter spy1() { return spy(1); }
@@ -114,6 +157,82 @@ class PipelineOrderIT extends AbstractGatewayTest {
         @Bean GlobalFilter spy6() { return spy(6); }
         @Bean GlobalFilter spy7() { return spy(7); }
         @Bean GlobalFilter spy8() { return spy(8); }
+
+        @Bean
+        GlobalFilter callerAddressSpy() {
+            return ordered(76, (exchange, chain) -> {
+                if (exchange.getAttribute(CallerAddressFilter.CALLER_ADDRESS_ATTRIBUTE) != null) {
+                    FilterSequence.register("caller-address-ready");
+                }
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter admissionSpy() {
+            return ordered(91, (exchange, chain) -> {
+                Object value = exchange.getAttribute(AssessmentTransportAdmissionFilter.PERMIT_ATTRIBUTE);
+                if (value instanceof AssessmentTransportAdmissionFilter.Permit permit) {
+                    FilterSequence.register("admission-permit-present");
+                    OBSERVED_PERMIT.set(permit);
+                }
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter responseLifecycleSpy() {
+            return ordered(-3, (exchange, chain) -> {
+                Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
+                if (route == null || !route.getMetadata().containsKey(AssessmentTransportRoutes.METADATA_KEY)) {
+                    return chain.filter(exchange);
+                }
+                FilterSequence.register("transport-lifecycle-start");
+                ServerHttpResponseDecorator response = new ServerHttpResponseDecorator(exchange.getResponse()) {
+                    @Override
+                    public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+                        return super.writeWith(Flux.from(body)
+                                .doOnComplete(() -> FilterSequence.register("response-body-complete")));
+                    }
+
+                    @Override
+                    public Mono<Void> writeAndFlushWith(
+                            Publisher<? extends Publisher<? extends DataBuffer>> body) {
+                        return super.writeAndFlushWith(Flux.from(body).map(buffers -> Flux.from(buffers)
+                                .doOnComplete(() -> FilterSequence.register("response-body-complete"))));
+                    }
+                };
+                ServerWebExchange wrapped = exchange.mutate().response(response).build();
+                return chain.filter(wrapped).doFinally(signal -> FilterSequence.register("transport-chain-complete"));
+            });
+        }
+
+        private static GlobalFilter ordered(int order,
+                                            BiFunction<ServerWebExchange, GatewayFilterChain, Mono<Void>> filter) {
+            return new OrderedSpy(order, filter);
+        }
+
+        private static final class OrderedSpy implements GlobalFilter, Ordered {
+
+            private final int order;
+            private final BiFunction<ServerWebExchange, GatewayFilterChain, Mono<Void>> filter;
+
+            private OrderedSpy(int configuredOrder,
+                               BiFunction<ServerWebExchange, GatewayFilterChain, Mono<Void>> delegate) {
+                this.order = configuredOrder;
+                this.filter = delegate;
+            }
+
+            @Override
+            public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+                return filter.apply(exchange, chain);
+            }
+
+            @Override
+            public int getOrder() {
+                return order;
+            }
+        }
 
         /** A Security `WebFilter` records that the reactive chain already ran. */
         @Bean

@@ -135,7 +135,7 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
-        r.add("gateway.routing.allowlist", () -> "users-service,cursos-service");
+        r.add("gateway.routing.allowlist", () -> "users-service,cursos-service,practical-challenge-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");

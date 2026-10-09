@@ -1,0 +1,84 @@
+package ar.edu.utn.frc.tup.p4.apigateway.config.properties;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+
+/**
+ * Per-process limits and transport deadlines for the assessment streaming routes.
+ *
+ * @param gitMaxConcurrent maximum concurrent Git transfers
+ * @param gitHeaderTimeout Git upload and upstream response-header deadline
+ * @param gitResponseIdleTimeout maximum quiet interval while writing the Git response
+ * @param gitConnectTimeout connection establishment deadline for Git
+ * @param sseEnabled whether the future AI/SSE route is active
+ * @param ssePath configured private path for the future AI/SSE route
+ * @param sseMaxConcurrent maximum concurrent AI/SSE responses
+ * @param sseHeaderTimeout upstream response-header deadline for AI/SSE
+ * @param sseResponseIdleTimeout maximum quiet interval while writing an AI/SSE response
+ * @param sseConnectTimeout connection establishment deadline for AI/SSE
+ * @param overloadRetryAfter retry delay advertised when a lane is full
+ * @param unavailableRetryAfter retry delay advertised when the upstream cannot be reached
+ */
+@SuppressWarnings("PMD.CommentSize")
+@ConfigurationProperties(prefix = "gateway.assessment-transport")
+public record AssessmentTransportProperties(
+        int gitMaxConcurrent,
+        Duration gitHeaderTimeout,
+        Duration gitResponseIdleTimeout,
+        Duration gitConnectTimeout,
+        boolean sseEnabled,
+        String ssePath,
+        int sseMaxConcurrent,
+        Duration sseHeaderTimeout,
+        Duration sseResponseIdleTimeout,
+        Duration sseConnectTimeout,
+        Duration overloadRetryAfter,
+        Duration unavailableRetryAfter) {
+
+    /** Smallest supported Git response-header deadline in seconds. */
+    private static final int MIN_GIT_HEADER_TIMEOUT_SECONDS = 180;
+
+    /**
+     * Rejects values which could silently remove the transport protections.
+     */
+    public AssessmentTransportProperties {
+        if (gitMaxConcurrent <= 0) {
+            throw new IllegalArgumentException("gateway.assessment-transport.git-max-concurrent must be positive");
+        }
+        requirePositive(gitHeaderTimeout, "git-header-timeout");
+        if (gitHeaderTimeout.compareTo(Duration.ofSeconds(MIN_GIT_HEADER_TIMEOUT_SECONDS)) < 0) {
+            throw new IllegalArgumentException("gateway.assessment-transport.git-header-timeout must be at least 180s");
+        }
+        requirePositive(gitResponseIdleTimeout, "git-response-idle-timeout");
+        requirePositive(gitConnectTimeout, "git-connect-timeout");
+        if (sseMaxConcurrent <= 0) {
+            throw new IllegalArgumentException("gateway.assessment-transport.sse-max-concurrent must be positive");
+        }
+        requirePositive(sseHeaderTimeout, "sse-header-timeout");
+        requirePositive(sseResponseIdleTimeout, "sse-response-idle-timeout");
+        requirePositive(sseConnectTimeout, "sse-connect-timeout");
+        requirePositive(overloadRetryAfter, "overload-retry-after");
+        requirePositive(unavailableRetryAfter, "unavailable-retry-after");
+        ssePath = ssePath == null ? "" : ssePath.trim();
+        if (sseEnabled && !isPrivateSsePath(ssePath)) {
+            throw new IllegalArgumentException("gateway.assessment-transport.sse-path must be a private assessment path");
+        }
+        if (!ssePath.isEmpty() && !isPrivateSsePath(ssePath)) {
+            throw new IllegalArgumentException("gateway.assessment-transport.sse-path must be a private assessment path");
+        }
+    }
+
+    private static boolean isPrivateSsePath(String path) {
+        return path.startsWith("/api/practical-challenge/assessment/")
+                && !path.startsWith("/api/practical-challenge/assessment/git")
+                && !path.contains("..")
+                && !path.contains("?");
+    }
+
+    private static void requirePositive(Duration value, String property) {
+        if (value == null || value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException("gateway.assessment-transport." + property + " must be positive");
+        }
+    }
+}

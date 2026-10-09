@@ -36,6 +36,12 @@ public final class ErrorTypes {
     /** Redis or a downstream service is not responding. */
     public static final URI SERVICE_UNAVAILABLE = URI.create(BASE + "service-unavailable");
 
+    /** A special streaming lane has no free transfer permits. */
+    public static final URI SERVICE_OVERLOADED = URI.create(BASE + "service-overloaded");
+
+    /** A configured special-route upstream could not be reached by the gateway. */
+    public static final URI GATEWAY_UPSTREAM_UNAVAILABLE = URI.create(BASE + "gateway-upstream-unavailable");
+
     /** No route matches the requested path. */
     public static final URI ROUTE_NOT_FOUND = URI.create(BASE + "route-not-found");
 
