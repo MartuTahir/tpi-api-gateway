@@ -75,7 +75,8 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
     private static final HttpServer UPSTREAM = startUpstream();
 
     @DynamicPropertySource
-    static void practicalChallengeInstance(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
+        AbstractGatewayTest.properties(registry);
         registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
                 () -> "http://127.0.0.1:" + UPSTREAM.getAddress().getPort());
     }

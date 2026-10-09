@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
  * limit proxy policy.
  */
 @Component
+@SuppressWarnings("PMD.GodClass")
 public class ClientAddressResolver {
 
     /** Number of pieces in an IPv4 address. */

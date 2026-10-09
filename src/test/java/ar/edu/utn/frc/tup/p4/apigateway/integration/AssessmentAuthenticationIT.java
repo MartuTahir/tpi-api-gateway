@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.time.Instant;
 import java.util.Date;
@@ -19,6 +21,12 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class AssessmentAuthenticationIT extends AbstractGatewayTest {
+
+    @DynamicPropertySource
+    public static void properties(DynamicPropertyRegistry registry) {
+        AbstractGatewayTest.properties(registry);
+        AbstractGatewayTest.practicalChallengeProperties(registry);
+    }
 
     private static final String SERVICE_ID = "practical-challenge-service";
     private static final String PATH = "/api/practical-challenge/assessment/ingest";

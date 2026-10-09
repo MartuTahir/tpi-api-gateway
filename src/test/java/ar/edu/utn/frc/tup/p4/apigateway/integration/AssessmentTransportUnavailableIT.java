@@ -20,7 +20,8 @@ class AssessmentTransportUnavailableIT extends AbstractGatewayTest {
     private static final String GIT_PATH = "/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack";
 
     @DynamicPropertySource
-    static void unavailableService(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
+        AbstractGatewayTest.properties(registry);
         registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
                 () -> "http://127.0.0.1:1");
     }

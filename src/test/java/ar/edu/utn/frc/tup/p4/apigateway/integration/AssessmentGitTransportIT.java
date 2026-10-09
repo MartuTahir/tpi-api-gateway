@@ -43,7 +43,8 @@ class AssessmentGitTransportIT extends AbstractGatewayTest {
     @Autowired AssessmentTransportProperties transportProperties;
 
     @DynamicPropertySource
-    static void practicalChallengeInstance(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
+        AbstractGatewayTest.properties(registry);
         registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
                 () -> "http://localhost:" + DESTINATION.getPort());
     }
