@@ -39,7 +39,7 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
     private static final Logger LOG = LoggerFactory.getLogger(ServiceAudienceFilter.class);
 
     /**
-     * Validates a service token against the resolved route destination.
+     * Validates a service or assessment token against the resolved destination.
      * Overrides must preserve fail-closed handling for unresolved routes.
      * @param exchange current server exchange
      * @param chain remaining gateway filter chain
@@ -48,11 +48,23 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
-        // Only type: service. A person token carries no aud, and must not (DEC-36).
-        if (jwt == null || !PrincipalType.SERVICE.matches(jwt.getClaimAsString("type"))) {
+        if (jwt == null) {
             return chain.filter(exchange);
         }
 
+        String type = jwt.getClaimAsString("type");
+        if (PrincipalType.ASSESSMENT.matches(type)) {
+            return validateAssessmentAudience(exchange, chain, jwt);
+        }
+        if (PrincipalType.SERVICE.matches(type)) {
+            return validateServiceAudience(exchange, chain, jwt);
+        }
+        // A person token carries no aud, and must not be affected (DEC-36).
+        return chain.filter(exchange);
+    }
+
+    private Mono<Void> validateServiceAudience(ServerWebExchange exchange, GatewayFilterChain chain,
+                                               Jwt jwt) {
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
         if (route == null) {
             // Should not happen: RoutePredicateHandlerMapping sets it BEFORE the
@@ -64,7 +76,6 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         String destination = route.getUri().getHost() == null
                 ? "" : route.getUri().getHost().toLowerCase(Locale.ROOT);
         List<String> aud = jwt.getAudience();
-
         if (aud == null || aud.isEmpty()) {
             LOG.warn("AUD_REJECTED reason=aud-missing client={} destination={}",
                     jwt.getSubject(), destination);
@@ -78,9 +89,39 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         return chain.filter(exchange);
     }
 
+    private Mono<Void> validateAssessmentAudience(ServerWebExchange exchange,
+                                                  GatewayFilterChain chain, Jwt jwt) {
+        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
+        if (route == null) {
+            LOG.error("GATEWAY_ROUTE_ATTR missing at @Order(6) - see PipelineOrderIT");
+            return rejectAssessment(exchange, "No se pudo determinar el destino del intento.");
+        }
+
+        String destination = route.getUri().getHost() == null
+                ? "" : route.getUri().getHost().toLowerCase(Locale.ROOT);
+        List<String> audiences = jwt.getAudience();
+        if (audiences == null || audiences.size() != 1
+                || audiences.getFirst() == null || audiences.getFirst().isBlank()) {
+            LOG.warn("AUD_REJECTED reason=assessment-aud-not-single destination={}", destination);
+            return rejectAssessment(exchange, "La audiencia del token del intento no es válida.");
+        }
+        if (!audiences.getFirst().equals(destination)) {
+            LOG.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
+                    jwt.getSubject(), audiences, destination);
+            return rejectAssessment(exchange,
+                    "El token del intento no fue emitido para este destino.");
+        }
+        return chain.filter(exchange);
+    }
+
     private Mono<Void> reject(ServerWebExchange exchange, String detail) {
         return ProblemDetails.write(exchange, HttpStatus.FORBIDDEN,
                 ErrorTypes.INVALID_AUDIENCE, "Invalid audience", detail);
+    }
+
+    private Mono<Void> rejectAssessment(ServerWebExchange exchange, String detail) {
+        return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
+                ErrorTypes.NOT_AUTHENTICATED, "No autenticado", detail);
     }
 
     /**

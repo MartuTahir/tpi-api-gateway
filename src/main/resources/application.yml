@@ -141,6 +141,10 @@ gateway:
     ttl: 3s
     max-size: 10000
 
+  assessment:
+    read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
+    retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}
+
   routing:
     # DEC-06 - the ONE source of the allowlist. AllowlistRouteLocator reads it
     # to generate the routes, and the guards and ServiceAudienceFilter read it
@@ -166,6 +170,8 @@ gateway:
       - X-User-Roles
       - X-Session-Id
       - X-Service-Scopes
+      - X-Attempt-Id
+      - X-Assessment-Scopes
 
   # DEC-23 - where an account that is NOT enabled may talk to. Today everything
   # exempt belongs to users-service: if a new micro brings its own onboarding,

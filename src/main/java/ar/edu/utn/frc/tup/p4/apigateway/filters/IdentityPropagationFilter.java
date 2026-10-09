@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,27 +62,36 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
             PrincipalContext principal = PrincipalContext.from(jwt);
             r.header(IdentityHeaders.PRINCIPAL_TYPE, principal.type().claim());
 
-            if (principal.type() == PrincipalType.USER) {
-                r.header(IdentityHeaders.USER_ID, principal.subject());
-                r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
-                r.header(IdentityHeaders.SESSION_ID, principal.sid());
-            } else {
-                r.header(IdentityHeaders.SERVICE_ID, principal.subject());
-                r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
-                // DEC-10 - on_behalf_of stays HERE, in the gateway's log.
-                // No X-On-Behalf-Of header is created: users-service does not
-                // parse the JWT (DEC-08), so this log is the ONLY record of it.
-                if (principal.onBehalfOf() != null) {
-                    LOG.info("ON_BEHALF_OF service={} actor={} path={}",
-                            principal.subject(), principal.onBehalfOf(),
-                            exchange.getRequest().getPath().value());
+            switch (principal.type()) {
+                case USER -> {
+                    r.header(IdentityHeaders.USER_ID, principal.subject());
+                    r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
+                    r.header(IdentityHeaders.SESSION_ID, principal.sid());
                 }
+                case SERVICE -> {
+                    r.header(IdentityHeaders.SERVICE_ID, principal.subject());
+                    r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
+                    // DEC-10 - on_behalf_of stays HERE, in the gateway's log.
+                    // No X-On-Behalf-Of header is created: users-service does not
+                    // parse the JWT (DEC-08), so this log is the ONLY record of it.
+                    if (principal.onBehalfOf() != null) {
+                        LOG.info("ON_BEHALF_OF service={} actor={} path={}",
+                                principal.subject(), principal.onBehalfOf(),
+                                exchange.getRequest().getPath().value());
+                    }
+                }
+                case ASSESSMENT -> {
+                    r.header(IdentityHeaders.ATTEMPT_ID, principal.attemptId());
+                    r.header(IdentityHeaders.ASSESSMENT_SCOPES,
+                            principal.assessmentScopesHeader());
+                }
+                default -> throw new IllegalStateException("Unsupported principal type");
             }
             // The original Authorization is NOT touched: forwarded as is (DEC-03).
             // Since the "Sesion en Cookies" cutover (decision 3), this only ever
-            // has something to forward for a service token: a person token is
-            // rejected unless it arrived via the fu_at cookie, which never
-            // populates Authorization on the incoming request in the first place.
+            // has something to forward for service and assessment tokens: a
+            // person token is rejected unless it arrived via the fu_at cookie,
+            // which never populates Authorization on the incoming request.
         }).build();
 
         return chain.filter(mutated);

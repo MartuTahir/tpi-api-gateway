@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
 /**
- * Validates one of a user's concurrent sessions. It is the gateway's ONLY Redis read, and it only
- * applies to {@code type: user}: service tokens carry no {@code sid}.
+ * Validates one of a user's concurrent sessions. This session lookup only
+ * applies to {@code type: user}: other principal types carry no {@code sid}.
  */
 @Component
 @SuppressWarnings("PMD.CommentSize")
@@ -67,7 +67,7 @@ public class SessionValidator {
     @SuppressWarnings("PMD.InvalidLogMessageFormat")
     public Mono<Decision> verify(Jwt jwt) {
         if (!PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
-            return Mono.just(Decision.VALID);   // a service token carries no sid
+            return Mono.just(Decision.VALID);   // non-user principals carry no sid
         }
 
         String sidToken = jwt.getClaimAsString("sid");

@@ -82,6 +82,24 @@ public final class TokenFactory {
         return sign(b.build());
     }
 
+    /** Minimal assessment token with no roles, session, or account claims. */
+    public static String assessment(UUID subject, UUID attemptId, String audience, String scopes) {
+        return assessment(subject, attemptId, audience, scopes, builder -> { });
+    }
+
+    /** Assessment token whose claims can be adjusted for contract tests. */
+    public static String assessment(UUID subject, UUID attemptId, String audience, String scopes,
+                                    Consumer<JWTClaimsSet.Builder> customizer) {
+        JWTClaimsSet.Builder builder = base()
+                .subject(subject.toString())
+                .claim("type", "assessment")
+                .claim("aid", attemptId.toString())
+                .claim("aud", audience)
+                .claim("scope", scopes);
+        customizer.accept(builder);
+        return sign(builder.build());
+    }
+
     /**
      * Token signed with HS256. The Gateway only admits RS256, so this token
      * MUST be rejected — including the `alg: none` case, which Nimbus does
