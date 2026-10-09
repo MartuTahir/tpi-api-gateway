@@ -12,7 +12,7 @@ short, factual version.
 ```
 browser ──▶ nginx :3000 ──▶ api-gateway :8080 ──▶ lb://{service-id}
                 (same origin)      │                  (Eureka)
-                                   ├──▶ Redis        (session:{userId}, read only)
+                                   ├──▶ Redis        (sessions and assessment keys, read only)
                                    └──▶ users-service JWKS (signature keys)
 ```
 
@@ -37,24 +37,25 @@ Two different orderings are in play, and they are not interchangeable:
 | # | Component | Kind / order | What it does |
 |---|---|---|---|
 | 1 | `SecurityConfig` chain | `WebFilter` @ -100 | Extracts the raw JWT, decodes it, validates signature + `exp` + `iss`. Public patterns are `permitAll`. |
-| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis (legacy `session:{userId}` accepted while it matches the `sid`). Skips public routes by asking `PublicRouteMatcher` itself. |
-| 3 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
-| 4 | `LoggingFilter` | `GlobalFilter` @ 20 | One line per request. Never bodies, tokens or `Authorization`. |
-| 5 | `PublicRouteGuard` | `GlobalFilter` @ 30 | Marks the exchange public/private (`/api/*/public/**`). |
-| 6 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token **shape**: `type`, `sub`, `roles`, and channel (cookie vs header). |
-| 7 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`). |
-| 8 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | `aud` of a service token vs the resolved destination. |
-| 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the reserved identity headers, injects the derived ones. |
-| 10 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
-| 11 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
-| 12 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
+| 2 | `SessionGuard` | `WebFilter` @ 0 | For `type=user`, checks `sid` against Redis. Skips public routes and other principal types. |
+| 3 | `AssessmentRevocationGuard` | `WebFilter` @ 5 | For `type=assessment`, validates shape/channel then reads `assessment:<aid>` once. Present means active; absent means revoked; read failure is 503. |
+| 4 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
+| 5 | `LoggingFilter` | `GlobalFilter` @ 20 | One line per request. Never bodies, tokens or `Authorization`. |
+| 6 | `PublicRouteGuard` | `GlobalFilter` @ 30 | Marks the exchange public/private (`/api/*/public/**`). |
+| 7 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token **shape** and channel for a private route; checks assessment shape again before publishing the JWT. |
+| 8 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`) for people. |
+| 9 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | Checks service and assessment audiences against the resolved destination. |
+| 10 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips all eight reserved identity headers, injects the derived set. |
+| 11 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
+| 12 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
+| 13 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
 
 Facts that are part of the contract, not implementation detail:
 
 - **Spring Security runs before every `GlobalFilter`.** The guards hang off an
   already validated `Jwt`; without that premise none of them mean anything.
 - **All `WebFilter`s run before any `GlobalFilter`.** That is why `SessionGuard`
-  (step 2) is mechanically ahead of `PublicRouteGuard` (step 5), even though the
+  and `AssessmentRevocationGuard` are mechanically ahead of `PublicRouteGuard`, even though the
   logical reading is the other way round. `SessionGuard` therefore cannot read
   `PublicRouteGuard`'s attribute and consults `PublicRouteMatcher` directly —
   both paths share one definition of "public".
@@ -64,6 +65,10 @@ Facts that are part of the contract, not implementation detail:
   whose `aud` has not been checked would break anti-spoofing.
 - `PipelineOrderIT` pins all of the above. It verifies the order the filters
   *actually* run in, not the one they declare.
+
+Assessment shape and revocation failures happen in the order-5 WebFilter, before
+the correlation and logging GlobalFilters. Those early problem responses do not
+have a generated request id unless the caller supplied a valid one.
 
 ---
 
@@ -100,7 +105,7 @@ rebuilds a service id from a path segment.
 | Path | Token |
 |---|---|
 | `/api/{name}/public/**` | none — anonymous |
-| `/api/{name}/**` | person token (cookie) or service token (header) |
+| `/api/{name}/**` | person token (cookie), or service / assessment token (header) |
 | `/.well-known/jwks.json` | none — static route to `lb://users-service` |
 | `/api/docs/**` | none — the Swagger screen for the whole subsystem |
 | `/fallback/**` | none — internal circuit-breaker destination |
@@ -158,32 +163,34 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The six reserved headers
+### The eight reserved headers
 
 `X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
-`X-Service-Scopes`.
+`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all six**, wherever they came from, on **every** request — public
+1. **Strips all eight**, wherever they came from, on **every** request — public
    routes included.
 2. **Injects** the set derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
 
-| Header | Person token (`type: user`) | Service token (`type: service`) |
-|---|---|---|
-| `X-Principal-Type` | `user` | `service` |
-| `X-User-Id` | the `sub` (UUID) | — |
-| `X-User-Roles` | `roles`, comma-separated, no spaces | — |
-| `X-Session-Id` | the `sid` claim: the session that made the request | — |
-| `X-Service-Id` | — | the `sub` (client id) |
-| `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated |
+| Header | Person token (`type: user`) | Service token (`type: service`) | Assessment token (`type: assessment`) |
+|---|---|---|---|
+| `X-Principal-Type` | `user` | `service` | `assessment` |
+| `X-User-Id` | the `sub` (UUID) | — | — |
+| `X-User-Roles` | `roles`, comma-separated, no spaces | — | — |
+| `X-Session-Id` | the `sid` claim: the session that made the request | — | — |
+| `X-Service-Id` | — | the `sub` (client id) | — |
+| `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated | — |
+| `X-Attempt-Id` | — | — | the canonical `aid` UUID |
+| `X-Assessment-Scopes` | — | — | assessment scopes, comma-separated |
 
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the six are stripped and
+On an anonymous request (a public route with no token) the eight are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
@@ -201,8 +208,8 @@ one inside `traceparent`, and it is the one in the MDC.
 
 ### `Authorization`
 
-Forwarded as is; the gateway does not touch it. Since the cookie cutover, a
-person token never populates it anyway — only a service token does.
+Forwarded as is; the gateway does not touch it. Person tokens use the cookie;
+service and assessment tokens use the header.
 
 ### `on_behalf_of`
 
@@ -245,13 +252,33 @@ in a cookie it is rejected (`service-via-cookie`).
 | `aud` | must contain the resolved destination service id, or 403 `invalid-audience` |
 | `scope` | space- or comma-separated; forwarded in `X-Service-Scopes` |
 
+**Assessment token** — uses the same RS256 keys and JWKS as the other principals
+and must arrive in `Authorization: Bearer`. A cookie-only assessment token is
+rejected. It does not need `roles`, session, account-state or `on_behalf_of`
+claims; roles are ignored even if present.
+
+| Claim | Requirement |
+|---|---|
+| `type` | `assessment` |
+| `sub` | non-blank student identifier; never propagated as person identity |
+| `aid` | canonical lowercase UUID, used as `assessment:<aid>` Redis key |
+| `scope` | values from `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit` |
+| `aud` | one nonblank string destination service id; it must match the resolved route destination |
+| `jti`, `iat`, `exp` | required; `exp` must be after `iat` and is independently checked by JWT validation |
+
+The gateway does not authorize a scope against a path. It checks the allowed
+assessment scope values as token shape and propagates them; the destination
+enforces scope permissions and attempt eligibility.
+
 ### What the gateway does NOT do
 
 - **It does not authorize by role.** Zero `hasRole`/`hasAuthority`: everything
   private is `authenticated()` and nothing more. `@PreAuthorize` lives in your
   service.
-- It does not rewrite paths, does not validate scopes against a catalog, and
-  does not parse your business payloads.
+- It does not rewrite paths or authorize scopes against paths or business
+  rules. Assessment scope values are shape-checked against their closed set;
+  destination services enforce permissions and attempt eligibility.
+- It does not parse business payloads.
 
 The account-state gate is not an exception to the role rule: account state is
 "whether you can act", not "who you are allowed to be". An account that is not
@@ -288,6 +315,7 @@ are single words and keep their spec names.
 |---|---|---|---|
 | `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` | No valid identity, or a malformed token. |
 | `session-closed` | 401 | `SessionGuard` | No session in Redis for that `sid`: logout, closed remotely from another device, or a password change. A login on another device no longer closes it. |
+| `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
@@ -297,7 +325,11 @@ are single words and keep their spec names.
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
-| `service-unavailable` | 503 | `SessionGuard` / `BulkheadFilter` / fallback | Redis, saturation or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-unavailable` | 503 | `SessionGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis, saturation or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+
+Assessment tokens with a missing or malformed required claim, cookie channel,
+or wrong audience return 401 `not-authenticated`. Service-token audience
+mismatch remains 403 `invalid-audience`.
 
 Four things worth knowing:
 
@@ -339,8 +371,8 @@ Everything below is read at startup. Nothing is hot-reloadable.
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists the six stripped headers. Do not
-invent new names — the list is the contract.
+`gateway.identity.reserved-headers` lists all eight stripped headers. The list
+is the anti-spoofing contract.
 
 ### Session
 
@@ -354,6 +386,20 @@ invent new names — the list is the contract.
 The Redis timeout is not cosmetic: with Lettuce's 60s default, a Redis that goes
 mute instead of refusing connections hangs every authenticated request for a
 minute instead of answering 503 in half a second.
+
+### Assessment revocation
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_ASSESSMENT_READ_TIMEOUT` | `gateway.assessment.read-timeout` | `2s` |
+| `GATEWAY_ASSESSMENT_RETRY_AFTER` | `gateway.assessment.retry-after` | `5s` |
+
+Each private assessment request performs one uncached reactive `GET` for
+`assessment:<aid>`. Any present value means the attempt is active; the gateway
+does not parse the stored value or write/delete the key. An absent key returns
+401 `assessment-revoked`; Redis errors and timeouts return 503
+`service-unavailable` with `Retry-After`. This state is not shared with the
+three-second session cache.
 
 ### Rate limit
 
@@ -502,3 +548,11 @@ users: it covers fewer users than it did with one entry per user.
 fine that it expired, because Redis went down, sends them to re-login for
 nothing. Absent key and unreachable Redis are different states and stay
 different all the way to the response.
+
+**Assessment revocation uses a separate key and no cache.** For each assessment
+request the gateway reads `assessment:<aid>` once. A present key means active,
+regardless of its value; Redis TTL is the issuer's expiry backstop and the JWT
+`exp` independently limits that token. An absent key is 401
+`assessment-revoked`; a Redis read failure or timeout is 503
+`service-unavailable` with `Retry-After`. The gateway only reads these keys and
+never writes or deletes them.
