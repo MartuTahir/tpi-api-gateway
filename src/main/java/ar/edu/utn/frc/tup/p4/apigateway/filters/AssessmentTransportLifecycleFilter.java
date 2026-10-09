@@ -10,7 +10,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
-import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
@@ -77,7 +76,7 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String profile = profile(exchange);
+        String profile = AssessmentTransportRoutes.profile(exchange);
         if (profile == null) {
             return chain.filter(exchange);
         }
@@ -139,14 +138,6 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         }
     }
 
-    private String profile(ServerWebExchange exchange) {
-        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-        if (route == null) {
-            return null;
-        }
-        Object profile = route.getMetadata().get(AssessmentTransportRoutes.METADATA_KEY);
-        return profile instanceof String value ? value : null;
-    }
 
     private Duration idleTimeout(String profile) {
         return AssessmentTransportRoutes.GIT.equals(profile)

@@ -8,8 +8,6 @@ import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
-import org.springframework.cloud.gateway.route.Route;
-import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -90,7 +88,7 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String profile = profile(exchange);
+        String profile = AssessmentTransportRoutes.profile(exchange);
         if (profile == null) {
             return chain.filter(exchange);
         }
@@ -134,14 +132,6 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
         return PrincipalContext.from(jwt).scopes().contains(required);
     }
 
-    private String profile(ServerWebExchange exchange) {
-        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-        if (route == null) {
-            return null;
-        }
-        Object profile = route.getMetadata().get(AssessmentTransportRoutes.METADATA_KEY);
-        return profile instanceof String value ? value : null;
-    }
 
     /**
      * Returns the admission filter position immediately before the ordinary bulkhead.

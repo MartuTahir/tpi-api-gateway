@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
-import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 
 import java.net.URI;
@@ -61,8 +60,9 @@ public final class AssessmentTransportRouteLocator {
 
     private Route route(String id, String path, String profile,
                         java.time.Duration connectTimeout, java.time.Duration responseTimeout) {
+        PathPattern pattern = PATH_PARSER.parse(path);
         return Route.async().id(id).order(TRANSPORT_ORDER)
-                .predicate(exchange -> matches(path, exchange))
+                .predicate(exchange -> pattern.matches(exchange.getRequest().getPath().pathWithinApplication()))
                 .uri(URI.create("lb://" + SERVICE_ID))
                 .metadata(AssessmentTransportRoutes.METADATA_KEY, profile)
                 .metadata("connect-timeout", Math.toIntExact(connectTimeout.toMillis()))
@@ -70,8 +70,4 @@ public final class AssessmentTransportRouteLocator {
                 .build();
     }
 
-    private boolean matches(String path, ServerWebExchange exchange) {
-        PathPattern pattern = PATH_PARSER.parse(path);
-        return pattern.matches(exchange.getRequest().getPath().pathWithinApplication());
-    }
 }
