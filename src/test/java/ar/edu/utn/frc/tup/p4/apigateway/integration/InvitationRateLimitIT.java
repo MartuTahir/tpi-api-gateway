@@ -45,6 +45,20 @@ class InvitationRateLimitIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isOk();
     }
 
+    @ParameterizedTest
+    @CsvSource({"register, 10", "verify-otp, 10", "resend-otp, 10", "peek, 30"})
+    void staff_endpoints_reject_after_their_per_ip_budget(String endpoint, int capacity) {
+        String path = "/api/users/public/staff-invitations/" + endpoint;
+        for (int i = 0; i < capacity; i++) {
+            client.post().uri(path).header("X-Real-IP", "203.0.113.130")
+                    .exchange().expectStatus().isOk();
+        }
+        client.post().uri(path).header("X-Real-IP", "203.0.113.130")
+                .exchange().expectStatus().isEqualTo(429).expectHeader().exists("Retry-After");
+        client.post().uri(path).header("X-Real-IP", "203.0.113.131")
+                .exchange().expectStatus().isOk();
+    }
+
     @Test
     void exhausting_one_endpoint_does_not_consume_other_endpoint_buckets() {
         for (int i = 0; i < 10; i++) {
