@@ -299,7 +299,7 @@ Keys come from the JWKS of users-service (`JWKS_URI`), RS256.
 | `type` | `user` |
 | `sub` | non-blank |
 | `roles` | non-empty |
-| `sid` | required — checked against `session:{sub}` in Redis |
+| `sid` | required — checked against `session:{sub}:{sid}` in Redis, with configurable legacy fallback |
 | `est` | required — `ACTIVE`, or the request is gated |
 | `pwd` | required boolean — `true` gates the request |
 | `onb` | required boolean — `true` gates the request |
@@ -449,6 +449,7 @@ is the anti-spoofing contract.
 | `REDIS_HOST` / `REDIS_PORT` | `spring.data.redis.*` | `localhost` / `6379` |
 | — | `spring.data.redis.timeout` | `500ms` |
 | — | `gateway.session-cache.ttl` | `3s` |
+| `GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED` | `gateway.session.legacy-fallback.enabled` | `true` |
 | — | `gateway.session-cache.max-size` | `10000` |
 
 The Redis timeout is not cosmetic: with Lettuce's 60s default, a Redis that goes
@@ -482,7 +483,9 @@ three-second session cache.
 Only the routes listed in `expensive-routes` are limited; everything else is a
 no-op. A route configured with a threshold of `0` **fails at startup**.
 
-The six invitation paths are `/api/users/public/invitations/{endpoint}`. Each
+The six invitation paths are `/api/users/public/invitations/{endpoint}`. Staff
+invitation `register`, `verify-otp` and `resend-otp` use the same strict tier;
+`peek` uses the relaxed tier under `/api/users/public/staff-invitations/`. Each
 endpoint has its own token bucket per IP; exhausting `register` does not spend
 the budget for `verify-otp`, `peek` or `redeem`. The strict defaults match
 registration, while the relaxed defaults allow more classroom traffic behind a
@@ -547,7 +550,11 @@ unset until the LLM team agrees it.
 The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
 route with `name=serviceId` (the static `jwks` route declares
 `name: users-service`, the same destination). A Cursos outage does not open the
-circuit for login. The `TimeLimiter` is per breaker too.
+circuit for login. Public assets have the separate `users-service-assets`
+breaker (30 s); ordinary Users and JWKS keep `users-service` (3 s). The
+`TimeLimiter` is per breaker too. `gateway.resilience.assets-timeout` bounds
+time to response headers only; it does not bound total download time or a
+stalled asset body. The property name is unchanged.
 
 `/api/users/public/assets/**` has a specific route that keeps the same
 `users-service` breaker and applies `GATEWAY_ASSETS_TIMEOUT` (default `30s`)
@@ -665,3 +672,29 @@ after users 2.1.0 deployment; the migration window is bounded by the old access
 token lifetime, separately from the 3 s session-state cache. Users 2.1.0 deletes
 matching legacy keys on logout and remote close, and deletes the legacy key on
 bulk revocation. Disabling the flag avoids a second GET for absent sessions.
+
+### Release 2.1.0 contract and deployment notes
+
+`session-superseded` and `Decision.SUPERSEDED` have been removed. A second login
+keeps the first session active; closing a session returns `session-closed`.
+Frontend clients that branched on the old problem type must be checked and
+updated for the new contract.
+
+Assessment principals receive only `X-Principal-Type`, `X-Attempt-Id` and
+`X-Assessment-Scopes` as identity headers. They receive no `X-User-Id`; the
+downstream service resolves the student from `X-Attempt-Id`. Trace, correlation
+and transport headers still follow their normal rules.
+
+Deploy this gateway first, or in the same `up` with users-service recreated
+after it, because Users 2.1.0 (already published) creates only
+`session:{userId}:{sid}` keys. This gateway can also read the legacy layout
+during migration. Rolling back only the gateway later breaks sessions created
+by the new Users build. Before assessment emission is enabled, give the gateway
+read access to the Redis where Users writes `assessment:<aid>`.
+
+New release settings and defaults are listed above: assessment revocation
+`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; the migration
+switch `legacy-fallback.enabled=true`; Git/SSE concurrency, header, idle,
+connect, total duration and retry settings; and invitation strict `10/10` and
+relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
+introduce no extra environment variables.
