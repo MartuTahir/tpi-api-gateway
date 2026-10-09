@@ -66,6 +66,9 @@ public class AllowlistRouteLocator {
     /** Response-header deadline for the public assets route. */
     private final Duration assetsTimeout;
 
+    /** Response-header deadline for variant routes. */
+    private final Duration laneTimeout;
+
     /** Whether the variant route lane is generated. */
     private final boolean variantsEnabled;
 
@@ -113,6 +116,7 @@ public class AllowlistRouteLocator {
         this.props = routingProperties;
         this.defaultTimeout = defaultTimeoutValue;
         this.assetsTimeout = assetsTimeoutValue;
+        this.laneTimeout = variantProperties.laneTimeout();
         this.variantsEnabled = variantProperties.enabled();
         this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
@@ -213,7 +217,7 @@ public class AllowlistRouteLocator {
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),
-                routeTimeout(defaultTimeout)));
+                routeTimeout(laneTimeout)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
     }

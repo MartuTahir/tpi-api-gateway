@@ -87,7 +87,8 @@ class AllowlistRouteLocatorTest {
         for (RouteDefinition route : usersRoutes) {
             assertThat(routeTimeoutOf(route).getArgs())
                     .as("route %s", route.getId())
-                    .containsEntry("timeout", route.getId().endsWith("-public-assets") ? "PT30S" : "PT3S");
+                    .containsEntry("timeout", route.getId().endsWith("-public-assets") ? "PT30S"
+                            : route.getId().endsWith("-variant") ? "PT28S" : "PT3S");
         }
     }
 
