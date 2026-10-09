@@ -114,4 +114,24 @@ class PrincipalContextFactoryTest {
         assertThat(PrincipalType.USER.matches(null)).isFalse();
         assertThat(PrincipalType.SERVICE.matches("service")).isTrue();
     }
+
+    @Test
+    void assessment_context_has_attempt_identity_and_scope_only_headers() {
+        String attemptId = UUID.randomUUID().toString();
+        Jwt jwt = base().subject("student-1").claim("type", "assessment")
+                .claim("aid", attemptId).claim("scope", "assessment.git assessment.ai assessment.git")
+                .claim("roles", 42).claim("aud", List.of("practical-challenge-service"))
+                .build();
+
+        PrincipalContext principal = PrincipalContext.from(jwt);
+
+        assertThat(principal.type()).isEqualTo(PrincipalType.ASSESSMENT);
+        assertThat(principal.attemptId()).isEqualTo(attemptId);
+        assertThat(principal.roles()).isEmpty();
+        assertThat(principal.sid()).isNull();
+        assertThat(principal.accountStatus()).isNull();
+        assertThat(principal.onBehalfOf()).isNull();
+        assertThat(principal.scopesHeader()).isEqualTo("assessment.git,assessment.ai");
+        assertThat(principal.assessmentScopesHeader()).isEqualTo("assessment.git,assessment.ai");
+    }
 }

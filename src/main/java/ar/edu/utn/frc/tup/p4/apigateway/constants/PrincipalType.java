@@ -9,7 +9,10 @@ public enum PrincipalType {
     USER("user"),
 
     /** Token issued for a service through client_credentials. */
-    SERVICE("service");
+    SERVICE("service"),
+
+    /** Token issued for one practical assessment attempt. */
+    ASSESSMENT("assessment");
 
     /** Value this kind writes into the {@code type} claim. */
     private final String claimValue;

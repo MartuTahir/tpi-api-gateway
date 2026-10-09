@@ -23,9 +23,8 @@ import java.util.concurrent.TimeUnit;
  *  - a MockWebServer serving the JWKS with TokenFactory's key;
  *  - a MockWebServer acting as the destination microservice and RECORDING
  *    what it receives, so assertions can be made on the injected headers;
- *  - real Redis, because the per-session lookup and the fail-mode of DEC-01
- *    cannot be simulated with a mock without losing exactly what is meant to
- *    be tested.
+ *  - real Redis, because session and assessment lookups and their fail-closed
+ *    behavior cannot be simulated with a mock without losing what is tested.
  *
  * SINGLETON PATTERN, deliberate: the three resources are started ONCE for the
  * whole JVM and are not shut down when each class finishes.
@@ -135,7 +134,10 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
-        r.add("gateway.routing.allowlist", () -> "users-service,cursos-service");
+        r.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
+                () -> destinationUri);
+        r.add("gateway.routing.allowlist",
+                () -> "users-service,cursos-service,practical-challenge-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
