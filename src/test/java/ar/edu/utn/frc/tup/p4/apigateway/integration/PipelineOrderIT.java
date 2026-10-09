@@ -23,6 +23,8 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.core.annotation.Order;
+import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -58,6 +60,17 @@ class PipelineOrderIT extends AbstractGatewayTest {
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(u, "sid-1"))
                 .exchange().expectStatus().isOk();
+    }
+
+    private void anAuthenticatedAssessmentRequest(boolean seedKey) {
+        UUID attemptId = UUID.randomUUID();
+        if (seedKey) {
+            redis.opsForValue().set("assessment:" + attemptId, "1791547200").block();
+        }
+        client.get().uri("/api/practical-challenge/assessment/ingest")
+                .header("Authorization", "Bearer " + TokenFactory.assessment(
+                        UUID.randomUUID(), attemptId, "practical-challenge-service", "assessment.ingest"))
+                .exchange().expectStatus().isEqualTo(seedKey ? 200 : 401);
     }
 
     @Test
@@ -125,6 +138,30 @@ class PipelineOrderIT extends AbstractGatewayTest {
         FilterSequence.register("permit-released-after-body");
         assertThat(FilterSequence.steps()).containsSubsequence("response-body-complete", "transport-chain-complete",
                 "permit-released-after-body");
+    }
+
+    @Test
+    void assessment_revocation_runs_after_session_and_before_all_GlobalFilters() {
+        anAuthenticatedAssessmentRequest(true);
+
+        List<String> steps = FilterSequence.steps();
+        // SessionGuard is order 0; the observer at order 1 runs only after it
+        // has allowed the request to continue. AssessmentRevocationGuard is 5.
+        assertThat(steps.indexOf("session-complete")).isLessThan(steps.indexOf("assessment-before"));
+        assertThat(steps.indexOf("assessment-before")).isLessThan(steps.indexOf("assessment-after"));
+        assertThat(steps.indexOf("assessment-after")).isLessThan(steps.indexOf("order-1"));
+        assertThat(steps).contains("route-resolved-at-order-6");
+        assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("order-7"));
+    }
+
+    @Test
+    void assessment_rejection_stops_before_the_next_WebFilter_and_GlobalFilters() {
+        anAuthenticatedAssessmentRequest(false);
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps).contains("assessment-before");
+        assertThat(steps).doesNotContain("assessment-after");
+        assertThat(steps).noneMatch(value -> value.startsWith("order-"));
     }
 
     @TestConfiguration
@@ -239,6 +276,33 @@ class PipelineOrderIT extends AbstractGatewayTest {
         org.springframework.web.server.WebFilter securitySpy() {
             return (exchange, chain) -> chain.filter(exchange)
                     .doFirst(() -> FilterSequence.register("security"));
+        }
+
+        @Bean
+        @Order(1)
+        WebFilter sessionCompletionSpy() {
+            return (exchange, chain) -> {
+                FilterSequence.register("session-complete");
+                return chain.filter(exchange);
+            };
+        }
+
+        @Bean
+        @Order(4)
+        WebFilter assessmentBeforeSpy() {
+            return (exchange, chain) -> {
+                FilterSequence.register("assessment-before");
+                return chain.filter(exchange);
+            };
+        }
+
+        @Bean
+        @Order(6)
+        WebFilter assessmentAfterSpy() {
+            return (exchange, chain) -> {
+                FilterSequence.register("assessment-after");
+                return chain.filter(exchange);
+            };
         }
     }
 }

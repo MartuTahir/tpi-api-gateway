@@ -21,6 +21,9 @@ public final class ErrorTypes {
     /** The session was closed: logout, remote close or password change. */
     public static final URI SESSION_CLOSED = URI.create(BASE + "session-closed");
 
+    /** The assessment attempt has no active revocation key. */
+    public static final URI ASSESSMENT_REVOKED = URI.create(BASE + "assessment-revoked");
+
     /** The aud claim does not match the destination service. */
     public static final URI INVALID_AUDIENCE = URI.create(BASE + "invalid-audience");
 

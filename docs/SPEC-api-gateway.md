@@ -55,12 +55,12 @@
 | R7 | El path **no se reescribe**: el backend recibe exactamente el mismo path que entró. | Gateway §04 |
 | R8 | Lo asincrónico (Kafka) **nunca** pasa por el Gateway. El Gateway solo rutea tráfico HTTP síncrono. | Flujos §01 · PDF §1.1 |
 | R9 | `fetch-registry=true` **solo** en el Gateway. Los microservicios comunes van con `false`. | Gateway §10 |
-| R10 | El Gateway hace **exactamente una** lectura a Redis por request de persona (validación de `sid`). Nunca escribe. Nunca lee otra cosa. | Gateway §03 p.1, §05.1 · users-service §04.1 |
+| R10 | The Gateway reads Redis only for person sessions and assessment revocation. It performs no Redis writes. Person-session reads may use their configured cache; assessment state is read once per request without caching. | Gateway §03 p.1, §05.1 · users-service §04.1 · issue #48 |
 
 ### 1.3 Lo que el Gateway NO hace (lista cerrada)
 
 - ❌ No autoriza por rol (ni `ADMIN`/`PROFESSOR`/`STUDENT`, ni `MS`).
-- ❌ No valida el **value** del `scope` (solo lo propaga; validarlo es capa 2 del destino).
+- ❌ No authorizes scopes by route or business rule. Assessment tokens are shape-checked against their closed scope vocabulary; destinations enforce scope permissions.
 - ❌ No conoce entidades de negocio, ni base de datos relacional.
 - ❌ No escribe en Redis.
 - ❌ No reescribe paths (sin `RewritePath` por defecto).
@@ -118,7 +118,7 @@ Spring Cloud      2025.1.3  "Oakwood"   ← ver TODO-01
 | `org.springframework.cloud:spring-cloud-starter-netflix-eureka-client` | Registro + `fetch-registry` para resolver `lb://`. | Gateway §10 |
 | `org.springframework.cloud:spring-cloud-starter-loadbalancer` | Requerido por el discovery locator para resolver `lb://`. (Suele venir transitivo del starter de Eureka; declararlo explícito.) | derivado de R6/R7 |
 | `org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j` | Circuit breaker + bulkhead + retry por `serviceId`. | Gateway §08 |
-| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | **Solo** la lectura de `session:{userId}:{sid}`. Reactive porque el stack es WebFlux: un cliente bloqueante en el filtro de Security bloquea el event loop. | Gateway §03 p.1 · users-service §04.1 |
+| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | Lectura reactiva de `session:{userId}:{sid}` y de `assessment:<aid>`; assessment state is uncached and read once per request. Reactive because the stack is WebFlux: a blocking client in a security filter blocks the event loop. | Gateway §03 p.1 · users-service §04.1 · issue #48 |
 | `org.springframework.boot:spring-boot-starter-actuator` | Health liveness/readiness (los usa Eureka), métricas. | Gateway §09, §10 |
 | `io.micrometer:micrometer-registry-prometheus` | Endpoint `/actuator/prometheus`. | Gateway §09 |
 | `io.micrometer:micrometer-tracing-bridge-otel` | W3C Trace Context (`traceparent`) + trace id en el MDC. | Gateway §03 p.2, §06 |
@@ -164,14 +164,15 @@ api-gateway/
     │   │   │   └── PrincipalContextFactory.java     # Jwt -> PrincipalContext
     │   │   │
     │   │   ├── filters/                             # los 7 GlobalFilter (el paso 1 es Spring Security)
-    │   │   │   ├── CorrelationIdFilter.java         # @Order(1)
-    │   │   │   ├── LoggingFilter.java               # @Order(2)
-    │   │   │   ├── PublicRouteGuard.java            # @Order(3)
-    │   │   │   ├── PrivateRouteGuard.java           # @Order(4)
-    │   │   │   ├── AccountStateGuard.java           # @Order(5) · paso 6 · DEC-23 · no está en el manifiesto
-    │   │   │   ├── ServiceAudienceFilter.java       # @Order(6) · paso 7 · DEC-04 · no está en el manifiesto
-    │   │   │   ├── IdentityPropagationFilter.java   # @Order(7)
-    │   │   │   └── RateLimitFilter.java             # @Order(8) · condicional
+    │   │   │   ├── AssessmentRevocationGuard.java   # WebFilter @Order(5)
+    │   │   │   ├── CorrelationIdFilter.java         # GlobalFilter @Order(10)
+    │   │   │   ├── LoggingFilter.java               # GlobalFilter @Order(20)
+    │   │   │   ├── PublicRouteGuard.java            # GlobalFilter @Order(30)
+    │   │   │   ├── PrivateRouteGuard.java           # GlobalFilter @Order(40)
+    │   │   │   ├── AccountStateGuard.java           # GlobalFilter @Order(50)
+    │   │   │   ├── ServiceAudienceFilter.java       # GlobalFilter @Order(60)
+    │   │   │   ├── IdentityPropagationFilter.java   # GlobalFilter @Order(70)
+    │   │   │   └── RateLimitFilter.java             # GlobalFilter @Order(80)
     │   │   │
     │   │   ├── ratelimit/
     │   │   │   ├── RateLimitKeyResolver.java        # interfaz (contrato)
@@ -355,7 +356,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 
 **Además, avisarles a ellos** (no es algo que te tengan que responder, es lo que tienen que saber):
 
-- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `X-Session-Id` (solo personas), `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
+- **They receive these validated headers** and may trust them: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `X-Session-Id`, `X-Attempt-Id`, `X-Assessment-Scopes`, `traceparent`, and `X-Request-Id`. Format is specified in §10.1b.
 - **La autorización por rol es de ellos**, no del Gateway (R3): `@PreAuthorize` en sus controllers, capa 1 + capa 2 (§11.2).
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
@@ -455,7 +456,10 @@ spring:
             - X-User-Id
             - X-Service-Id
             - X-User-Roles
+            - X-Session-Id
             - X-Service-Scopes
+            - X-Attempt-Id
+            - X-Assessment-Scopes
 
   security:
     oauth2:
@@ -521,6 +525,10 @@ gateway:
     ttl: 3s
     max-size: 10000
 
+  assessment:
+    read-timeout: 2s
+    retry-after: 5s
+
   routing:
     # A typed mirror of the include-expression allowlist, for the guards
     # y los tests. Mantener ambas listas sincronizadas.
@@ -540,7 +548,10 @@ gateway:
       - X-User-Id
       - X-Service-Id
       - X-User-Roles
+      - X-Session-Id
       - X-Service-Scopes
+      - X-Attempt-Id
+      - X-Assessment-Scopes
 
   rate-limit:
     enabled: true
@@ -623,7 +634,7 @@ logging:
 
 ## 8. Contrato de token
 
-Dos tipos de token, ambos firmados **RS256** por el módulo `auth/` de `users-service`, ambos validados por el Gateway contra el **mismo JWKS**.
+The user, service, and assessment token types are all signed **RS256** by the `auth/` module in `users-service` and validated against the **same JWKS**.
 
 ### 8.1 Token de persona (`access`)
 
@@ -668,10 +679,47 @@ Dos tipos de token, ambos firmados **RS256** por el módulo `auth/` de `users-se
 | `type` | Gateway | determina `X-Principal-Type` |
 | `sid` (solo `type: user`) | Gateway | exige la clave `session:{sub}:{sid}` en Redis; 401 `session-closed` si no existe |
 | `est` / `pwd` / `onb` (solo `type: user`) | Gateway | **403** fuera de `/api/users/**` si la cuenta no está habilitada (**DEC-23**, §9.6). **401** si faltan en un token de persona |
-| `aud` (solo `type: service`) | Gateway | **403** si no coincide con el `serviceId` destino resuelto (**DEC-04**, §8.5 y §9.7) |
-| `roles` | **microservicio destino** | el Gateway solo lo copia a un header |
-| `scope` | **microservicio destino** (capa 2) | el Gateway **solo lo propaga**, nunca valida su value |
+| `aud` (`type: service`) | Gateway | 403 if it does not match the resolved destination (**DEC-04**, §8.5 and §9.7) |
+| `aud` (`type: assessment`) | Gateway | 401 unless it is one nonblank string matching the resolved destination (issue #48) |
+| `aid`, `jti`, `iat`, `exp`, `scope` (`type: assessment`) | Gateway | Required shape; `aid` must be a canonical UUID, `exp` after `iat`, and `scope` from the assessment set |
+| `roles` | **microservicio destino** | el Gateway solo lo copia a un header; assessment roles are ignored |
+| `scope` | **microservicio destino** (capa 2) | The Gateway checks the assessment scope vocabulary and propagates it; destination services enforce permissions |
 | `on_behalf_of` | nadie autoriza con esto | metadato de trazabilidad — **ver §8.6** |
+
+### 8.2a Assessment principal (issue #48)
+
+Assessment tokens use the same RS256 key set and issuer as user and service
+tokens. They are accepted only through the `Authorization` header and do not
+require or propagate `roles`, `sid`, account-state claims, or `on_behalf_of`.
+
+```jsonc
+{
+  "iss": "users-service",
+  "sub": "student-id",
+  "type": "assessment",
+  "aid": "a3f1c2e4-77c1-4bd9-a11a-f1aaf1b2c3d4",
+  "scope": "assessment.ingest assessment.git",
+  "aud": "practical-challenge-service",
+  "jti": "attempt-token-id",
+  "iat": 1791540000,
+  "exp": 1791543600
+}
+```
+
+The gateway requires a non-blank `sub` and `jti`, canonical lowercase UUID
+`aid`, a non-blank string `aud`, `iat` and `exp` with `exp > iat`, and a
+non-empty scope set from `assessment.ingest`, `assessment.git`, `assessment.ai`,
+`assessment.submit`. A malformed required claim is 401. The gateway checks the
+destination audience after route resolution; an assessment audience mismatch
+is 401. The destination handles scope authorization and attempt eligibility.
+
+For every private assessment request the gateway performs an uncached reactive
+GET of `assessment:<aid>`. Key presence alone means the attempt is active; the
+gateway does not interpret the value or write the key. An absent key is 401
+`assessment-revoked`; Redis errors and timeouts are 503 `service-unavailable`
+with `Retry-After`. This check is a separate WebFilter at order 5, after
+`SessionGuard` (0) and before the GlobalFilter pipeline. Its read is not covered
+by route retry or circuit-breaker filters.
 
 ### 8.3 Rol `MS` — semántica exacta
 
@@ -719,30 +767,45 @@ El Gateway lo loguea siempre en `LoggingFilter` (§9.3) — con `DEC-10`, ese lo
 
 ---
 
-## 9. El pipeline de 7 filtros — que son 9
+## 9. Pipeline order
 
-Todo request atraviesa esta cadena, en este orden.
+Every request passes through the WebFilter admission stage and then through the
+GlobalFilter sequence. Their order values belong to separate WebFlux phases.
 
-> **Son 9 pasos, no 7.** El manifiesto §03 documenta 7. Se agregan dos, y los dos hay que reflejarlos de vuelta en el manifiesto:
->
-> - `AccountStateGuard` (§9.6) por **DEC-23** — el gate de cuenta sobre rutas de otros micros, que hoy `manifiesto-flujos` §11 dibuja como imposible.
-> - `ServiceAudienceFilter` (§9.7) por **DEC-04** — la validación de `aud`, que en los 7 originales no tenía dónde vivir.
->
-> **`AccountStateGuard` y `ServiceAudienceFilter` son mutuamente excluyentes** (uno solo mira `type: user`, el otro solo `type: service`), así que el orden relativo entre ellos es indiferente. Lo que **no** es indiferente es que ambos vayan después de la autenticación y antes de `IdentityPropagationFilter`.
+Pre-routing WebFilters run in this order:
 
-> **Advertencia lockeada del manifiesto (§03):** Spring Security y los `GlobalFilter` de Spring Cloud Gateway corren en **cadenas distintas** de WebFlux. El orden descripto acá es el **orden intencional**; el **orden efectivo se tiene que confirmar con pruebas de integración** antes de confiar en él (§15, `PipelineOrderIT`). No asumirlo por el orden declarado en código.
+| Component | Kind / order | Behavior |
+|---|---|---|
+| `SecurityConfig` | WebFilter / -100 | Validates JWT signature, issuer, and timestamps. |
+| `SessionGuard` | WebFilter / 0 | Checks user sessions; skips public and non-user principals. |
+| `AssessmentRevocationGuard` | WebFilter / 5 | Validates assessment shape and header channel, then reads the attempt key. |
+
+Assessment shape and revocation failures happen before correlation and logging
+GlobalFilters, so an early problem response has a generated request id only if
+the request already carried a valid one.
+
+The GlobalFilter sequence follows, in this order.
+
+The table below retains the original numbering used by the subsections after it;
+the two additional WebFilters above run before every GlobalFilter and do not
+take a slot in that sequence. `AccountStateGuard` applies to users, while
+`ServiceAudienceFilter` applies to service and assessment principals.
+
+Spring Security and the GlobalFilter chain are separate WebFlux phases. The
+effective order must be verified by integration tests (`PipelineOrderIT`), not
+inferred from annotations alone.
 
 | # | Componente | Mecanismo | Order |
 |---|---|---|---|
 | 1 | Autenticación | `SecurityWebFilterChain` (Spring Security) | cadena aparte |
-| 2 | `CorrelationIdFilter` | `GlobalFilter` | `@Order(1)` |
-| 3 | `LoggingFilter` | `GlobalFilter` | `@Order(2)` |
-| 4 | `PublicRouteGuard` | `GlobalFilter` | `@Order(3)` |
-| 5 | `PrivateRouteGuard` | `GlobalFilter` | `@Order(4)` |
-| 6 | `AccountStateGuard` **(DEC-23)** | `GlobalFilter` | `@Order(5)` |
-| 7 | `ServiceAudienceFilter` **(DEC-04)** | `GlobalFilter` | `@Order(6)` |
-| 8 | `IdentityPropagationFilter` | `GlobalFilter` | `@Order(7)` |
-| 9 | `RateLimitFilter` | `GlobalFilter` | `@Order(8)` · condicional |
+| 2 | `CorrelationIdFilter` | `GlobalFilter` | `@Order(10)` |
+| 3 | `LoggingFilter` | `GlobalFilter` | `@Order(20)` |
+| 4 | `PublicRouteGuard` | `GlobalFilter` | `@Order(30)` |
+| 5 | `PrivateRouteGuard` | `GlobalFilter` | `@Order(40)` |
+| 6 | `AccountStateGuard` **(DEC-23)** | `GlobalFilter` | `@Order(50)` |
+| 7 | `ServiceAudienceFilter` **(DEC-04)** | `GlobalFilter` | `@Order(60)` |
+| 8 | `IdentityPropagationFilter` | `GlobalFilter` | `@Order(70)` |
+| 9 | `RateLimitFilter` | `GlobalFilter` | `@Order(80)` · condicional |
 
 ---
 
@@ -762,9 +825,11 @@ Todo request atraviesa esta cadena, en este orden.
 1. **Firma RS256** contra la clave pública del JWKS, buscada por `kid` (§8.4). Algoritmo permitido: **solo `RS256`** — rechazar cualquier otro, incluido `none`.
 2. **`iss`** — debe ser exactamente `users-service` (**DEC-07**). Se valida **siempre** (**DEC-44**, §9.1.0), con un `JwtClaimValidator<String>` y **no** con `issuer-uri` (§7).
 3. **`exp`** (`JwtTimestampValidator`, con el skew por defecto).
-4. **(v5) `sid` contra Redis**, **solo para `type: user`**: lee `session:{sub}:{sid}`; si esa clave no existe (y el fallback `session:{sub}` de tokens previos al despliegue no coincide con el `sid`) → **401 `session-closed`**. Es la **única lectura de Redis de todo el Gateway**. **No aplica** a `type: service`.
+4. **(v5) `sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent key (and a legacy fallback mismatch) returns 401 `session-closed`. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
 
-**`aud` no se valida acá**: no se puede, porque el destino todavía no está resuelto. Vive en `ServiceAudienceFilter` (§9.7, **DEC-04**).
+Service and assessment audience equality is checked after route resolution in
+`ServiceAudienceFilter` (§9.7, **DEC-04**). Assessment token shape requires a
+single non-blank audience earlier; a destination mismatch is 401.
 
 #### 9.1.0 Los claims nuevos y el orden de integración · **DEC-44**
 
@@ -907,7 +972,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.2 Paso 2 — `CorrelationIdFilter` · `@Order(1)`
+### 9.2 Paso 2 — `CorrelationIdFilter` · `@Order(10)`
 
 **Responsabilidad:** correlación y tracing. Es el primer `GlobalFilter`.
 
@@ -928,7 +993,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.3 Paso 3 — `LoggingFilter` · `@Order(2)`
+### 9.3 Paso 3 — `LoggingFilter` · `@Order(20)`
 
 **Responsabilidad:** registrar el tráfico, con el trace id ya en el MDC.
 
@@ -944,7 +1009,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.4 Paso 4 — `PublicRouteGuard` · `@Order(3)`
+### 9.4 Paso 4 — `PublicRouteGuard` · `@Order(30)`
 
 **Responsabilidad:** **control de exposición, no de rol.** Protege contra que algo termine siendo público sin querer.
 
@@ -965,7 +1030,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.5 Paso 5 — `PrivateRouteGuard` · `@Order(4)`
+### 9.5 Paso 5 — `PrivateRouteGuard` · `@Order(40)`
 
 **Responsabilidad:** **defensa en profundidad** contra autenticación fallida silenciosa.
 
@@ -987,7 +1052,7 @@ Además valida la **coherencia mínima del token** antes de propagar:
 
 ---
 
-### 9.6 Paso 6 — `AccountStateGuard` · `@Order(5)` · **DEC-23 · no está en el manifiesto**
+### 9.6 Paso 6 — `AccountStateGuard` · `@Order(50)` · **DEC-23 · no está en el manifiesto**
 
 **Responsabilidad:** impedir que una persona con la cuenta **no habilitada** llegue a rutas de *otros* microservicios. Es el gate **grueso**; los tres gates finos siguen dentro de `users-service` (`DEC-14`).
 
@@ -1017,19 +1082,20 @@ Además valida la **coherencia mínima del token** antes de propagar:
 
 ---
 
-### 9.7 Paso 7 — `ServiceAudienceFilter` · `@Order(6)` · **DEC-04 · no está en el manifiesto**
+### 9.7 Paso 7 — `ServiceAudienceFilter` · `@Order(60)` · **DEC-04 · assessment in issue #48**
 
-**Responsabilidad:** rechazar un token de servicio emitido para **otro destino**. Evita que un token emitido para hablar con Cursos se reuse contra Usuarios.
+**Responsibility:** reject service or assessment tokens issued for another destination.
 
 **Contrato:**
 
-| Se aplica | **solo** cuando `type == "service"`. Para `type: user` y para rutas públicas, pasa sin hacer nada. |
+| Applies to | `type=service` and `type=assessment`; user tokens and public routes pass through. |
 |---|---|
-| Compara | el claim `aud` contra el **`serviceId` destino ya resuelto por el Gateway** |
-| Salida OK | continúa la cadena |
-| Salida error | **403** · `type: audience-mismatch` (no 401: el token es **auténtico**, simplemente no es para este destino) |
+| Compares | `aud` against the **destination service id resolved by the Gateway** |
+| Success | continues the chain |
+| Service audience error | **403** · `invalid-audience` |
+| Assessment shape or audience error | **401** · `not-authenticated` |
 
-**Por qué corre acá y no en Spring Security:** en `@Order(5)` la ruta ya está resuelta, así que el `serviceId` real está disponible en el exchange. En la cadena de Security no lo estaría (§8.5).
+**Why it runs here and not in Spring Security:** at order 60 the route is resolved, so the destination service id is available. Security runs earlier (§8.5).
 
 **Algoritmo:**
 
@@ -1038,27 +1104,27 @@ Además valida la **coherencia mínima del token** antes de propagar:
 Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
 // 2. destination serviceId: the host of the lb://USERS-SERVICE URI
 String targetServiceId = route.getUri().getHost().toLowerCase();   // "users-service"
-// 3. the token's aud (it may be a list: it only has to CONTAIN the destination)
+// 3. service audience may be a list; assessment audience must be a singleton
 List<String> aud = jwt.getAudience();
-// 4. an empty aud, or one that does not contain targetServiceId -> 403
+// 4. service mismatch -> 403; assessment mismatch -> 401
 ```
 
 **Reglas:**
 
-- Si un token de servicio llega **sin `aud`** → **403**. `manifiesto-users-service` §04.1 es explícito: *"`aud` y `scope` no son opcionales"*.
-- La comparación es **case-insensitive** y contra el `serviceId` de Eureka normalizado a minúsculas (`users-service`), **no** contra el segment del path (`users`). Coincide con el value que `users-service` §04 usa en sus ejemplos.
-- El filtro **no mira el `scope`**: sigue siendo capa 2 del destino (R3).
-- Si `GATEWAY_ROUTE_ATTR` es `null` (el request no se va a rutear a ningún micro: `/fallback/**`, Actuator), el filtro **pasa sin validar** — no hay destino contra el cual comparar.
+- A service token without `aud` returns 403. Assessment tokens require one non-blank audience and return 401 when it is missing, multiple, or different from the destination.
+- The comparison is case-insensitive and uses the normalized Eureka service id, not the path segment.
+- The filter does not authorize scopes against paths; destination services make those decisions (R3).
+- A missing `GATEWAY_ROUTE_ATTR` fails closed: 403 for service tokens and 401 for assessment tokens.
 
-> **Verificación obligatoria en `PipelineOrderIT`:** confirmar empíricamente que a `@Order(6)` el atributo `GATEWAY_ROUTE_ATTR` ya está poblado.
+> **Verificación obligatoria en `PipelineOrderIT`:** confirm empirically that `GATEWAY_ROUTE_ATTR` is populated at order 60.
 >
-> **Debería estarlo:** lo pone `RoutePredicateHandlerMapping` al resolver el handler, **antes** de que arranque la cadena de `GlobalFilter` — no lo pone `RouteToRequestUrlFilter` (`@Order(10000)`), que lo *consume* para armar la URL destino. O sea que cualquier order de esta cadena lo ve poblado. Verificar igual: es un detalle interno de Spring Cloud Gateway, no una garantía del contrato.
+> `RoutePredicateHandlerMapping` sets the attribute before the GlobalFilter chain; verify this framework detail in the integration test.
 >
-> 🔴 **Si el test fallara, la salida NO es subir el order por encima de 10000.** Eso pondría este filtro **después** de `IdentityPropagationFilter` (`@Order(7)`), y §9 declara no negociable que corra antes: el destino recibiría los headers de identidad inyectados de un token cuyo `aud` todavía no se validó — se rompe el anti-spoofing, que es justo lo que el filtro existe para sostener. La salida correcta sería mover **los dos** (`ServiceAudienceFilter` y `IdentityPropagationFilter`) por encima de 10000, conservando su orden relativo.
+> 🔴 **If the test fails, do not move this filter after order 10000.** That would run it after `IdentityPropagationFilter` (`@Order(70)`) and inject identity before checking the audience. Preserve audience-before-identity ordering.
 
 ---
 
-### 9.8 Paso 8 — `IdentityPropagationFilter` · `@Order(7)`
+### 9.8 Paso 8 — `IdentityPropagationFilter` · `@Order(70)`
 
 **Responsabilidad:** entregar al microservicio destino el set de identidad **ya validada**.
 
@@ -1080,7 +1146,7 @@ exchange.mutate().request(r -> {
 
 ---
 
-### 9.9 Paso 9 — `RateLimitFilter` · `@Order(8)` · condicional
+### 9.9 Paso 9 — `RateLimitFilter` · `@Order(80)` · condicional
 
 **Responsabilidad:** limitar el abuso en rutas caras.
 
@@ -1143,12 +1209,14 @@ Como las **claves son distintas**, los dos limitadores no pueden dispararse por 
 
 | Header | Cuándo aparece | Valor | Fuente (claim) |
 |---|---|---|---|
-| `X-Principal-Type` | **siempre** (en request autenticado) | `user` \| `service` | `type` |
+| `X-Principal-Type` | **siempre** (en request autenticado) | `user` \| `service` \| `assessment` | `type` |
 | `X-User-Id` | `X-Principal-Type: user` | UUID de la persona | `sub` |
 | `X-Service-Id` | `X-Principal-Type: service` | `sub` del servicio llamador | `sub` |
 | `X-User-Roles` | `X-Principal-Type: user` | lista separada por coma sin espacio: `STUDENT` / `PROFESSOR` / `ADMIN` | `roles` |
 | `X-Session-Id` | `X-Principal-Type: user` | `sid` de la sesión que hizo el request (el logout y las sesiones activas de users-service dependen de él) | `sid` |
 | `X-Service-Scopes` | `X-Principal-Type: service` | lista separada por coma sin espacio: `MS` **+** el `scope` del token | `roles` + `scope` |
+| `X-Attempt-Id` | `X-Principal-Type: assessment` | canonical lowercase UUID from `aid` | `aid` |
+| `X-Assessment-Scopes` | `X-Principal-Type: assessment` | assessment scopes, comma-separated with no spaces | `scope` |
 | `traceparent` | **siempre** | W3C Trace Context — propagado o generado en el primer salto | `CorrelationIdFilter` |
 | `X-Request-Id` | **siempre** | id de request, para correlacionar logs además del trace | `CorrelationIdFilter` |
 
@@ -1226,7 +1294,7 @@ En el código del Gateway esto se traduce en prohibiciones concretas:
 - ❌ Ningún `.hasRole(...)`, `.hasAuthority(...)` ni `.access(...)` con lógica de rol en `SecurityConfig`.
 - ❌ Ningún `if (roles.contains("ADMIN"))` en ningún filtro.
 - ❌ Ninguna tabla ruta→rol en configuración.
-- ❌ El Gateway **no valida el value del `scope`** — solo lo propaga.
+- ❌ The Gateway does not authorize scopes by route or business rule. It shape-checks assessment scope values against their closed vocabulary, then propagates them; the destination enforces permissions and eligibility.
 
 ### 11.2 Dónde vive la autorización: las dos capas, en el destino
 
