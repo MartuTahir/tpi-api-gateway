@@ -133,17 +133,25 @@ Both routes preserve the full path and query, `Content-Type`, request body,
 `Authorization`, and `X-Assessment-Contract`. They stream request and response
 bodies without aggregation, have no retry, circuit breaker or cache, and always
 use the stable lane even while variants are enabled. The 300 s response idle
-window resets for each emitted body chunk or SSE heartbeat; there is no
-absolute stream duration cap. A failure after headers have been sent closes the
+window resets for each emitted body chunk or SSE heartbeat. A total deadline
+from admission through response completion limits Git transfers to 30 minutes
+and SSE transfers to 60 minutes by default, regardless of chunk activity.
+Expiry cancels the transfer and releases its semaphore permit. Revocation is
+checked once at admission; there are no per-chunk Redis reads. A failure after headers have been sent closes the
 stream because an already committed response cannot be replaced by a problem
 document.
 
 Special-route saturation returns `503` with `Retry-After` and
 `https://tpi.utn.frc/errors/service-overloaded`. A gateway-observed missing
-instance, connection refusal, or response-header timeout returns `503` with
+instance or connection refusal returns `503` with
 `Retry-After` and
 `https://tpi.utn.frc/errors/gateway-upstream-unavailable`. Upstream HTTP status
 codes, including service-owned `413` and `503` responses, pass through intact.
+Header, gateway idle and total deadlines use the existing gateway timeout
+mapping (`504`, `unexpected-error`) before commitment; after commitment they
+close the stream. Idle detection measures intervals between emitted buffers,
+so client backpressure can also consume the idle window. This is a known
+limitation; configure idle windows generously for slow clients.
 
 For all practical-challenge routes, outbound `X-Forwarded-For` contains one
 verified caller address. The resolver uses `X-Real-IP` only behind a configured
@@ -517,19 +525,22 @@ the ordinary bulkhead.
 | `GATEWAY_ASSESSMENT_GIT_MAX_CONCURRENT` | `gateway.assessment-transport.git-max-concurrent` | `50` |
 | `GATEWAY_ASSESSMENT_GIT_HEADER_TIMEOUT` | `gateway.assessment-transport.git-header-timeout` | `300s` (minimum `180s`) |
 | `GATEWAY_ASSESSMENT_GIT_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.git-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_GIT_MAX_DURATION` | `gateway.assessment-transport.git-max-duration` | `30m` |
 | `GATEWAY_ASSESSMENT_GIT_CONNECT_TIMEOUT` | `gateway.assessment-transport.git-connect-timeout` | `5s` |
 | `GATEWAY_ASSESSMENT_SSE_ENABLED` | `gateway.assessment-transport.sse-enabled` | `false` |
 | `GATEWAY_ASSESSMENT_SSE_PATH` | `gateway.assessment-transport.sse-path` | empty; no route is created |
 | `GATEWAY_ASSESSMENT_SSE_MAX_CONCURRENT` | `gateway.assessment-transport.sse-max-concurrent` | `50` |
 | `GATEWAY_ASSESSMENT_SSE_HEADER_TIMEOUT` | `gateway.assessment-transport.sse-header-timeout` | `300s` |
 | `GATEWAY_ASSESSMENT_SSE_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.sse-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_SSE_MAX_DURATION` | `gateway.assessment-transport.sse-max-duration` | `60m` |
 | `GATEWAY_ASSESSMENT_SSE_CONNECT_TIMEOUT` | `gateway.assessment-transport.sse-connect-timeout` | `5s` |
 | `GATEWAY_ASSESSMENT_OVERLOAD_RETRY_AFTER` | `gateway.assessment-transport.overload-retry-after` | `5s` |
 | `GATEWAY_ASSESSMENT_UNAVAILABLE_RETRY_AFTER` | `gateway.assessment-transport.unavailable-retry-after` | `10s` |
 
 The Git header timeout cannot be reduced below 180 seconds. The response idle
 timeouts reset on each streamed response chunk and do not set an absolute
-response duration. SSE requires a private path under
+response duration. The separate `git-max-duration` and `sse-max-duration`
+deadlines bound total transfer lifetime; both must be positive. SSE requires a private path under
 `/api/practical-challenge/assessment/`; that exact endpoint is intentionally
 unset until the LLM team agrees it.
 

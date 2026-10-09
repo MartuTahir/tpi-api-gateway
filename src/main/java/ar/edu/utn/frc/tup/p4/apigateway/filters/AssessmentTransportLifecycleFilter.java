@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportPro
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import io.netty.channel.ConnectTimeoutException;
+import io.netty.handler.timeout.ReadTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -18,14 +20,16 @@ import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.ResponseStatusException;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.netty.http.client.PrematureCloseException;
+import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.time.Duration;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Applies streaming response idle deadlines, maps upstream failures, and
@@ -42,6 +46,9 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
      * response body.
      */
     private static final int FILTER_ORDER = -2;
+
+    /** HTTP status used by gateway-owned transport deadlines. */
+    private static final int GATEWAY_TIMEOUT_STATUS = 504;
 
     /** Problem copy for upstream failures observed before response commitment. */
     private static final String UNAVAILABLE_TITLE = "Service temporarily unavailable";
@@ -78,12 +85,19 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         ServerHttpResponse decoratedResponse = new IdleTimeoutResponse(exchange.getResponse(), idleTimeout(profile));
         ServerWebExchange decoratedExchange = exchange.mutate().response(decoratedResponse).build();
         return chain.filter(decoratedExchange)
+                .timeout(maxDuration(profile), Mono.error(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
+                        "Assessment transfer total deadline exceeded")))
                 .onErrorResume(error -> handleTransportError(decoratedExchange, error))
                 .doFinally(signal -> releasePermit(decoratedExchange));
     }
 
     private Mono<Void> handleTransportError(ServerWebExchange exchange, Throwable error) {
         if (exchange.getResponse().isCommitted()) {
+            return Mono.error(error);
+        }
+        // NettyRoutingFilter reports header deadlines as 504; preserve that mapping.
+        // Our idle and total deadlines also use 504, never an upstream-outage 503.
+        if (error instanceof ResponseStatusException status && status.getStatusCode().value() == GATEWAY_TIMEOUT_STATUS) {
             return Mono.error(error);
         }
         if (!isUpstreamUnavailable(error)) {
@@ -107,16 +121,9 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
     private boolean isUpstreamUnavailable(Throwable error) {
         Throwable current = error;
         while (current != null) {
-            String className = current.getClass().getName();
-            String simpleName = current.getClass().getSimpleName();
             if (current instanceof ConnectException || current instanceof UnknownHostException
-                    || current instanceof TimeoutException
-                    || "NoAvailableServiceInstanceException".equals(simpleName)
-                    || "PrematureCloseException".equals(simpleName)
-                    || "ConnectTimeoutException".equals(simpleName)
-                    || "ReadTimeoutException".equals(simpleName)
-                    || "PoolAcquireTimeoutException".equals(simpleName)
-                    || "org.springframework.web.reactive.function.client.WebClientRequestException".equals(className)
+                    || current instanceof PrematureCloseException || current instanceof ConnectTimeoutException
+                    || current instanceof ReadTimeoutException || current instanceof PoolAcquireTimeoutException
                     || current instanceof NotFoundException) {
                 return true;
             }
@@ -146,6 +153,11 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
                 ? properties.gitResponseIdleTimeout() : properties.sseResponseIdleTimeout();
     }
 
+    private Duration maxDuration(String profile) {
+        return AssessmentTransportRoutes.GIT.equals(profile)
+                ? properties.gitMaxDuration() : properties.sseMaxDuration();
+    }
+
     /**
      * Returns the outer lifecycle filter position.
      *
@@ -171,14 +183,19 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
 
         @Override
         public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
-            return super.writeWith(Flux.from(body).timeout(timeout));
+            return super.writeWith(Flux.from(body).timeout(timeout, idleFailure()));
         }
 
         @Override
         public Mono<Void> writeAndFlushWith(Publisher<? extends Publisher<? extends DataBuffer>> body) {
-            Flux<Publisher<? extends DataBuffer>> guarded = Flux.from(body).timeout(timeout)
-                    .map(buffers -> Flux.from(buffers).timeout(timeout));
+            Flux<Publisher<? extends DataBuffer>> guarded = Flux.from(body).timeout(timeout, idleFailure())
+                    .map(buffers -> Flux.from(buffers).timeout(timeout, idleFailure()));
             return super.writeAndFlushWith(guarded);
+        }
+
+        private static <T> Flux<T> idleFailure() {
+            return Flux.error(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
+                    "Assessment response idle deadline exceeded"));
         }
     }
 }

@@ -9,6 +9,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -46,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @TestPropertySource(properties = {
         "gateway.assessment-transport.git-max-concurrent=1",
+        "gateway.assessment-transport.git-max-duration=5s",
+        "gateway.assessment-transport.sse-max-duration=5s",
         "gateway.assessment-transport.git-response-idle-timeout=3s",
         "gateway.assessment-transport.sse-enabled=true",
         "gateway.assessment-transport.sse-path=/api/practical-challenge/assessment/ai/events/**",
@@ -267,6 +271,43 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
             assertThat(UPSTREAM_REQUESTS).hasValue(2);
         } finally {
             keepOpen.countDown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"git", "sse"})
+    void continuous_chunks_cannot_outlive_the_total_deadline_and_the_permit_returns(String profile) throws Exception {
+        CountDownLatch stopWriting = new CountDownLatch(1);
+        RESPONSE_PLAN.set(exchange -> {
+            if (UPSTREAM_REQUESTS.get() > 1) {
+                sendOk(exchange);
+                return;
+            }
+            exchange.getResponseHeaders().set(HttpHeaders.CONTENT_TYPE,
+                    "sse".equals(profile) ? "text/event-stream" : "application/octet-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+                do {
+                    body.write("data: heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
+                    body.flush();
+                } while (!stopWriting.await(200, TimeUnit.MILLISECONDS));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IOException(exception);
+            }
+        });
+        StreamCapture capture = capture("git".equals(profile) ? startGitResponse() : startSseResponse());
+        try {
+            assertThat(capture.firstBuffer.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(capture.terminated.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(capture.body().split("heartbeat").length).isGreaterThan(3);
+            client.get().uri("git".equals(profile) ? GIT_PATH : SSE_PATH)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken())
+                    .exchange().expectStatus().isOk().expectBody(String.class).isEqualTo("ok");
+            assertThat(UPSTREAM_REQUESTS).hasValue(2);
+        } finally {
+            stopWriting.countDown();
+            capture.cancel();
         }
     }
 
