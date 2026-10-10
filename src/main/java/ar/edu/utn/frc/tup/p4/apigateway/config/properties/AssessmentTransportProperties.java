@@ -76,6 +76,10 @@ public record AssessmentTransportProperties(
         requirePositive(unavailableRetryAfter, "unavailable-retry-after");
         requirePositive(gitMaxDuration, "git-max-duration");
         requirePositive(sseMaxDuration, "sse-max-duration");
+        requireTotalDeadline(gitMaxDuration, gitHeaderTimeout, "git-max-duration", "git-header-timeout");
+        requireTotalDeadline(gitMaxDuration, gitResponseIdleTimeout, "git-max-duration", "git-response-idle-timeout");
+        requireTotalDeadline(sseMaxDuration, sseHeaderTimeout, "sse-max-duration", "sse-header-timeout");
+        requireTotalDeadline(sseMaxDuration, sseResponseIdleTimeout, "sse-max-duration", "sse-response-idle-timeout");
         ssePath = ssePath == null ? "" : ssePath.trim();
         if (sseEnabled && ssePath.isEmpty()) {
             throw new IllegalArgumentException(
@@ -88,6 +92,13 @@ public record AssessmentTransportProperties(
         if (!sseEnabled && !ssePath.isEmpty() && !isPrivateSsePath(ssePath)) {
             throw new IllegalArgumentException(
                     "gateway.assessment-transport.sse-path must be a private assessment path disjoint from Git");
+        }
+    }
+
+    private static void requireTotalDeadline(Duration total, Duration phase, String property, String phaseProperty) {
+        if (total.compareTo(phase) < 0) {
+            throw new IllegalArgumentException("gateway.assessment-transport." + property
+                    + " must be at least " + phaseProperty);
         }
     }
 

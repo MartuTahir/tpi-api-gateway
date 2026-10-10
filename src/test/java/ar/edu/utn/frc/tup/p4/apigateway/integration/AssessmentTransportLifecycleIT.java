@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.apigateway.integration;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import java.time.Duration;
+import static org.mockito.Mockito.doReturn;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
 import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
@@ -48,8 +52,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @TestPropertySource(properties = {
         "gateway.assessment-transport.git-max-concurrent=1",
-        "gateway.assessment-transport.git-max-duration=5s",
-        "gateway.assessment-transport.sse-max-duration=5s",
         "gateway.assessment-transport.git-response-idle-timeout=3s",
         "gateway.assessment-transport.sse-enabled=true",
         "gateway.assessment-transport.sse-path=/api/practical-challenge/assessment/ai/events/**",
@@ -58,6 +60,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 @Import(AssessmentTransportLifecycleIT.TransportProbeConfiguration.class)
 class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
+
+    @MockitoSpyBean
+    private AssessmentTransportProperties transportProperties;
 
     private static final String SERVICE_ID = "practical-challenge-service";
     private static final String GIT_PATH = "/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack";
@@ -87,6 +92,9 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
 
     @BeforeEach
     void resetUpstream() {
+        // Keep startup validation real; shorten only the lifecycle clock for fast stream tests.
+        doReturn(Duration.ofSeconds(5)).when(transportProperties).gitMaxDuration();
+        doReturn(Duration.ofSeconds(5)).when(transportProperties).sseMaxDuration();
         UPSTREAM_REQUESTS.set(0);
         RESPONSE_PLAN.set(AssessmentTransportLifecycleIT::sendOk);
         TRANSPORT_TERMINAL.set(null);

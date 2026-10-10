@@ -33,7 +33,7 @@ class AssessmentTransportLifecycleFilterTest {
             new AssessmentTransportProperties(1, Duration.ofSeconds(300), Duration.ofMillis(20),
                     Duration.ofSeconds(5), true, "/api/practical-challenge/assessment/ai/**", 1,
                     Duration.ofMillis(20), Duration.ofMillis(20), Duration.ofSeconds(5),
-                    Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofMillis(100), Duration.ofMillis(100)));
+                    Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofSeconds(300), Duration.ofSeconds(300)));
 
     @ParameterizedTest
     @MethodSource("upstreamFailures")
@@ -80,7 +80,8 @@ class AssessmentTransportLifecycleFilterTest {
 
     @Test
     void total_deadline_also_covers_waiting_for_headers() {
-        StepVerifier.create(filter.filter(exchange(), ignored -> Mono.never()))
+        StepVerifier.withVirtualTime(() -> filter.filter(exchange(), ignored -> Mono.never()))
+                .thenAwait(Duration.ofSeconds(300))
                 .expectErrorSatisfies(this::assertGatewayTimeout).verify();
     }
 

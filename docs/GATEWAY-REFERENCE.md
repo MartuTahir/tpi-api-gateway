@@ -543,7 +543,9 @@ the ordinary bulkhead.
 The Git header timeout cannot be reduced below 180 seconds. The response idle
 timeouts reset on each streamed response chunk and do not set an absolute
 response duration. The separate `git-max-duration` and `sse-max-duration`
-deadlines bound total transfer lifetime; both must be positive. SSE requires a private path under
+deadlines bound total transfer lifetime; each must be positive and at least
+as long as that profile's header and response idle timeouts. Invalid values
+fail startup with the conflicting property names. SSE requires a private path under
 `/api/practical-challenge/assessment/`; that exact endpoint is intentionally
 unset until the LLM team agrees it.
 
