@@ -361,7 +361,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
 - **No pueden llamar a otro micro directo** (R2): siempre por el Gateway.
-- Si necesitan **datos de `users-service` sin persona detrás**, necesitan un **token de servicio**: pedir `clientId` + `clientSecret` al equipo de Identidad (trámite manual y único), guardarlo en **variable de entorno, nunca en el repo**, y pedir los scopes puntuales del catálogo de §11.6. Si el scope que necesitan no existe, se agrega uno específico — **nunca** uno genérico de más alcance. **El request de token lleva un campo `audience` obligatorio** (`DEC-17`, §11.5) con el `serviceId` del destino al que van a pegarle: sin él no se emite token, y con uno equivocado el Gateway responde **403**.
+- Si necesitan **datos de `users-service` sin persona detrás**, necesitan un **token de servicio**: pedir `client_id` + `client_secret` al equipo de Identidad (trámite manual y único), guardarlos en **variables de entorno, nunca en el repo**, y pedir los scopes puntuales del catálogo de §11.6. La solicitud a `POST /api/users/public/auth/token` requiere `client_id`, `client_secret` y `grant_type: "client_credentials"`. Si el scope que necesitan no existe, se agrega uno específico — **nunca** uno genérico de más alcance. **El request de token lleva un campo `audience` obligatorio** (`DEC-17`, §11.5) con el `serviceId` del destino al que van a pegarle: sin él no se emite token, y con uno equivocado el Gateway responde **403**.
 - Su servicio **no queda expuesto** por registrarse en Eureka. Hasta que no esté en la allowlist, responde **404** a través del Gateway.
 
 #### 6.5.2 Pasos del lado del Gateway, una vez que respondieron
@@ -1479,8 +1479,7 @@ ratelimit/impl/PrincipalRateLimitKeyResolver.java
   "status":   401,
   "detail":   "La sesión ya no está activa. Iniciá sesión de nuevo.",
   "instance": "/api/users/me",
-  "request_id": "…",     // X-Request-Id, para poder cruzar con los logs
-  "traceId":   "…"
+  "request_id": "…"      // X-Request-Id, para poder cruzar con los logs
 }
 ```
 
