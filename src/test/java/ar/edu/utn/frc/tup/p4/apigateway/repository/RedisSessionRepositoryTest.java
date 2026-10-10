@@ -29,7 +29,7 @@ class RedisSessionRepositoryTest {
 
     private final ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
     private final ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-    private final RedisSessionRepository repository = new RedisSessionRepository(redis);
+    private final RedisSessionRepository repository = new RedisSessionRepository(redis, true);
 
     @BeforeEach
     void wire() {

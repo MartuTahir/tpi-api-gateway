@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.repository.impl;
 
 import ar.edu.utn.frc.tup.p4.apigateway.repository.SessionRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Repository;
@@ -28,20 +27,10 @@ public class RedisSessionRepository implements SessionRepository {
     private final boolean legacyFallbackEnabled;
 
     /**
-     * Creates a Redis-backed session repository.
-     *
-     * @param redisTemplate reactive Redis client
-     */
-    public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate) {
-        this(redisTemplate, true);
-    }
-
-    /**
      * Creates a repository with the configured migration switch.
      * @param redisTemplate reactive Redis client
      * @param legacyEnabled whether pre-2.1.0 sessions may use the legacy key
      */
-    @Autowired
     public RedisSessionRepository(ReactiveStringRedisTemplate redisTemplate,
             @Value("${gateway.session.legacy-fallback.enabled:true}") boolean legacyEnabled) {
         this.redis = redisTemplate;
