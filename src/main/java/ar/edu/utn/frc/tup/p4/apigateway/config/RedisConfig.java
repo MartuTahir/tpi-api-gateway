@@ -14,8 +14,8 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
  */
 // Boot auto-configures the ReactiveStringRedisTemplate; pinning the
 // serializer here is deliberate. The default is the same StringRedisSerializer
-// today, but relying on it is fragile across versions, and this is the single
-// place that makes the key name visible: the gateway reads `session:{userId}`.
+// today, but relying on it is fragile across versions. Session and assessment
+// repositories own their independent read-only key formats.
 @Configuration
 public class RedisConfig {
 

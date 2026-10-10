@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +13,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * Pipeline step 8 - @Order(70). Strips the five reserved identity headers,
+ * Pipeline step 8 - @Order(70). Strips the reserved identity headers,
  * then injects the set derived only from the validated Jwt — never from the
  * incoming request itself.
  */
@@ -26,7 +25,7 @@ import reactor.core.publisher.Mono;
 public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
     // THE ORDER OF THE TWO OPERATIONS IS PART OF THE CONTRACT:
-    //   1. FIRST strip the five reserved headers, wherever they came from.
+    //   1. FIRST strip the reserved headers, wherever they came from.
     //      ALWAYS - public routes included, where there is no token to inject.
     //   2. THEN inject the set derived ONLY from the validated Jwt.
     //
@@ -63,26 +62,36 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
             PrincipalContext principal = PrincipalContext.from(jwt);
             r.header(IdentityHeaders.PRINCIPAL_TYPE, principal.type().claim());
 
-            if (principal.type() == PrincipalType.USER) {
-                r.header(IdentityHeaders.USER_ID, principal.subject());
-                r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
-            } else {
-                r.header(IdentityHeaders.SERVICE_ID, principal.subject());
-                r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
-                // DEC-10 - on_behalf_of stays HERE, in the gateway's log.
-                // No X-On-Behalf-Of header is created: users-service does not
-                // parse the JWT (DEC-08), so this log is the ONLY record of it.
-                if (principal.onBehalfOf() != null) {
-                    LOG.info("ON_BEHALF_OF service={} actor={} path={}",
-                            principal.subject(), principal.onBehalfOf(),
-                            exchange.getRequest().getPath().value());
+            switch (principal.type()) {
+                case USER -> {
+                    r.header(IdentityHeaders.USER_ID, principal.subject());
+                    r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
+                    r.header(IdentityHeaders.SESSION_ID, principal.sid());
                 }
+                case SERVICE -> {
+                    r.header(IdentityHeaders.SERVICE_ID, principal.subject());
+                    r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
+                    // DEC-10 - on_behalf_of stays HERE, in the gateway's log.
+                    // No X-On-Behalf-Of header is created: users-service does not
+                    // parse the JWT (DEC-08), so this log is the ONLY record of it.
+                    if (principal.onBehalfOf() != null) {
+                        LOG.info("ON_BEHALF_OF service={} actor={} path={}",
+                                principal.subject(), principal.onBehalfOf(),
+                                exchange.getRequest().getPath().value());
+                    }
+                }
+                case ASSESSMENT -> {
+                    r.header(IdentityHeaders.ATTEMPT_ID, principal.attemptId());
+                    r.header(IdentityHeaders.ASSESSMENT_SCOPES,
+                            principal.assessmentScopesHeader());
+                }
+                default -> throw new IllegalStateException("Unsupported principal type");
             }
             // The original Authorization is NOT touched: forwarded as is (DEC-03).
             // Since the "Sesion en Cookies" cutover (decision 3), this only ever
-            // has something to forward for a service token: a person token is
-            // rejected unless it arrived via the fu_at cookie, which never
-            // populates Authorization on the incoming request in the first place.
+            // has something to forward for service and assessment tokens: a
+            // person token is rejected unless it arrived via the fu_at cookie,
+            // which never populates Authorization on the incoming request.
         }).build();
 
         return chain.filter(mutated);

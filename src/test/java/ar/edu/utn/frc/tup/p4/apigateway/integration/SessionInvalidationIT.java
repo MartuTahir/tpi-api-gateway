@@ -28,27 +28,27 @@ class SessionInvalidationIT extends AbstractGatewayTest {
     }
 
     @Test
-    void an_outdated_sid_gives_401_SESSION_SUPERSEDED() {
-        // DoD criterion #7. Valid signature and exp, but another device won.
+    void a_closed_sid_gives_401_SESSION_CLOSED_while_another_session_exists() {
+        // Valid signature and exp, but this exact session no longer exists.
         UUID u = UUID.randomUUID();
-        seedSession(redis, u, "sid-B");
+        redis.opsForValue().set("session:" + u + ":sid-B", "{}").block();
 
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(u, "sid-A"))
                 .exchange().expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/session-superseded"));
+                                .endsWith("/session-closed"));
     }
 
     /**
      * The mirror of the test above, and the one that was missing: the SAME
-     * superseded cookie, on a PUBLIC route, must pass.
+     * closed cookie, on a PUBLIC route, must pass.
      *
      * <p>The browser attaches {@code fu_at} to {@code /api/*}/public/**} merely
      * because it shares the origin — not by the frontend's choice, as it used
      * to be when the token travelled in a header. So the cookie of an already
-     * superseded session arrives at the very endpoint that exists to CREATE a
+     * closed session arrives at the very endpoint that exists to CREATE a
      * new one, and rejecting it locks the person out of logging back in: the
      * only way forward is the request the guard is refusing.
      *
@@ -63,7 +63,7 @@ class SessionInvalidationIT extends AbstractGatewayTest {
      * the complete pipeline, which is the only place the bug was visible.
      */
     @Test
-    void a_PUBLIC_route_passes_WITH_a_superseded_cookie() {
+    void a_PUBLIC_route_passes_WITH_a_closed_cookie() {
         UUID u = UUID.randomUUID();
         seedSession(redis, u, "sid-B");
 

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentTokenShapeValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Pipeline step 5 - @Order(4).
+ * Pipeline step 5 - @Order(40).
  *
  * Defence in depth. It checks the SHAPE of the token, not the permission:
  * this is NOT authorizing by role (R3). There is no comparison against ADMIN,
@@ -83,8 +84,8 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
     }
 
     /**
-     * Post-cutover channel policy: person via cookie, service via header, and a
-     * service token without the MS role is rejected (Spec decision 3).
+     * Checks each principal's token shape and bearer channel. Assessment shape
+     * is shared with the pre-routing revocation guard.
      * @param jwt      validated JWT carried by the security context.
      * @param exchange current exchange; provides the bearer channel.
      * @return rejection reason, or {@code null} when the token is well formed.
@@ -102,31 +103,48 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
             return "type-unknown";
         }
 
+        CookieOrHeaderBearerConverter.Channel channel =
+                exchange.getAttribute(CookieOrHeaderBearerConverter.ATTR_CHANNEL);
+        return switch (principalType) {
+            case ASSESSMENT -> {
+                AssessmentTokenShapeValidator.Result result =
+                        AssessmentTokenShapeValidator.validate(jwt, channel);
+                yield result.valid() ? null : result.reason();
+            }
+            case USER -> checkUserShape(jwt, channel);
+            case SERVICE -> checkServiceShape(jwt, channel);
+        };
+    }
+
+    private String checkUserShape(Jwt jwt, CookieOrHeaderBearerConverter.Channel channel) {
         if (jwt.getSubject() == null || jwt.getSubject().isBlank()) {
             return "claim-missing-sub";
         }
-
         List<String> roles = jwt.getClaimAsStringList("roles");
         if (roles == null || roles.isEmpty()) {
             return "claim-missing-roles";
         }
-
-        // A service token WITHOUT the MS role is not a service token.
-        if (principalType == PrincipalType.SERVICE && !roles.contains("MS")) {
-            return "service-without-MS";
-        }
-
-        CookieOrHeaderBearerConverter.Channel channel =
-                exchange.getAttribute(CookieOrHeaderBearerConverter.ATTR_CHANNEL);
-        if (principalType == PrincipalType.USER
-                && channel != CookieOrHeaderBearerConverter.Channel.COOKIE) {
+        if (channel != CookieOrHeaderBearerConverter.Channel.COOKIE) {
             return "person-via-header";
         }
-        if (principalType == PrincipalType.SERVICE
-                && channel != CookieOrHeaderBearerConverter.Channel.HEADER) {
+        return null;
+    }
+
+    private String checkServiceShape(Jwt jwt, CookieOrHeaderBearerConverter.Channel channel) {
+        if (jwt.getSubject() == null || jwt.getSubject().isBlank()) {
+            return "claim-missing-sub";
+        }
+        List<String> roles = jwt.getClaimAsStringList("roles");
+        if (roles == null || roles.isEmpty()) {
+            return "claim-missing-roles";
+        }
+        // A service token WITHOUT the MS role is not a service token.
+        if (!roles.contains("MS")) {
+            return "service-without-MS";
+        }
+        if (channel != CookieOrHeaderBearerConverter.Channel.HEADER) {
             return "service-via-cookie";
         }
-
         return null;
     }
 

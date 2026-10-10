@@ -34,13 +34,19 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenFor(real))
                 .header(IdentityHeaders.USER_ID, attacker.toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
+                .header(IdentityHeaders.ASSESSMENT_SCOPES, "assessment.submit")
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isEqualTo(real.toString());
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isEqualTo("STUDENT");
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isEqualTo("user");
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isEqualTo("sid-1");
+        assertThat(received.getHeader(IdentityHeaders.ATTEMPT_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ASSESSMENT_SCOPES)).isNull();
     }
 
     @Test
@@ -52,12 +58,18 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         client.post().uri("/api/users/public/auth/login")
                 .header(IdentityHeaders.USER_ID, UUID.randomUUID().toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.SESSION_ID, "forged-session")
+                .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
+                .header(IdentityHeaders.ASSESSMENT_SCOPES, "assessment.submit")
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isNull();
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ATTEMPT_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ASSESSMENT_SCOPES)).isNull();
     }
 
     @Test
@@ -66,6 +78,8 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " + TokenFactory.service(
                         "cursos-service", "users-service", "users.profile.read"))
+                .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
+                .header(IdentityHeaders.ASSESSMENT_SCOPES, "assessment.submit")
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
@@ -76,6 +90,9 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .isEqualTo("MS,users.profile.read");
         // A service token carries no person headers.
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ATTEMPT_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ASSESSMENT_SCOPES)).isNull();
     }
 
     /**

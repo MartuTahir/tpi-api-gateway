@@ -10,10 +10,11 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
 /**
- * v5 - single session. It is the gateway's ONLY Redis read, and it only
- * applies to {@code type: user}: service tokens carry no {@code sid}.
+ * Validates one of a user's concurrent sessions. This session lookup only
+ * applies to {@code type: user}: other principal types carry no {@code sid}.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class SessionValidator {
 
     // It is NOT an OAuth2TokenValidator, and it CANNOT be one. That interface
@@ -38,7 +39,7 @@ public class SessionValidator {
     // nothing.
 
     /** The decision, already translated. The filter maps it to a response. */
-    public enum Decision { VALID, SUPERSEDED, CLOSED, UNVERIFIABLE }
+    public enum Decision { VALID, CLOSED, UNVERIFIABLE }
 
     /** Logger for the rejected-token reasons. */
     private static final Logger LOG = LoggerFactory.getLogger(SessionValidator.class);
@@ -66,7 +67,7 @@ public class SessionValidator {
     @SuppressWarnings("PMD.InvalidLogMessageFormat")
     public Mono<Decision> verify(Jwt jwt) {
         if (!PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
-            return Mono.just(Decision.VALID);   // a service token carries no sid
+            return Mono.just(Decision.VALID);   // non-user principals carry no sid
         }
 
         String sidToken = jwt.getClaimAsString("sid");
@@ -75,12 +76,9 @@ public class SessionValidator {
             return Mono.just(Decision.CLOSED);
         }
 
-        return sessions.findSid(jwt.getSubject()).map(status -> switch (status) {
-            case SessionState.Active v when v.sid().equals(sidToken) -> Decision.VALID;
-            case SessionState.Active v -> {
-                LOG.warn("JWT_REJECTED reason=session-superseded sub={}", jwt.getSubject());
-                yield Decision.SUPERSEDED;
-            }
+        return sessions.findSession(jwt.getSubject(), sidToken).map(status -> switch (status) {
+            // The lookup is by exact sid, so an Active answer is always this token's session.
+            case SessionState.Active ignored -> Decision.VALID;
             case SessionState.Absent ignored -> {
                 LOG.warn("JWT_REJECTED reason=session-closed sub={}", jwt.getSubject());
                 yield Decision.CLOSED;

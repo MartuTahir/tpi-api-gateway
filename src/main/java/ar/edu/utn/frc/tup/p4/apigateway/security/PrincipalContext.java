@@ -14,7 +14,7 @@ import java.util.stream.Stream;
  * out as a header is derived from here and only from here — never from an
  * incoming header.
  *
- * @param type                    the principal type (user or service)
+ * @param type                    the principal type
  * @param subject                 the subject identifier
  * @param roles                   the claimed roles
  * @param scopes                  the claimed scopes
@@ -23,6 +23,7 @@ import java.util.stream.Stream;
  * @param passwordChangeRequired  whether a password change is pending (users only)
  * @param onboardingPending       whether onboarding is pending (users only)
  * @param onBehalfOf              the original requester for service tokens
+ * @param attemptId               the attempt identifier for assessment tokens
  */
 // The javadoc here needs one @param per component or dependency, which
 // Checkstyle requires and PMD then counts as an oversized comment. Suppressed
@@ -31,7 +32,7 @@ import java.util.stream.Stream;
 public record PrincipalContext(PrincipalType type, String subject, List<String> roles,
                                List<String> scopes, String sid, String accountStatus,
                                Boolean passwordChangeRequired, Boolean onboardingPending,
-                               String onBehalfOf) {
+                               String onBehalfOf, String attemptId) {
 
     /**
      * Builds a principal context from an already validated JWT.
@@ -41,19 +42,34 @@ public record PrincipalContext(PrincipalType type, String subject, List<String> 
      */
     public static PrincipalContext from(Jwt jwt) {
         PrincipalType type = PrincipalType.from(jwt.getClaimAsString("type"));
+        return switch (type) {
+            case USER -> personContext(jwt, type);
+            case SERVICE -> serviceContext(jwt, type);
+            case ASSESSMENT -> assessmentContext(jwt, type);
+        };
+    }
+
+    private static PrincipalContext personContext(Jwt jwt, PrincipalType type) {
         List<String> roles = normalize(jwt.getClaimAsStringList("roles"));
+        return new PrincipalContext(type, jwt.getSubject(), roles, List.of(),
+                jwt.getClaimAsString("sid"), jwt.getClaimAsString("est"),
+                booleanClaim(jwt, "pwd"), booleanClaim(jwt, "onb"), null, null);
+    }
 
-        if (type == PrincipalType.USER) {
-            return new PrincipalContext(type, jwt.getSubject(), roles, List.of(),
-                    jwt.getClaimAsString("sid"), jwt.getClaimAsString("est"),
-                    booleanClaim(jwt, "pwd"), booleanClaim(jwt, "onb"), null);
-        }
+    private static PrincipalContext serviceContext(Jwt jwt, PrincipalType type) {
+        List<String> roles = normalize(jwt.getClaimAsStringList("roles"));
+        return new PrincipalContext(type, jwt.getSubject(), roles, scopes(jwt),
+                null, null, null, null, jwt.getClaimAsString("on_behalf_of"), null);
+    }
 
-        List<String> scopes = normalize(Arrays.asList(
+    private static PrincipalContext assessmentContext(Jwt jwt, PrincipalType type) {
+        return new PrincipalContext(type, jwt.getSubject(), List.of(), scopes(jwt),
+                null, null, null, null, null, jwt.getClaimAsString("aid"));
+    }
+
+    private static List<String> scopes(Jwt jwt) {
+        return normalize(Arrays.asList(
                 Optional.ofNullable(jwt.getClaimAsString("scope")).orElse("").split("[\\s,]+")));
-
-        return new PrincipalContext(type, jwt.getSubject(), roles, scopes,
-                null, null, null, null, jwt.getClaimAsString("on_behalf_of"));
     }
 
     /** DEC-05: comma with no space, no empties, no duplicates, no trailing comma. */
@@ -67,6 +83,11 @@ public record PrincipalContext(PrincipalType type, String subject, List<String> 
                 .distinct()
                 .reduce((a, b) -> a + "," + b)
                 .orElse("");
+    }
+
+    /** Assessment scopes only, in stable CSV form without roles. */
+    public String assessmentScopesHeader() {
+        return String.join(",", scopes);
     }
 
     /**

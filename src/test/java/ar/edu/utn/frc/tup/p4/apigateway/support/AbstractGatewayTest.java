@@ -23,9 +23,8 @@ import java.util.concurrent.TimeUnit;
  *  - a MockWebServer serving the JWKS with TokenFactory's key;
  *  - a MockWebServer acting as the destination microservice and RECORDING
  *    what it receives, so assertions can be made on the injected headers;
- *  - real Redis, because the single session and the fail-mode of DEC-01
- *    cannot be simulated with a mock without losing exactly what is meant to
- *    be tested.
+ *  - real Redis, because session and assessment lookups and their fail-closed
+ *    behavior cannot be simulated with a mock without losing what is tested.
  *
  * SINGLETON PATTERN, deliberate: the three resources are started ONCE for the
  * whole JVM and are not shut down when each class finishes.
@@ -104,7 +103,7 @@ public abstract class AbstractGatewayTest {
     }
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry r) {
+    public static void properties(DynamicPropertyRegistry r) {
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
 
@@ -135,10 +134,21 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
-        r.add("gateway.routing.allowlist", () -> "users-service,cursos-service");
+        r.add("gateway.routing.allowlist",
+                () -> "users-service,cursos-service,practical-challenge-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
+    }
+
+    /**
+     * Registers the shared downstream instance for assessment tests without a specialized upstream.
+     *
+     * @param registry dynamic test properties
+     */
+    public static void practicalChallengeProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
+                () -> "http://localhost:" + DESTINATION.getPort());
     }
 
     /**
@@ -175,7 +185,7 @@ public abstract class AbstractGatewayTest {
     // nothing.
     //
     // The `sid` must be THE SAME as the token's `sid` claim, or SessionGuard
-    // rejects it with session-superseded, which is exactly what these tests
+    // rejects it with session-closed, which is exactly what these tests
     // are not testing.
     // -----------------------------------------------------------------------
 

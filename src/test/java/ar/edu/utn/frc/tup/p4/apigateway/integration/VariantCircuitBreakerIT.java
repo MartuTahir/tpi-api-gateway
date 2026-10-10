@@ -10,7 +10,10 @@ import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -32,12 +35,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * broken variant opens the lane for the other developers' variants too. It
  * never affects the stable traffic.
  */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class VariantCircuitBreakerIT extends VariantGatewayTest {
 
-    // The breaker evaluates after min(minimumNumberOfCalls=100, window=20) = 20
-    // calls. Every GET is retried once, so each request is 2 breaker calls and
-    // 20 requests are enough to fill the window twice over.
-    private static final int FILL_REQUESTS = 20;
+    // A cached context can contain a breaker first created through the registry
+    // with its default 100-call minimum. Fill that budget too, so this assertion
+    // remains valid regardless of which integration suite initialized the breaker.
+    private static final int FILL_REQUESTS = 110;
 
     @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
@@ -78,6 +82,7 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     }
 
     @Test
+    @Order(1)
     void p1_A_BROKEN_variant_opens_ONLY_its_lane_and_the_stable_traffic_keeps_flowing() {
         fillTheVariantLaneWithFailures();
 
@@ -96,6 +101,7 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     }
 
     @Test
+    @Order(2)
     void the_variant_lane_breaker_is_shared_by_EVERY_variant_of_the_service() {
         fillTheVariantLaneWithFailures();
 
@@ -115,6 +121,7 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     }
 
     @Test
+    @Order(3)
     void an_allowlisted_hint_that_matches_NOTHING_uses_the_variant_lane() {
         // No need to fill anything: the unmatched hint is served by the stable
         // instance through the variant lane, so it still succeeds.
@@ -123,6 +130,7 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
     }
 
     @Test
+    @Order(4)
     void a_variant_answering_500_does_not_open_the_lane_and_the_status_reaches_the_caller() {
         BROKEN.setDispatcher(new Dispatcher() {
             @Override
@@ -130,6 +138,8 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
                 return new MockResponse().setResponseCode(500);
             }
         });
+        // A preceding timeout test can complete its cancellation asynchronously.
+        circuitBreakerRegistry.circuitBreaker("users-service.variant").reset();
         for (int i = 0; i < FILL_REQUESTS; i++) {
             ping("broken").expectStatus().isEqualTo(500);
         }
@@ -139,8 +149,10 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
                 .isEqualTo(CircuitBreaker.State.CLOSED);
     }
 
+    // Keep this last because the delayed MockWebServer response may outlive the gateway timeout.
     @Test
-    void the_variant_lane_waits_longer_than_the_stable_time_limit() {
+    @Order(5)
+    void the_variant_lane_has_its_own_default_deadline() {
         BROKEN.setDispatcher(new Dispatcher() {
             @Override
             public MockResponse dispatch(RecordedRequest request) {
@@ -149,8 +161,11 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
             }
         });
 
-        // 4 s is above the stable time limit (3 s) and far below the lane limit (28 s).
-        ping("broken").expectStatus().isOk();
+        // Four seconds exceeds the stable deadline but remains inside the
+        // variant lane's default 28 s budget, including its route-local timeout.
+        ping("broken").expectStatus().isOk().expectBody(String.class).isEqualTo("slow");
+        assertThat(circuitBreakerRegistry.circuitBreaker("users-service.variant").getMetrics()
+                .getNumberOfFailedCalls()).isZero();
     }
 
 }

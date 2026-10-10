@@ -72,7 +72,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         }
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
         if (jwt == null || !PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
-            return chain.filter(exchange);   // service: no status to look at
+            return chain.filter(exchange);   // non-user principals have no account state
         }
 
         String est = jwt.getClaimAsString("est");

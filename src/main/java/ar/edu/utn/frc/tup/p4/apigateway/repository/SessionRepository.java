@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.repository;
 import reactor.core.publisher.Mono;
 
 /**
- * Reads the session id that is currently active for a user.
+ * Checks whether a specific user session is currently active.
  */
 public interface SessionRepository {
 
@@ -28,10 +28,11 @@ public interface SessionRepository {
     }
 
     /**
-     * Looks up the active session id of the user.
+     * Looks up one active session of the user.
      *
      * @param userId the id of the user whose session is looked up
+     * @param sid the session id carried by the access token
      * @return the session state, never {@code null}
      */
-    Mono<SessionState> findSid(String userId);
+    Mono<SessionState> findSession(String userId, String sid);
 }

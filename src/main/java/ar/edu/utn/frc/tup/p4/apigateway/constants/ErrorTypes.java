@@ -18,11 +18,11 @@ public final class ErrorTypes {
     /** The token is valid but does not have the required permission. */
     public static final URI ACCESS_DENIED = URI.create(BASE + "access-denied");
 
-    /** The single session was closed by logout or a password change. */
+    /** The session was closed: logout, remote close or password change. */
     public static final URI SESSION_CLOSED = URI.create(BASE + "session-closed");
 
-    /** Another device signed in with this account. */
-    public static final URI SESSION_SUPERSEDED = URI.create(BASE + "session-superseded");
+    /** The assessment attempt has no active revocation key. */
+    public static final URI ASSESSMENT_REVOKED = URI.create(BASE + "assessment-revoked");
 
     /** The aud claim does not match the destination service. */
     public static final URI INVALID_AUDIENCE = URI.create(BASE + "invalid-audience");
@@ -38,6 +38,12 @@ public final class ErrorTypes {
 
     /** Redis or a downstream service is not responding. */
     public static final URI SERVICE_UNAVAILABLE = URI.create(BASE + "service-unavailable");
+
+    /** A special streaming lane has no free transfer permits. */
+    public static final URI SERVICE_OVERLOADED = URI.create(BASE + "service-overloaded");
+
+    /** A configured special-route upstream could not be reached by the gateway. */
+    public static final URI GATEWAY_UPSTREAM_UNAVAILABLE = URI.create(BASE + "gateway-upstream-unavailable");
 
     /** No route matches the requested path. */
     public static final URI ROUTE_NOT_FOUND = URI.create(BASE + "route-not-found");

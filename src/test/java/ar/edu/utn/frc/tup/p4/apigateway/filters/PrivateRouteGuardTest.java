@@ -32,14 +32,19 @@ class PrivateRouteGuardTest {
     }
 
     private HttpStatus run(Jwt token) {
+        return run(token, CookieOrHeaderBearerConverter.Channel.COOKIE);
+    }
+
+    private HttpStatus run(Jwt token, CookieOrHeaderBearerConverter.Channel channel) {
         var ex = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me").build());
         // Decision 3 ("Sesion en Cookies"): checkShape() now requires type=user
         // to go by cookie. This test does not go through the real converter, so
         // the channel has to be marked by hand - otherwise EVERY person token,
         // no matter how well formed, would be rejected as "person-via-header"
         // and these tests would stop testing what they say.
-        ex.getAttributes().put(CookieOrHeaderBearerConverter.ATTR_CHANNEL,
-                CookieOrHeaderBearerConverter.Channel.COOKIE);
+        if (channel != null) {
+            ex.getAttributes().put(CookieOrHeaderBearerConverter.ATTR_CHANNEL, channel);
+        }
         Mono<Void> result = guard.filter(ex, e -> Mono.empty());
         if (token != null) {
             // Two-arg constructor: it is the ONLY one that leaves the token
@@ -98,5 +103,30 @@ class PrivateRouteGuardTest {
                 .claim("onb", false).build();
 
         assertThat(run(admin)).isEqualTo(run(student)).isNull();
+    }
+
+    @Test
+    void assessment_without_roles_via_header_passes() {
+        Jwt token = assessmentJwt().build();
+        assertThat(run(token, CookieOrHeaderBearerConverter.Channel.HEADER)).isNull();
+    }
+
+    @Test
+    void assessment_via_cookie_is_rejected() {
+        assertThat(run(assessmentJwt().build(), CookieOrHeaderBearerConverter.Channel.COOKIE))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void assessment_without_channel_is_rejected() {
+        assertThat(run(assessmentJwt().build(), null)).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    private Jwt.Builder assessmentJwt() {
+        return jwt().claim("type", "assessment")
+                .claim("aid", "a3f1c2e4-77c1-4bd9-a11a-f1aaf1b2c3d4")
+                .claim("scope", "assessment.git assessment.ai")
+                .claim("aud", "practical-challenge-service")
+                .claim("jti", "assessment-jti");
     }
 }

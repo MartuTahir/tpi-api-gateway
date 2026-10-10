@@ -55,12 +55,12 @@
 | R7 | El path **no se reescribe**: el backend recibe exactamente el mismo path que entró. | Gateway §04 |
 | R8 | Lo asincrónico (Kafka) **nunca** pasa por el Gateway. El Gateway solo rutea tráfico HTTP síncrono. | Flujos §01 · PDF §1.1 |
 | R9 | `fetch-registry=true` **solo** en el Gateway. Los microservicios comunes van con `false`. | Gateway §10 |
-| R10 | El Gateway hace **exactamente una** lectura a Redis por request de persona (validación de `sid`). Nunca escribe. Nunca lee otra cosa. | Gateway §03 p.1, §05.1 · users-service §04.1 |
+| R10 | The Gateway reads Redis only for person sessions and assessment revocation. It performs no Redis writes. Person-session reads may use their configured cache; assessment state is read once per request without caching. | Gateway §03 p.1, §05.1 · users-service §04.1 · issue #48 |
 
 ### 1.3 Lo que el Gateway NO hace (lista cerrada)
 
 - ❌ No autoriza por rol (ni `ADMIN`/`PROFESSOR`/`STUDENT`, ni `MS`).
-- ❌ No valida el **value** del `scope` (solo lo propaga; validarlo es capa 2 del destino).
+- ❌ No authorizes scopes by route or business rule. Assessment tokens are shape-checked against their closed scope vocabulary; destinations enforce scope permissions.
 - ❌ No conoce entidades de negocio, ni base de datos relacional.
 - ❌ No escribe en Redis.
 - ❌ No reescribe paths (sin `RewritePath` por defecto).
@@ -118,7 +118,7 @@ Spring Cloud      2025.1.3  "Oakwood"   ← ver TODO-01
 | `org.springframework.cloud:spring-cloud-starter-netflix-eureka-client` | Registro + `fetch-registry` para resolver `lb://`. | Gateway §10 |
 | `org.springframework.cloud:spring-cloud-starter-loadbalancer` | Requerido por el discovery locator para resolver `lb://`. (Suele venir transitivo del starter de Eureka; declararlo explícito.) | derivado de R6/R7 |
 | `org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j` | Circuit breaker + bulkhead + retry por `serviceId`. | Gateway §08 |
-| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | **Solo** la lectura de `session:{userId}`. Reactive porque el stack es WebFlux: un cliente bloqueante en el filtro de Security bloquea el event loop. | Gateway §03 p.1 · users-service §04.1 |
+| `org.springframework.boot:spring-boot-starter-data-redis-reactive` | Lectura reactiva de `session:{userId}:{sid}` y de `assessment:<aid>`; assessment state is uncached and read once per request. Reactive because the stack is WebFlux: a blocking client in a security filter blocks the event loop. | Gateway §03 p.1 · users-service §04.1 · issue #48 |
 | `org.springframework.boot:spring-boot-starter-actuator` | Health liveness/readiness (los usa Eureka), métricas. | Gateway §09, §10 |
 | `io.micrometer:micrometer-registry-prometheus` | Endpoint `/actuator/prometheus`. | Gateway §09 |
 | `io.micrometer:micrometer-tracing-bridge-otel` | W3C Trace Context (`traceparent`) + trace id en el MDC. | Gateway §03 p.2, §06 |
@@ -164,14 +164,15 @@ api-gateway/
     │   │   │   └── PrincipalContextFactory.java     # Jwt -> PrincipalContext
     │   │   │
     │   │   ├── filters/                             # los 7 GlobalFilter (el paso 1 es Spring Security)
-    │   │   │   ├── CorrelationIdFilter.java         # @Order(1)
-    │   │   │   ├── LoggingFilter.java               # @Order(2)
-    │   │   │   ├── PublicRouteGuard.java            # @Order(3)
-    │   │   │   ├── PrivateRouteGuard.java           # @Order(4)
-    │   │   │   ├── AccountStateGuard.java           # @Order(5) · paso 6 · DEC-23 · no está en el manifiesto
-    │   │   │   ├── ServiceAudienceFilter.java       # @Order(6) · paso 7 · DEC-04 · no está en el manifiesto
-    │   │   │   ├── IdentityPropagationFilter.java   # @Order(7)
-    │   │   │   └── RateLimitFilter.java             # @Order(8) · condicional
+    │   │   │   ├── AssessmentRevocationGuard.java   # WebFilter @Order(5)
+    │   │   │   ├── CorrelationIdFilter.java         # GlobalFilter @Order(10)
+    │   │   │   ├── LoggingFilter.java               # GlobalFilter @Order(20)
+    │   │   │   ├── PublicRouteGuard.java            # GlobalFilter @Order(30)
+    │   │   │   ├── PrivateRouteGuard.java           # GlobalFilter @Order(40)
+    │   │   │   ├── AccountStateGuard.java           # GlobalFilter @Order(50)
+    │   │   │   ├── ServiceAudienceFilter.java       # GlobalFilter @Order(60)
+    │   │   │   ├── IdentityPropagationFilter.java   # GlobalFilter @Order(70)
+    │   │   │   └── RateLimitFilter.java             # GlobalFilter @Order(80)
     │   │   │
     │   │   ├── ratelimit/
     │   │   │   ├── RateLimitKeyResolver.java        # interfaz (contrato)
@@ -355,7 +356,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 
 **Además, avisarles a ellos** (no es algo que te tengan que responder, es lo que tienen que saber):
 
-- **Van a recibir estos headers ya validados** y pueden confiar en ellos: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `traceparent`, `X-Request-Id`. Formato exacto en §10.1b.
+- **They receive these validated headers** and may trust them: `X-Principal-Type`, `X-User-Id`/`X-Service-Id`, `X-User-Roles`/`X-Service-Scopes`, `X-Session-Id`, `X-Attempt-Id`, `X-Assessment-Scopes`, `traceparent`, and `X-Request-Id`. Format is specified in §10.1b.
 - **La autorización por rol es de ellos**, no del Gateway (R3): `@PreAuthorize` en sus controllers, capa 1 + capa 2 (§11.2).
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
@@ -455,7 +456,10 @@ spring:
             - X-User-Id
             - X-Service-Id
             - X-User-Roles
+            - X-Session-Id
             - X-Service-Scopes
+            - X-Attempt-Id
+            - X-Assessment-Scopes
 
   security:
     oauth2:
@@ -478,7 +482,7 @@ spring:
   data:
     redis:
       # Única infraestructura de status que toca el Gateway: lectura de
-      # session:{userId} for the single session (v5). It never writes.
+      # session:{userId}:{sid} for the user's concurrent sessions. It never writes.
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 500ms
@@ -515,11 +519,15 @@ gateway:
   jwt:
     expected-issuer: users-service     # DEC-07 · se valida siempre (DEC-44)
 
-  # DEC-25 · caché local de session:{userId}. TTL corto a propósito:
+  # DEC-25 · caché local de session:{userId}:{sid}. TTL corto a propósito:
   # redefine "invalidación inmediata" de 0 s a <=3 s (§9.1.2).
   session-cache:
     ttl: 3s
     max-size: 10000
+
+  assessment:
+    read-timeout: 2s
+    retry-after: 5s
 
   routing:
     # A typed mirror of the include-expression allowlist, for the guards
@@ -540,7 +548,10 @@ gateway:
       - X-User-Id
       - X-Service-Id
       - X-User-Roles
+      - X-Session-Id
       - X-Service-Scopes
+      - X-Attempt-Id
+      - X-Assessment-Scopes
 
   rate-limit:
     enabled: true
@@ -623,7 +634,7 @@ logging:
 
 ## 8. Contrato de token
 
-Dos tipos de token, ambos firmados **RS256** por el módulo `auth/` de `users-service`, ambos validados por el Gateway contra el **mismo JWKS**.
+The user, service, and assessment token types are all signed **RS256** by the `auth/` module in `users-service` and validated against the **same JWKS**.
 
 ### 8.1 Token de persona (`access`)
 
@@ -666,12 +677,49 @@ Dos tipos de token, ambos firmados **RS256** por el módulo `auth/` de `users-se
 | `exp` | Gateway | 401 si expiró |
 | `iss` | Gateway | 401 si `!= "users-service"` (**DEC-07**) |
 | `type` | Gateway | determina `X-Principal-Type` |
-| `sid` (solo `type: user`) | Gateway | compara contra `session:{sub}` en Redis; 401 si no coincide |
+| `sid` (solo `type: user`) | Gateway | exige la clave `session:{sub}:{sid}` en Redis; 401 `session-closed` si no existe |
 | `est` / `pwd` / `onb` (solo `type: user`) | Gateway | **403** fuera de `/api/users/**` si la cuenta no está habilitada (**DEC-23**, §9.6). **401** si faltan en un token de persona |
-| `aud` (solo `type: service`) | Gateway | **403** si no coincide con el `serviceId` destino resuelto (**DEC-04**, §8.5 y §9.7) |
-| `roles` | **microservicio destino** | el Gateway solo lo copia a un header |
-| `scope` | **microservicio destino** (capa 2) | el Gateway **solo lo propaga**, nunca valida su value |
+| `aud` (`type: service`) | Gateway | 403 if it does not match the resolved destination (**DEC-04**, §8.5 and §9.7) |
+| `aud` (`type: assessment`) | Gateway | 401 unless it is one nonblank string matching the resolved destination (issue #48) |
+| `aid`, `jti`, `iat`, `exp`, `scope` (`type: assessment`) | Gateway | Required shape; `aid` must be a canonical UUID, `exp` after `iat`, and `scope` from the assessment set |
+| `roles` | **microservicio destino** | el Gateway solo lo copia a un header; assessment roles are ignored |
+| `scope` | **microservicio destino** (capa 2) | The Gateway checks the assessment scope vocabulary and propagates it; destination services enforce permissions |
 | `on_behalf_of` | nadie autoriza con esto | metadato de trazabilidad — **ver §8.6** |
+
+### 8.2a Assessment principal (issue #48)
+
+Assessment tokens use the same RS256 key set and issuer as user and service
+tokens. They are accepted only through the `Authorization` header and do not
+require or propagate `roles`, `sid`, account-state claims, or `on_behalf_of`.
+
+```jsonc
+{
+  "iss": "users-service",
+  "sub": "student-id",
+  "type": "assessment",
+  "aid": "a3f1c2e4-77c1-4bd9-a11a-f1aaf1b2c3d4",
+  "scope": "assessment.ingest assessment.git",
+  "aud": "practical-challenge-service",
+  "jti": "attempt-token-id",
+  "iat": 1791540000,
+  "exp": 1791543600
+}
+```
+
+The gateway requires a non-blank `sub` and `jti`, canonical lowercase UUID
+`aid`, a non-blank string `aud`, `iat` and `exp` with `exp > iat`, and a
+non-empty scope set from `assessment.ingest`, `assessment.git`, `assessment.ai`,
+`assessment.submit`. A malformed required claim is 401. The gateway checks the
+destination audience after route resolution; an assessment audience mismatch
+is 401. The destination handles scope authorization and attempt eligibility.
+
+For every private assessment request the gateway performs an uncached reactive
+GET of `assessment:<aid>`. Key presence alone means the attempt is active; the
+gateway does not interpret the value or write the key. An absent key is 401
+`assessment-revoked`; Redis errors and timeouts are 503 `service-unavailable`
+with `Retry-After`. This check is a separate WebFilter at order 5, after
+`SessionGuard` (0) and before the GlobalFilter pipeline. Its read is not covered
+by route retry or circuit-breaker filters.
 
 ### 8.3 Rol `MS` — semántica exacta
 
@@ -719,30 +767,45 @@ El Gateway lo loguea siempre en `LoggingFilter` (§9.3) — con `DEC-10`, ese lo
 
 ---
 
-## 9. El pipeline de 7 filtros — que son 9
+## 9. Pipeline order
 
-Todo request atraviesa esta cadena, en este orden.
+Every request passes through the WebFilter admission stage and then through the
+GlobalFilter sequence. Their order values belong to separate WebFlux phases.
 
-> **Son 9 pasos, no 7.** El manifiesto §03 documenta 7. Se agregan dos, y los dos hay que reflejarlos de vuelta en el manifiesto:
->
-> - `AccountStateGuard` (§9.6) por **DEC-23** — el gate de cuenta sobre rutas de otros micros, que hoy `manifiesto-flujos` §11 dibuja como imposible.
-> - `ServiceAudienceFilter` (§9.7) por **DEC-04** — la validación de `aud`, que en los 7 originales no tenía dónde vivir.
->
-> **`AccountStateGuard` y `ServiceAudienceFilter` son mutuamente excluyentes** (uno solo mira `type: user`, el otro solo `type: service`), así que el orden relativo entre ellos es indiferente. Lo que **no** es indiferente es que ambos vayan después de la autenticación y antes de `IdentityPropagationFilter`.
+Pre-routing WebFilters run in this order:
 
-> **Advertencia lockeada del manifiesto (§03):** Spring Security y los `GlobalFilter` de Spring Cloud Gateway corren en **cadenas distintas** de WebFlux. El orden descripto acá es el **orden intencional**; el **orden efectivo se tiene que confirmar con pruebas de integración** antes de confiar en él (§15, `PipelineOrderIT`). No asumirlo por el orden declarado en código.
+| Component | Kind / order | Behavior |
+|---|---|---|
+| `SecurityConfig` | WebFilter / -100 | Validates JWT signature, issuer, and timestamps. |
+| `SessionGuard` | WebFilter / 0 | Checks user sessions; skips public and non-user principals. |
+| `AssessmentRevocationGuard` | WebFilter / 5 | Validates assessment shape and header channel, then reads the attempt key. |
+
+Assessment shape and revocation failures happen before correlation and logging
+GlobalFilters, so an early problem response has a generated request id only if
+the request already carried a valid one.
+
+The GlobalFilter sequence follows, in this order.
+
+The table below retains the original numbering used by the subsections after it;
+the two additional WebFilters above run before every GlobalFilter and do not
+take a slot in that sequence. `AccountStateGuard` applies to users, while
+`ServiceAudienceFilter` applies to service and assessment principals.
+
+Spring Security and the GlobalFilter chain are separate WebFlux phases. The
+effective order must be verified by integration tests (`PipelineOrderIT`), not
+inferred from annotations alone.
 
 | # | Componente | Mecanismo | Order |
 |---|---|---|---|
 | 1 | Autenticación | `SecurityWebFilterChain` (Spring Security) | cadena aparte |
-| 2 | `CorrelationIdFilter` | `GlobalFilter` | `@Order(1)` |
-| 3 | `LoggingFilter` | `GlobalFilter` | `@Order(2)` |
-| 4 | `PublicRouteGuard` | `GlobalFilter` | `@Order(3)` |
-| 5 | `PrivateRouteGuard` | `GlobalFilter` | `@Order(4)` |
-| 6 | `AccountStateGuard` **(DEC-23)** | `GlobalFilter` | `@Order(5)` |
-| 7 | `ServiceAudienceFilter` **(DEC-04)** | `GlobalFilter` | `@Order(6)` |
-| 8 | `IdentityPropagationFilter` | `GlobalFilter` | `@Order(7)` |
-| 9 | `RateLimitFilter` | `GlobalFilter` | `@Order(8)` · condicional |
+| 2 | `CorrelationIdFilter` | `GlobalFilter` | `@Order(10)` |
+| 3 | `LoggingFilter` | `GlobalFilter` | `@Order(20)` |
+| 4 | `PublicRouteGuard` | `GlobalFilter` | `@Order(30)` |
+| 5 | `PrivateRouteGuard` | `GlobalFilter` | `@Order(40)` |
+| 6 | `AccountStateGuard` **(DEC-23)** | `GlobalFilter` | `@Order(50)` |
+| 7 | `ServiceAudienceFilter` **(DEC-04)** | `GlobalFilter` | `@Order(60)` |
+| 8 | `IdentityPropagationFilter` | `GlobalFilter` | `@Order(70)` |
+| 9 | `RateLimitFilter` | `GlobalFilter` | `@Order(80)` · condicional |
 
 ---
 
@@ -762,9 +825,11 @@ Todo request atraviesa esta cadena, en este orden.
 1. **Firma RS256** contra la clave pública del JWKS, buscada por `kid` (§8.4). Algoritmo permitido: **solo `RS256`** — rechazar cualquier otro, incluido `none`.
 2. **`iss`** — debe ser exactamente `users-service` (**DEC-07**). Se valida **siempre** (**DEC-44**, §9.1.0), con un `JwtClaimValidator<String>` y **no** con `issuer-uri` (§7).
 3. **`exp`** (`JwtTimestampValidator`, con el skew por defecto).
-4. **(v5) `sid` contra Redis**, **solo para `type: user`**: lee `session:{sub}`; si el value no coincide con el claim `sid` → **401 sesión superada**. Es la **única lectura de Redis de todo el Gateway**. **No aplica** a `type: service`.
+4. **(v5) `sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent key (and a legacy fallback mismatch) returns 401 `session-closed`. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
 
-**`aud` no se valida acá**: no se puede, porque el destino todavía no está resuelto. Vive en `ServiceAudienceFilter` (§9.7, **DEC-04**).
+Service and assessment audience equality is checked after route resolution in
+`ServiceAudienceFilter` (§9.7, **DEC-04**). Assessment token shape requires a
+single non-blank audience earlier; a destination mismatch is 401.
 
 #### 9.1.0 Los claims nuevos y el orden de integración · **DEC-44**
 
@@ -860,7 +925,9 @@ Sin condicionales ni modos. Lo que sí hay que implementar es que el rechazo
 - Si `type == "user"`: `sessionRepository.findSid(userId)` → comparar con el claim `sid`.
 - El cliente Redis debe ser **reactivo** (`ReactiveStringRedisTemplate`): un cliente bloqueante acá bloquea el event loop de Netty.
 
-**Clave Redis:** `session:{userId}` → `sid`. Sin TTL propio. **El Gateway solo lee. Nunca escribe, nunca borra.**
+**Clave Redis:** `session:{userId}:{sid}` → metadatos de esa sesión (una por sesión concurrente). Con TTL propio, que fija users-service. **El Gateway solo lee. Nunca escribe, nunca borra.**
+
+> **Nota (sesiones concurrentes).** Las decisiones DEC-02, DEC-22 y DEC-25 y los INC de este documento se escribieron para el modelo de **sesión única** (`session:{userId}` con un solo `sid`). Se conservan como historia de por qué se decidió así. El comportamiento vigente es el de esta sección y de `GATEWAY-REFERENCE.md` §10: una clave por sesión y `session-superseded` ya no existe.
 
 #### 9.1.1 Fail-mode de la validación de `sid` — **DEC-01 + DEC-02**
 
@@ -868,17 +935,16 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 | Situación | Significado | Respuesta del Gateway |
 |---|---|---|
-| `session:{userId}` existe y **coincide** con el claim `sid` | sesión vigente | continúa el pipeline |
-| `session:{userId}` existe y **no coincide** | **sesión superada** por un login más nuevo en otro dispositivo | **401** · `type: session-superseded` |
-| `session:{userId}` **no existe** | **logout previo** — el logout de `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
+| `session:{userId}:{sid}` existe (o, solo para tokens previos al despliegue, `session:{userId}` coincide con el `sid`) | sesión vigente | continúa el pipeline |
+| ninguna de las dos existe | **logout previo**, **cierre remoto** desde otro dispositivo o cambio de contraseña — `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
 | Redis **no responde**: timeout, connection refused, pool agotado | falla de infraestructura | **503** + **`Retry-After`** · `type: session-store-unavailable` |
 
 **Reglas de implementación:**
 
 - El timeout de la operación es el de `spring.data.redis.timeout` (500 ms, §7). Si vence → **503**, nunca 401: un 401 le diría al frontend "volvé al login", que es la acción **equivocada** cuando el problema es que Redis está caído.
 - **Nunca fail-open.** Si Redis no responde, el Gateway **no** deja pasar el request validando solo firma + `exp`. El trade-off está aceptado explícitamente en `users-service` §04.1: *"la autenticación completa depende de que Redis esté arriba"*.
-- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|superseded|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
-- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras tres a `INFO`.
+- Emitir una **métrica separada** por cada rama (`gateway.session.check{result=match|closed|unavailable}`). Es lo que permite, durante la demo, distinguir en 5 segundos "Redis se cayó" de "todos perdieron la sesión".
+- Loguear la rama `unavailable` a nivel **`ERROR`** con el trace id; las otras a `INFO`.
 
 > **DEC-02 · El logout borra `session:{userId}`.** Los tres documentos decían cosas distintas (INC-02). El equipo cerró: **`auth/` borra la key en el logout.** Efecto secundario deseado: el logout ahora corta el access token **al instante**, sin esperar los ~10 min de `exp` — el costo de esa lectura a Redis ya está pagado por la sesión única.
 > **Consecuencia asumida:** si Redis se reinicia y pierde todo, cada request de persona ve "key ausente" y recibe 401 — indistinguible de un logout. Es aceptable porque el 503 solo cubre el caso en que Redis **no responde**, no el caso en que responde vacío. Documentarlo en el runbook operativo.
@@ -886,14 +952,14 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 ---
 
-#### 9.1.2 Caché local de `session:{userId}` · **DEC-25**
+#### 9.1.2 Caché local de `session:{userId}:{sid}` · **DEC-25**
 
 La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso contradice la justificación de `manifiesto-flujos` §05 (*"sin martillar Redis"*, INC-04), pero la contradicción **no es la que parece**:
 
 - **No es un problema de carga.** 120 usuarios concurrentes, aun a 10 req/s cada uno, son ~1.200 GET/s. Un Redis single-node hace del orden de 100.000 ops/s: está dos órdenes de magnitud lejos de ser cuello de botella. La frase del manifiesto está mal **por el motivo que da**, pero el diseño aguanta el pico de examen sin problema.
 - **Sí es un problema de disponibilidad.** Con `DEC-01` fail-closed, **Redis caído = plataforma caída**: `503` para toda persona. Antes de v5 eso no pasaba. Redis pasó a ser el SPOF más crítico del sistema.
 
-**Mitigación:** caché local en memoria del Gateway (Caffeine) de `session:{userId} → sid`, con **TTL de 3 segundos** y tamaño máximo acotado.
+**Mitigación:** caché local en memoria del Gateway (Caffeine) de `session:{userId}:{sid}`, con **TTL de 3 segundos** y tamaño máximo acotado.
 
 - Corta ~90 % de las lecturas bajo carga sostenida.
 - Da una ventana acotada en la que un hipo de Redis no dispara `503` a todo el mundo.
@@ -906,7 +972,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.2 Paso 2 — `CorrelationIdFilter` · `@Order(1)`
+### 9.2 Paso 2 — `CorrelationIdFilter` · `@Order(10)`
 
 **Responsabilidad:** correlación y tracing. Es el primer `GlobalFilter`.
 
@@ -927,7 +993,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.3 Paso 3 — `LoggingFilter` · `@Order(2)`
+### 9.3 Paso 3 — `LoggingFilter` · `@Order(20)`
 
 **Responsabilidad:** registrar el tráfico, con el trace id ya en el MDC.
 
@@ -943,7 +1009,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.4 Paso 4 — `PublicRouteGuard` · `@Order(3)`
+### 9.4 Paso 4 — `PublicRouteGuard` · `@Order(30)`
 
 **Responsabilidad:** **control de exposición, no de rol.** Protege contra que algo termine siendo público sin querer.
 
@@ -964,7 +1030,7 @@ La revisión v5 puso **una lectura a Redis por cada request de persona**. Eso co
 
 ---
 
-### 9.5 Paso 5 — `PrivateRouteGuard` · `@Order(4)`
+### 9.5 Paso 5 — `PrivateRouteGuard` · `@Order(40)`
 
 **Responsabilidad:** **defensa en profundidad** contra autenticación fallida silenciosa.
 
@@ -986,7 +1052,7 @@ Además valida la **coherencia mínima del token** antes de propagar:
 
 ---
 
-### 9.6 Paso 6 — `AccountStateGuard` · `@Order(5)` · **DEC-23 · no está en el manifiesto**
+### 9.6 Paso 6 — `AccountStateGuard` · `@Order(50)` · **DEC-23 · no está en el manifiesto**
 
 **Responsabilidad:** impedir que una persona con la cuenta **no habilitada** llegue a rutas de *otros* microservicios. Es el gate **grueso**; los tres gates finos siguen dentro de `users-service` (`DEC-14`).
 
@@ -1016,19 +1082,20 @@ Además valida la **coherencia mínima del token** antes de propagar:
 
 ---
 
-### 9.7 Paso 7 — `ServiceAudienceFilter` · `@Order(6)` · **DEC-04 · no está en el manifiesto**
+### 9.7 Paso 7 — `ServiceAudienceFilter` · `@Order(60)` · **DEC-04 · assessment in issue #48**
 
-**Responsabilidad:** rechazar un token de servicio emitido para **otro destino**. Evita que un token emitido para hablar con Cursos se reuse contra Usuarios.
+**Responsibility:** reject service or assessment tokens issued for another destination.
 
 **Contrato:**
 
-| Se aplica | **solo** cuando `type == "service"`. Para `type: user` y para rutas públicas, pasa sin hacer nada. |
+| Applies to | `type=service` and `type=assessment`; user tokens and public routes pass through. |
 |---|---|
-| Compara | el claim `aud` contra el **`serviceId` destino ya resuelto por el Gateway** |
-| Salida OK | continúa la cadena |
-| Salida error | **403** · `type: audience-mismatch` (no 401: el token es **auténtico**, simplemente no es para este destino) |
+| Compares | `aud` against the **destination service id resolved by the Gateway** |
+| Success | continues the chain |
+| Service audience error | **403** · `invalid-audience` |
+| Assessment shape or audience error | **401** · `not-authenticated` |
 
-**Por qué corre acá y no en Spring Security:** en `@Order(5)` la ruta ya está resuelta, así que el `serviceId` real está disponible en el exchange. En la cadena de Security no lo estaría (§8.5).
+**Why it runs here and not in Spring Security:** at order 60 the route is resolved, so the destination service id is available. Security runs earlier (§8.5).
 
 **Algoritmo:**
 
@@ -1037,27 +1104,27 @@ Además valida la **coherencia mínima del token** antes de propagar:
 Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
 // 2. destination serviceId: the host of the lb://USERS-SERVICE URI
 String targetServiceId = route.getUri().getHost().toLowerCase();   // "users-service"
-// 3. the token's aud (it may be a list: it only has to CONTAIN the destination)
+// 3. service audience may be a list; assessment audience must be a singleton
 List<String> aud = jwt.getAudience();
-// 4. an empty aud, or one that does not contain targetServiceId -> 403
+// 4. service mismatch -> 403; assessment mismatch -> 401
 ```
 
 **Reglas:**
 
-- Si un token de servicio llega **sin `aud`** → **403**. `manifiesto-users-service` §04.1 es explícito: *"`aud` y `scope` no son opcionales"*.
-- La comparación es **case-insensitive** y contra el `serviceId` de Eureka normalizado a minúsculas (`users-service`), **no** contra el segment del path (`users`). Coincide con el value que `users-service` §04 usa en sus ejemplos.
-- El filtro **no mira el `scope`**: sigue siendo capa 2 del destino (R3).
-- Si `GATEWAY_ROUTE_ATTR` es `null` (el request no se va a rutear a ningún micro: `/fallback/**`, Actuator), el filtro **pasa sin validar** — no hay destino contra el cual comparar.
+- A service token without `aud` returns 403. Assessment tokens require one non-blank audience and return 401 when it is missing, multiple, or different from the destination.
+- The comparison is case-insensitive and uses the normalized Eureka service id, not the path segment.
+- The filter does not authorize scopes against paths; destination services make those decisions (R3).
+- A missing `GATEWAY_ROUTE_ATTR` fails closed: 403 for service tokens and 401 for assessment tokens.
 
-> **Verificación obligatoria en `PipelineOrderIT`:** confirmar empíricamente que a `@Order(6)` el atributo `GATEWAY_ROUTE_ATTR` ya está poblado.
+> **Verificación obligatoria en `PipelineOrderIT`:** confirm empirically that `GATEWAY_ROUTE_ATTR` is populated at order 60.
 >
-> **Debería estarlo:** lo pone `RoutePredicateHandlerMapping` al resolver el handler, **antes** de que arranque la cadena de `GlobalFilter` — no lo pone `RouteToRequestUrlFilter` (`@Order(10000)`), que lo *consume* para armar la URL destino. O sea que cualquier order de esta cadena lo ve poblado. Verificar igual: es un detalle interno de Spring Cloud Gateway, no una garantía del contrato.
+> `RoutePredicateHandlerMapping` sets the attribute before the GlobalFilter chain; verify this framework detail in the integration test.
 >
-> 🔴 **Si el test fallara, la salida NO es subir el order por encima de 10000.** Eso pondría este filtro **después** de `IdentityPropagationFilter` (`@Order(7)`), y §9 declara no negociable que corra antes: el destino recibiría los headers de identidad inyectados de un token cuyo `aud` todavía no se validó — se rompe el anti-spoofing, que es justo lo que el filtro existe para sostener. La salida correcta sería mover **los dos** (`ServiceAudienceFilter` y `IdentityPropagationFilter`) por encima de 10000, conservando su orden relativo.
+> 🔴 **If the test fails, do not move this filter after order 10000.** That would run it after `IdentityPropagationFilter` (`@Order(70)`) and inject identity before checking the audience. Preserve audience-before-identity ordering.
 
 ---
 
-### 9.8 Paso 8 — `IdentityPropagationFilter` · `@Order(7)`
+### 9.8 Paso 8 — `IdentityPropagationFilter` · `@Order(70)`
 
 **Responsabilidad:** entregar al microservicio destino el set de identidad **ya validada**.
 
@@ -1079,7 +1146,7 @@ exchange.mutate().request(r -> {
 
 ---
 
-### 9.9 Paso 9 — `RateLimitFilter` · `@Order(8)` · condicional
+### 9.9 Paso 9 — `RateLimitFilter` · `@Order(80)` · condicional
 
 **Responsabilidad:** limitar el abuso en rutas caras.
 
@@ -1142,11 +1209,14 @@ Como las **claves son distintas**, los dos limitadores no pueden dispararse por 
 
 | Header | Cuándo aparece | Valor | Fuente (claim) |
 |---|---|---|---|
-| `X-Principal-Type` | **siempre** (en request autenticado) | `user` \| `service` | `type` |
+| `X-Principal-Type` | **siempre** (en request autenticado) | `user` \| `service` \| `assessment` | `type` |
 | `X-User-Id` | `X-Principal-Type: user` | UUID de la persona | `sub` |
 | `X-Service-Id` | `X-Principal-Type: service` | `sub` del servicio llamador | `sub` |
 | `X-User-Roles` | `X-Principal-Type: user` | lista separada por coma sin espacio: `STUDENT` / `PROFESSOR` / `ADMIN` | `roles` |
+| `X-Session-Id` | `X-Principal-Type: user` | `sid` de la sesión que hizo el request (el logout y las sesiones activas de users-service dependen de él) | `sid` |
 | `X-Service-Scopes` | `X-Principal-Type: service` | lista separada por coma sin espacio: `MS` **+** el `scope` del token | `roles` + `scope` |
+| `X-Attempt-Id` | `X-Principal-Type: assessment` | canonical lowercase UUID from `aid` | `aid` |
+| `X-Assessment-Scopes` | `X-Principal-Type: assessment` | assessment scopes, comma-separated with no spaces | `scope` |
 | `traceparent` | **siempre** | W3C Trace Context — propagado o generado en el primer salto | `CorrelationIdFilter` |
 | `X-Request-Id` | **siempre** | id de request, para correlacionar logs además del trace | `CorrelationIdFilter` |
 
@@ -1224,7 +1294,7 @@ En el código del Gateway esto se traduce en prohibiciones concretas:
 - ❌ Ningún `.hasRole(...)`, `.hasAuthority(...)` ni `.access(...)` con lógica de rol en `SecurityConfig`.
 - ❌ Ningún `if (roles.contains("ADMIN"))` en ningún filtro.
 - ❌ Ninguna tabla ruta→rol en configuración.
-- ❌ El Gateway **no valida el value del `scope`** — solo lo propaga.
+- ❌ The Gateway does not authorize scopes by route or business rule. It shape-checks assessment scope values against their closed vocabulary, then propagates them; the destination enforces permissions and eligibility.
 
 ### 11.2 Dónde vive la autorización: las dos capas, en el destino
 
@@ -1324,6 +1394,65 @@ Todo lo demás **no es un endpoint propio**: es tráfico reenviado siguiendo el 
 
 ---
 
+### 12.4 Assessment Git and staged AI/SSE transport
+
+The gateway exposes the private Git Smart HTTP prefix
+`/api/practical-challenge/assessment/git/**` through a fixed Java route to
+`lb://practical-challenge-service`. The public path segment is
+`practical-challenge`; the discovery id and service-token audience remain
+`practical-challenge-service`. The special route is created only when that
+exact id is in `gateway.routing.allowlist`, and its order is `-3`, ahead of
+variant and generic routes. The repository's default allowlist remains
+`users-service`.
+
+The transport route bypasses route-definition default filters, so it inherits
+neither the default GET Retry (and its request-body caching) nor a
+CircuitBreaker. It has no retry, cache, path rewrite, body aggregation or
+content-type rewrite. The original path, query, request body, `Authorization`
+and `X-Assessment-Contract` pass through. The route remains private and uses the
+normal security, authentication, account and audience pipeline. Assessment
+principal authentication, token claims, revocation and identity headers are
+implemented by issues #48 and #49.
+
+The Git lane defaults to 50 concurrent transfers per gateway process and uses
+its own semaphore, independent of the common destination bulkhead. The permit
+is held until the response body completes, errors or is cancelled. Its
+response-header timeout is 300 seconds and cannot be configured below 180
+seconds. Its response-body idle window is 300 seconds and resets on each
+emitted chunk. Neither setting establishes an absolute stream duration.
+Saturation returns 503 plus `Retry-After` and
+`https://tpi.utn.frc/errors/service-overloaded`. A gateway-observed missing
+instance, connection failure or response-header timeout returns 503 plus
+`Retry-After` and
+`https://tpi.utn.frc/errors/gateway-upstream-unavailable`. Upstream HTTP error
+responses pass through unchanged; after response commitment, a failed stream
+is closed because it cannot be replaced by a second problem response.
+
+The future AI/SSE profile has its own configurable concurrency lane, 300
+second response-header and response-idle defaults, no retry, no breaker and no
+cache. It is disabled by default and its path has no default. Enabling the flag
+without a private configured path under
+`/api/practical-challenge/assessment/` fails startup. A configured path with
+the flag off is privately authenticated, then returns 404 without reaching the
+upstream. Ant patterns whose first segment can match `git`, including a broad
+`/**` path, fail startup as well. This route is staged for the LLM team's future
+SSE endpoint.
+
+For practical-challenge routes, a final outbound header filter replaces
+`X-Forwarded-For` with the verified caller address as a single final value. The
+resolver shares the rate limiter's trusted-proxy CIDRs, accepts only IP
+literals, and ignores forwarding headers from an untrusted direct peer.
+`X-Assessment-Contract` is application data and passes through. `X-Request-Id`
+keeps the existing safe syntax: valid ids are preserved and absent or
+malformed ids are generated again.
+
+This gateway change does not include the nginx Git location or body ceiling,
+the compose-side `GATEWAY_ALLOWLIST` entry, a shared/distributed pairing rate
+limit, sidecar-down signaling inside the container, device proof, the
+scope/client catalog, Redis revocation or actual LLM SSE. The gateway can only
+report failures it observes while reaching its own upstream; it cannot observe
+a sidecar failure that prevents the request from arriving.
+
 ## 13. Convenciones de código y errores
 
 Aplican desde el primer commit (Gateway §11).
@@ -1345,10 +1474,10 @@ ratelimit/impl/PrincipalRateLimitKeyResolver.java
 
 ```jsonc
 {
-  "type":     "https://tpi.utn.frc/errors/session-superseded",
-  "title":    "Sesión superada",
+  "type":     "https://tpi.utn.frc/errors/session-closed",
+  "title":    "Sesión cerrada",
   "status":   401,
-  "detail":   "La sesión fue invalidada por un login más reciente.",
+  "detail":   "La sesión ya no está activa. Iniciá sesión de nuevo.",
   "instance": "/api/users/me",
   "request_id": "…",     // X-Request-Id, para poder cruzar con los logs
   "traceId":   "…"
@@ -1804,3 +1933,44 @@ volumes:
 > ⚠️ **`.env` con `MYSQL_ROOT_PASSWORD` y `JWT_ACTIVE_KID` va en `.gitignore`**, con un `.env.example` sin valores al lado. Es el error más común y el más caro de revertir: una vez que un secreto entró al historial de git, rotarlo es la única salida.
 
 ---
+
+## Release 2.1.0 contract amendments
+
+This section supersedes historical single-session examples in DEC-02, DEC-22
+and DEC-25. Sessions use `session:{userId}:{sid}`; a second login no longer
+evicts the first. `Decision.SUPERSEDED` and the `session-superseded` problem type
+are removed. Closed sessions return `session-closed`, requiring a frontend
+check for clients that branched on the previous type.
+
+`gateway.session.legacy-fallback.enabled=true` bridges sessions minted before
+Users 2.1.0. Disable and remove it one access-token TTL after that deployment.
+Users 2.1.0 deletes matching legacy keys on logout and remote close, and removes
+the legacy key on bulk revocation. Deploy the gateway first, or recreate Users
+after it in the same deployment; rolling back only the gateway breaks sessions
+created by the new Users build.
+
+The assets route uses its own `users-service-assets` breaker, with
+`gateway.resilience.assets-timeout=30s`; ordinary Users/JWKS retain the 3 s
+default. The asset deadline bounds time to headers only, with no stalled-body
+or total-download guarantee. Variant routes consistently use their 28 s lane
+deadline. Property names remain unchanged.
+
+Assessment identity propagation consists of `X-Principal-Type`, `X-Attempt-Id`
+and `X-Assessment-Scopes`. There is no assessment `X-User-Id`; downstream
+resolves the student from the attempt. The gateway needs read access to the
+Redis where Users writes `assessment:<aid>` before token emission is enabled.
+
+New release properties default to assessment read/retry deadlines of 2 s/5 s;
+Git/SSE independent concurrency of 50 each, header and idle windows of 300 s,
+connect deadlines of 5 s, total durations of 30 m/60 m, and overload/unavailable
+retry delays of 5 s/10 s. SSE is disabled with an empty path. Total durations
+must be positive and cancel transfers while releasing their permits; revocation
+is read once at admission, with no per-chunk Redis reads. Header and gateway
+idle/total timeouts use the existing 504 mapping before commitment and close
+already committed streams. Client backpressure can consume the idle window.
+
+Invitation limits default to strict capacity/refill 10/10 and relaxed 30/30
+per minute per IP. Staff invitation register, verify-otp and resend-otp use
+the strict tier, and peek uses the relaxed tier. Specific entries precede
+any broader users matcher. `GATEWAY-REFERENCE.md` lists every property and
+environment override.

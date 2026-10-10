@@ -34,7 +34,9 @@ spring:
           # but that is NOT the order it runs in. SCG sorts route filters (no
           # Ordered => order 1, 2...) and GlobalFilters into a single list, so
           # retry and breaker (order 1) end up OUTSIDE the rate limit (@80) and
-          # the bulkhead (@90). The timeout is each breaker's TimeLimiter.
+          # the bulkhead (@90). RouteTimeout bounds route completion through
+          # response headers inside the breaker; NettyWriteResponseFilter writes
+          # the body afterwards, so neither timeout bounds a stalled response body.
           #
           # The CircuitBreaker is NO LONGER here: with a fixed name, a default
           # filter shares it across ALL destinations (audit bug "Gateway
@@ -86,6 +88,9 @@ spring:
                     name: users-service
                     fallbackUri: forward:/fallback/servicio
                     statusCodes: 500,502,503,504
+                - name: RouteTimeout
+                  args:
+                    timeout: ${gateway.resilience.time-limiter-timeout}
 
   # In WebFlux a request hops between threads several times, so the traceId that
   # micrometer-tracing leaves in a ThreadLocal is gone by the time the logger
@@ -136,6 +141,10 @@ gateway:
     ttl: 3s
     max-size: 10000
 
+  assessment:
+    read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
+    retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}
+
   routing:
     # DEC-06 - the ONE source of the allowlist. AllowlistRouteLocator reads it
     # to generate the routes, and the guards and ServiceAudienceFilter read it
@@ -159,12 +168,20 @@ gateway:
       - X-User-Id
       - X-Service-Id
       - X-User-Roles
+      - X-Session-Id
       - X-Service-Scopes
+      - X-Attempt-Id
+      - X-Assessment-Scopes
 
   # DEC-23 - where an account that is NOT enabled may talk to. Today everything
   # exempt belongs to users-service: if a new micro brings its own onboarding,
   # its prefix is added here (comma-separated through env) instead of touching
   # code.
+  # Migration only: disable one access-token TTL after users 2.1.0 deployment.
+  session:
+    legacy-fallback:
+      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
+
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 
@@ -188,8 +205,31 @@ gateway:
     breaker-wait-open: ${GATEWAY_BREAKER_WAIT:10s}
     breaker-half-open-calls: ${GATEWAY_BREAKER_HALF_OPEN:3}
     time-limiter-timeout: ${GATEWAY_TIMEOUT:3s}
+    assets-timeout: ${GATEWAY_ASSETS_TIMEOUT:30s}
     bulkhead-retry-after: ${GATEWAY_BULKHEAD_RETRY_AFTER:5s}
     fallback-retry-after: ${GATEWAY_FALLBACK_RETRY_AFTER:10s}
+
+  # Assessment transport routes bypass default Retry/CircuitBreaker filters and
+  # use independent per-process transfer lanes. The Git path and service id are
+  # fixed by the practical-challenge contract; allowlist membership still gates
+  # both routes.
+  assessment-transport:
+    git-max-concurrent: ${GATEWAY_ASSESSMENT_GIT_MAX_CONCURRENT:50}
+    git-header-timeout: ${GATEWAY_ASSESSMENT_GIT_HEADER_TIMEOUT:300s}
+    git-response-idle-timeout: ${GATEWAY_ASSESSMENT_GIT_RESPONSE_IDLE_TIMEOUT:300s}
+    # Total admission-to-completion deadline; must cover header and idle timeouts.
+    git-max-duration: ${GATEWAY_ASSESSMENT_GIT_MAX_DURATION:30m}
+    git-connect-timeout: ${GATEWAY_ASSESSMENT_GIT_CONNECT_TIMEOUT:5s}
+    sse-enabled: ${GATEWAY_ASSESSMENT_SSE_ENABLED:false}
+    sse-path: ${GATEWAY_ASSESSMENT_SSE_PATH:}
+    sse-max-concurrent: ${GATEWAY_ASSESSMENT_SSE_MAX_CONCURRENT:50}
+    sse-header-timeout: ${GATEWAY_ASSESSMENT_SSE_HEADER_TIMEOUT:300s}
+    sse-response-idle-timeout: ${GATEWAY_ASSESSMENT_SSE_RESPONSE_IDLE_TIMEOUT:300s}
+    # Must be at least the SSE header and response idle timeouts.
+    sse-max-duration: ${GATEWAY_ASSESSMENT_SSE_MAX_DURATION:60m}
+    sse-connect-timeout: ${GATEWAY_ASSESSMENT_SSE_CONNECT_TIMEOUT:5s}
+    overload-retry-after: ${GATEWAY_ASSESSMENT_OVERLOAD_RETRY_AFTER:5s}
+    unavailable-retry-after: ${GATEWAY_ASSESSMENT_UNAVAILABLE_RETRY_AFTER:10s}
 
   rate-limit:
     enabled: true
@@ -208,6 +248,49 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_REGISTRATION_CAPACITY:10}
         refill-per-minute: ${RATE_LIMIT_REGISTRATION_REFILL:10}
+      # Invitation buckets are per endpoint and per IP. Keep these specific
+      # entries before any future invitations wildcard: the first match wins.
+      - path: /api/users/public/invitations/register
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/resend-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/avatar-upload
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/verify-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/invitations/peek
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
+      - path: /api/users/public/invitations/redeem
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
+      # Staff invitation endpoints precede any broader users matcher.
+      - path: /api/users/public/staff-invitations/register
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/staff-invitations/verify-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/staff-invitations/resend-otp
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_STRICT_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_STRICT_REFILL:10}
+      - path: /api/users/public/staff-invitations/peek
+        key: IP
+        capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
+        refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the

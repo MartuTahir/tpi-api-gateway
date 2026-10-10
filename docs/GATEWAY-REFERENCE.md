@@ -12,7 +12,7 @@ short, factual version.
 ```
 browser ──▶ nginx :3000 ──▶ api-gateway :8080 ──▶ lb://{service-id}
                 (same origin)      │                  (Eureka)
-                                   ├──▶ Redis        (session:{userId}, read only)
+                                   ├──▶ Redis        (sessions and assessment keys, read only)
                                    └──▶ users-service JWKS (signature keys)
 ```
 
@@ -37,24 +37,28 @@ Two different orderings are in play, and they are not interchangeable:
 | # | Component | Kind / order | What it does |
 |---|---|---|---|
 | 1 | `SecurityConfig` chain | `WebFilter` @ -100 | Extracts the raw JWT, decodes it, validates signature + `exp` + `iss`. Public patterns are `permitAll`. |
-| 2 | `SessionGuard` | `WebFilter` @ 0 | Single session: `sid` of the token vs `session:{userId}` in Redis. Skips public routes by asking `PublicRouteMatcher` itself. |
-| 3 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
-| 4 | `LoggingFilter` | `GlobalFilter` @ 20 | One line per request. Never bodies, tokens or `Authorization`. |
-| 5 | `PublicRouteGuard` | `GlobalFilter` @ 30 | Marks the exchange public/private (`/api/*/public/**`). |
-| 6 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token **shape**: `type`, `sub`, `roles`, and channel (cookie vs header). |
-| 7 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`). |
-| 8 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | `aud` of a service token vs the resolved destination. |
-| 9 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips the five reserved headers, injects the derived ones. |
-| 10 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on the configured expensive routes. |
-| 11 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per destination service. |
-| 12 | `Retry` → `CircuitBreaker` | route filters @ 1 | Retry (GET only) is a default filter and runs outside the breaker. The breaker is per route, `name=serviceId`: one breaker per destination. Fallback to `/fallback/servicio`. |
+| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis (legacy `session:{userId}` accepted while it matches the `sid`). Skips public routes by asking `PublicRouteMatcher` itself. |
+| 2a | `AssessmentTransportLifecycleFilter` | `GlobalFilter` @ -2 | Special Git/SSE response idle deadline, upstream reachability problem, and permit release after the response body finishes. |
+| 3 | `AssessmentRevocationGuard` | `WebFilter` @ 5 | For `type=assessment`, validates shape/channel then reads `assessment:<aid>` once. Present means active; absent means revoked; read failure is 503. |
+| 4 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
+| 5 | `LoggingFilter` | `GlobalFilter` @ 20 | One line per request. Never bodies, tokens or `Authorization`. |
+| 6 | `PublicRouteGuard` | `GlobalFilter` @ 30 | Marks the exchange public/private (`/api/*/public/**`). |
+| 7 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token shape and channel for private routes; checks assessment shape before publishing the JWT. |
+| 8 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`) for people. |
+| 9 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | Checks service and assessment audiences against the resolved destination. |
+| 10 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips reserved identity headers and injects derived values. |
+| 11 | `CallerAddressFilter` | `GlobalFilter` @ 75 | Caches the trusted caller address for practical-challenge routes. |
+| 12 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on configured expensive routes. |
+| 13 | `AssessmentTransportAdmissionFilter` | `GlobalFilter` @ 89 | Independent, zero-wait Git/SSE semaphores; saturation is `service-overloaded`. |
+| 14 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per ordinary destination; special transports bypass this profile. |
+| 15 | `Retry` → `CircuitBreaker` | route filters @ 1 | Generic routes use GET-only default Retry outside the per-route breaker. Special Java transport routes have neither filter. |
 
 Facts that are part of the contract, not implementation detail:
 
 - **Spring Security runs before every `GlobalFilter`.** The guards hang off an
   already validated `Jwt`; without that premise none of them mean anything.
 - **All `WebFilter`s run before any `GlobalFilter`.** That is why `SessionGuard`
-  (step 2) is mechanically ahead of `PublicRouteGuard` (step 5), even though the
+  and `AssessmentRevocationGuard` are mechanically ahead of `PublicRouteGuard`, even though the
   logical reading is the other way round. `SessionGuard` therefore cannot read
   `PublicRouteGuard`'s attribute and consults `PublicRouteMatcher` directly —
   both paths share one definition of "public".
@@ -64,6 +68,13 @@ Facts that are part of the contract, not implementation detail:
   whose `aud` has not been checked would break anti-spoofing.
 - `PipelineOrderIT` pins all of the above. It verifies the order the filters
   *actually* run in, not the one they declare.
+- On special routes the lifecycle filter is outside `NettyWriteResponseFilter`;
+  its permit therefore remains held until the streamed response completes or
+  terminates, including cancellation and failure.
+
+Assessment shape and revocation failures happen in the order-5 WebFilter, before
+the correlation and logging GlobalFilters. Those early problem responses do not
+have a generated request id unless the caller supplied a valid one.
 
 ---
 
@@ -100,11 +111,71 @@ rebuilds a service id from a path segment.
 | Path | Token |
 |---|---|
 | `/api/{name}/public/**` | none — anonymous |
-| `/api/{name}/**` | person token (cookie) or service token (header) |
+| `/api/{name}/**` | person token (cookie), service or assessment token (header) |
+| `/api/practical-challenge/assessment/git/**` | private; practical-challenge Git Smart HTTP |
+| configured `/api/practical-challenge/assessment/...` SSE path | private; absent by default and staged behind a flag |
 | `/.well-known/jwks.json` | none — static route to `lb://users-service` |
 | `/api/docs/**` | none — the Swagger screen for the whole subsystem |
 | `/fallback/**` | none — internal circuit-breaker destination |
 | `/actuator/health/**`, `/actuator/prometheus` | none |
+
+### Assessment Git and staged SSE transports
+
+The gateway adds two stable Java routes only when the exact
+`practical-challenge-service` service id is in `gateway.routing.allowlist`:
+
+| Profile | Path | Upstream | Policy |
+|---|---|---|---|
+| Git Smart HTTP | `/api/practical-challenge/assessment/git/**` | `lb://practical-challenge-service` | Private; 50 concurrent transfers by default; 300 s response-header timeout (minimum configurable value 180 s) and 300 s response-body idle window. |
+| Future AI/SSE | `gateway.assessment-transport.sse-path` | `lb://practical-challenge-service` | Disabled by default; requires a configured private path to enable; 50 independent concurrent streams, 300 s response-header timeout and 300 s response-body idle window. |
+
+Both routes preserve the full path and query, `Content-Type`, request body,
+`Authorization`, and `X-Assessment-Contract`. They stream request and response
+bodies without aggregation, have no retry, circuit breaker or cache, and always
+use the stable lane even while variants are enabled. The 300 s response idle
+window resets for each emitted body chunk or SSE heartbeat. A total deadline
+from admission through response completion limits Git transfers to 30 minutes
+and SSE transfers to 60 minutes by default, regardless of chunk activity.
+Expiry cancels the transfer and releases its semaphore permit. Revocation is
+checked once at admission; there are no per-chunk Redis reads. A failure after headers have been sent closes the
+stream because an already committed response cannot be replaced by a problem
+document.
+
+Special-route saturation returns `503` with `Retry-After` and
+`https://tpi.utn.frc/errors/service-overloaded`. A gateway-observed missing
+instance or connection refusal returns `503` with
+`Retry-After` and
+`https://tpi.utn.frc/errors/gateway-upstream-unavailable`. Upstream HTTP status
+codes, including service-owned `413` and `503` responses, pass through intact.
+Header, gateway idle and total deadlines use the existing gateway timeout
+mapping (`504`, `unexpected-error`) before commitment; after commitment they
+close the stream. Idle detection measures intervals between emitted buffers,
+so client backpressure can also consume the idle window. This is a known
+limitation; configure idle windows generously for slow clients.
+
+For all practical-challenge routes, outbound `X-Forwarded-For` contains one
+verified caller address. The resolver uses `X-Real-IP` only behind a configured
+trusted proxy; otherwise it uses the direct peer. Its fallback walks
+`X-Forwarded-For` from the right and skips trusted proxy hops. This preserves
+the existing proxy trust rule and discards client-controlled earlier values.
+`X-Assessment-Contract` passes through unchanged. `X-Request-Id` is preserved
+only when it meets the existing safe syntax; absent or malformed values are
+generated again.
+
+Enabling SSE with a blank path, a public path, or an Ant pattern overlapping
+Git fails at startup. The first path segment after
+`/api/practical-challenge/assessment/` must not match `git`; broad patterns such
+as `/**`, `g*/**`, and `**/ai/**` are rejected. A configured SSE path with the
+flag off is authenticated and then returns 404 without contacting the service.
+The path has no default because the LLM endpoint is not agreed yet.
+
+These gateway routes do not add the compose allowlist entry. Follow-ups owned
+outside this repository include the nginx Git location and request body limit,
+the `GATEWAY_ALLOWLIST` deployment change, shared/distributed pairing rate
+limiting, sidecar-local outage signaling, device proof, scope/client catalog,
+Redis revocation and the eventual LLM SSE endpoint. The route reports only
+whether the gateway can reach practical-challenge; it cannot observe a sidecar
+failure that prevents a request from reaching the gateway.
 
 ---
 
@@ -158,31 +229,34 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The five reserved headers
+### The eight reserved headers
 
-`X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Service-Id`,
-`X-Service-Scopes`.
+`X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
+`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all five**, wherever they came from, on **every** request — public
+1. **Strips all eight**, wherever they came from, on **every** request — public
    routes included.
 2. **Injects** the set derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
 
-| Header | Person token (`type: user`) | Service token (`type: service`) |
-|---|---|---|
-| `X-Principal-Type` | `user` | `service` |
-| `X-User-Id` | the `sub` (UUID) | — |
-| `X-User-Roles` | `roles`, comma-separated, no spaces | — |
-| `X-Service-Id` | — | the `sub` (client id) |
-| `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated |
+| Header | Person token (`type: user`) | Service token (`type: service`) | Assessment token (`type: assessment`) |
+|---|---|---|---|
+| `X-Principal-Type` | `user` | `service` | `assessment` |
+| `X-User-Id` | the `sub` (UUID) | — | — |
+| `X-User-Roles` | `roles`, comma-separated, no spaces | — | — |
+| `X-Session-Id` | the `sid` claim: the session that made the request | — | — |
+| `X-Service-Id` | — | the `sub` (client id) | — |
+| `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated | — |
+| `X-Attempt-Id` | — | — | the canonical `aid` UUID |
+| `X-Assessment-Scopes` | — | — | assessment scopes, comma-separated |
 
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the five are stripped and
+On an anonymous request (a public route with no token) the eight are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
@@ -200,8 +274,8 @@ one inside `traceparent`, and it is the one in the MDC.
 
 ### `Authorization`
 
-Forwarded as is; the gateway does not touch it. Since the cookie cutover, a
-person token never populates it anyway — only a service token does.
+Forwarded as is; the gateway does not touch it. Person tokens use the cookie;
+service and assessment tokens use the header.
 
 ### `on_behalf_of`
 
@@ -225,7 +299,7 @@ Keys come from the JWKS of users-service (`JWKS_URI`), RS256.
 | `type` | `user` |
 | `sub` | non-blank |
 | `roles` | non-empty |
-| `sid` | required — checked against `session:{sub}` in Redis |
+| `sid` | required — checked against `session:{sub}:{sid}` in Redis, with configurable legacy fallback |
 | `est` | required — `ACTIVE`, or the request is gated |
 | `pwd` | required boolean — `true` gates the request |
 | `onb` | required boolean — `true` gates the request |
@@ -244,13 +318,33 @@ in a cookie it is rejected (`service-via-cookie`).
 | `aud` | must contain the resolved destination service id, or 403 `invalid-audience` |
 | `scope` | space- or comma-separated; forwarded in `X-Service-Scopes` |
 
+**Assessment token** — uses the same RS256 keys and JWKS as the other principals
+and must arrive in `Authorization: Bearer`. A cookie-only assessment token is
+rejected. It does not need `roles`, session, account-state or `on_behalf_of`
+claims; roles are ignored even if present.
+
+| Claim | Requirement |
+|---|---|
+| `type` | `assessment` |
+| `sub` | non-blank student identifier; never propagated as person identity |
+| `aid` | canonical lowercase UUID, used as `assessment:<aid>` Redis key |
+| `scope` | values from `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit` |
+| `aud` | one nonblank string destination service id; it must match the resolved route destination |
+| `jti`, `iat`, `exp` | required; `exp` must be after `iat` and is independently checked by JWT validation |
+
+The gateway does not authorize a scope against a path. It checks the allowed
+assessment scope values as token shape and propagates them; the destination
+enforces scope permissions and attempt eligibility.
+
 ### What the gateway does NOT do
 
 - **It does not authorize by role.** Zero `hasRole`/`hasAuthority`: everything
   private is `authenticated()` and nothing more. `@PreAuthorize` lives in your
   service.
-- It does not rewrite paths, does not validate scopes against a catalog, and
-  does not parse your business payloads.
+- It does not rewrite paths or authorize scopes against paths or business
+  rules. Assessment scope values are shape-checked against their closed set;
+  destination services enforce permissions and attempt eligibility.
+- It does not parse business payloads.
 
 The account-state gate is not an exception to the role rule: account state is
 "whether you can act", not "who you are allowed to be". An account that is not
@@ -268,10 +362,10 @@ its own body is a bug.
 
 ```jsonc
 {
-  "type": "https://tpi.utn.frc/errors/session-superseded",
-  "title": "Session superseded",
+  "type": "https://tpi.utn.frc/errors/session-closed",
+  "title": "Session closed",
   "status": 401,
-  "detail": "Another device signed in with this account.",
+  "detail": "The session is no longer active. Sign in again.",
   "instance": "/api/users/me",      // the path the CLIENT asked for
   "request_id": "..."               // when present
 }
@@ -286,8 +380,8 @@ are single words and keep their spec names.
 | `type` | HTTP | Raised by | Meaning |
 |---|---|---|---|
 | `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` | No valid identity, or a malformed token. |
-| `session-closed` | 401 | `SessionGuard` | No session in Redis for that user. |
-| `session-superseded` | 401 | `SessionGuard` | A newer login exists. |
+| `session-closed` | 401 | `SessionGuard` | No session in Redis for that `sid`: logout, closed remotely from another device, or a password change. A login on another device no longer closes it. |
+| `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
@@ -297,7 +391,13 @@ are single words and keep their spec names.
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
-| `service-unavailable` | 503 | `SessionGuard` / `BulkheadFilter` / fallback | Redis, saturation or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-unavailable` | 503 | `SessionGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-overloaded` | 503 | assessment transport admission | The dedicated Git or SSE lane is full. Carries `Retry-After`; distinct from an unreachable service. |
+| `gateway-upstream-unavailable` | 503 | assessment transport lifecycle | The gateway could not reach practical-challenge before response headers. Carries `Retry-After`; upstream HTTP errors are passed through. |
+
+Assessment tokens with a missing or malformed required claim, cookie channel,
+or wrong audience return 401 `not-authenticated`. Service-token audience
+mismatch remains 403 `invalid-audience`.
 
 Four things worth knowing:
 
@@ -339,8 +439,8 @@ Everything below is read at startup. Nothing is hot-reloadable.
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists the five stripped headers. Do not
-invent new names — the list is the contract.
+`gateway.identity.reserved-headers` lists all eight stripped headers. The list
+is the anti-spoofing contract.
 
 ### Session
 
@@ -349,11 +449,26 @@ invent new names — the list is the contract.
 | `REDIS_HOST` / `REDIS_PORT` | `spring.data.redis.*` | `localhost` / `6379` |
 | — | `spring.data.redis.timeout` | `500ms` |
 | — | `gateway.session-cache.ttl` | `3s` |
+| `GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED` | `gateway.session.legacy-fallback.enabled` | `true` |
 | — | `gateway.session-cache.max-size` | `10000` |
 
 The Redis timeout is not cosmetic: with Lettuce's 60s default, a Redis that goes
 mute instead of refusing connections hangs every authenticated request for a
 minute instead of answering 503 in half a second.
+
+### Assessment revocation
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_ASSESSMENT_READ_TIMEOUT` | `gateway.assessment.read-timeout` | `2s` |
+| `GATEWAY_ASSESSMENT_RETRY_AFTER` | `gateway.assessment.retry-after` | `5s` |
+
+Each private assessment request performs one uncached reactive `GET` for
+`assessment:<aid>`. Any present value means the attempt is active; the gateway
+does not parse the stored value or write/delete the key. An absent key returns
+401 `assessment-revoked`; Redis errors and timeouts return 503
+`service-unavailable` with `Retry-After`. This state is not shared with the
+three-second session cache.
 
 ### Rate limit
 
@@ -361,10 +476,25 @@ minute instead of answering 503 in half a second.
 |---|---|
 | `RATE_LIMIT_AUTH_CAPACITY` / `RATE_LIMIT_AUTH_REFILL` | `600` / `600` per minute, keyed by IP, on `/api/users/public/auth/**` |
 | `RATE_LIMIT_REGISTRATION_CAPACITY` / `RATE_LIMIT_REGISTRATION_REFILL` | `10` / `10` per minute, keyed by IP, on `/api/users/public/registration/**` |
+| `RATE_LIMIT_INVITATIONS_STRICT_CAPACITY` / `RATE_LIMIT_INVITATIONS_STRICT_REFILL` | `10` / `10` per minute, keyed by IP, separately on invitation `register`, `resend-otp`, `avatar-upload` and `verify-otp` |
+| `RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY` / `RATE_LIMIT_INVITATIONS_RELAXED_REFILL` | `30` / `30` per minute, keyed by IP, separately on invitation `peek` and `redeem` |
 | `GATEWAY_TRUSTED_PROXIES` | `172.16.0.0/12,127.0.0.1/32` |
 
 Only the routes listed in `expensive-routes` are limited; everything else is a
 no-op. A route configured with a threshold of `0` **fails at startup**.
+
+The six invitation paths are `/api/users/public/invitations/{endpoint}`. Staff
+invitation `register`, `verify-otp` and `resend-otp` use the same strict tier;
+`peek` uses the relaxed tier under `/api/users/public/staff-invitations/`. Each
+endpoint has its own token bucket per IP; exhausting `register` does not spend
+the budget for `verify-otp`, `peek` or `redeem`. The strict defaults match
+registration, while the relaxed defaults allow more classroom traffic behind a
+shared NAT. Capacity is the initial burst budget and refill restores tokens
+continuously at the configured per-minute rate. Exhaustion returns `429` with
+`Retry-After` and the shared `too-many-attempts` ProblemDetails type. These
+buckets are local to each gateway instance; per-token and per-email limits
+remain in users-service. The filter uses the first matching entry, so keep the
+specific invitation entries before any future wildcard entry.
 
 `trusted-proxies` cannot be empty behind nginx: without it the gateway ignores
 `X-Forwarded-For` and buckets everyone under nginx's IP — one script hammering
@@ -383,13 +513,79 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_WAIT` | wait in open state | `10s` |
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
+| `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
+
+### Assessment transport
+
+Every assessment transport setting is configurable at startup. The two
+concurrency limits are per gateway process and independent of each other and
+the ordinary bulkhead.
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_ASSESSMENT_GIT_MAX_CONCURRENT` | `gateway.assessment-transport.git-max-concurrent` | `50` |
+| `GATEWAY_ASSESSMENT_GIT_HEADER_TIMEOUT` | `gateway.assessment-transport.git-header-timeout` | `300s` (minimum `180s`) |
+| `GATEWAY_ASSESSMENT_GIT_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.git-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_GIT_MAX_DURATION` | `gateway.assessment-transport.git-max-duration` | `30m` |
+| `GATEWAY_ASSESSMENT_GIT_CONNECT_TIMEOUT` | `gateway.assessment-transport.git-connect-timeout` | `5s` |
+| `GATEWAY_ASSESSMENT_SSE_ENABLED` | `gateway.assessment-transport.sse-enabled` | `false` |
+| `GATEWAY_ASSESSMENT_SSE_PATH` | `gateway.assessment-transport.sse-path` | empty; no route is created |
+| `GATEWAY_ASSESSMENT_SSE_MAX_CONCURRENT` | `gateway.assessment-transport.sse-max-concurrent` | `50` |
+| `GATEWAY_ASSESSMENT_SSE_HEADER_TIMEOUT` | `gateway.assessment-transport.sse-header-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_SSE_RESPONSE_IDLE_TIMEOUT` | `gateway.assessment-transport.sse-response-idle-timeout` | `300s` |
+| `GATEWAY_ASSESSMENT_SSE_MAX_DURATION` | `gateway.assessment-transport.sse-max-duration` | `60m` |
+| `GATEWAY_ASSESSMENT_SSE_CONNECT_TIMEOUT` | `gateway.assessment-transport.sse-connect-timeout` | `5s` |
+| `GATEWAY_ASSESSMENT_OVERLOAD_RETRY_AFTER` | `gateway.assessment-transport.overload-retry-after` | `5s` |
+| `GATEWAY_ASSESSMENT_UNAVAILABLE_RETRY_AFTER` | `gateway.assessment-transport.unavailable-retry-after` | `10s` |
+
+The Git header timeout cannot be reduced below 180 seconds. The response idle
+timeouts reset on each streamed response chunk and do not set an absolute
+response duration. The separate `git-max-duration` and `sse-max-duration`
+deadlines bound total transfer lifetime; each must be positive and at least
+as long as that profile's header and response idle timeouts. Invalid values
+fail startup with the conflicting property names. SSE requires a private path under
+`/api/practical-challenge/assessment/`; that exact endpoint is intentionally
+unset until the LLM team agrees it.
+
+Transport idle and total deadlines return **504** with the current
+`unexpected-error` problem type before response commitment, rather than the
+503 `gateway-upstream-unavailable` used for upstream outages. Once response
+headers are committed, the gateway terminates the stream instead of replacing
+its status or body. Frontend and practical-challenge clients should distinguish
+these cases when deciding whether to retry.
+
+Assessment revocation is read **only at admission**. A transfer admitted before
+revocation can continue until completion, cancellation, an upstream failure, or
+its idle/total deadline: at most **30 minutes for Git / 60 minutes for SSE** by
+default. There is no periodic revocation re-check. The idle deadline also counts
+time spent waiting for client demand (backpressure); a dedicated deadline problem
+type and an upstream activity clock remain follow-ups.
 
 The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
 route with `name=serviceId` (the static `jwks` route declares
 `name: users-service`, the same destination). A Cursos outage does not open the
-circuit for login. The `TimeLimiter` is per breaker too.
+circuit for login. Public assets have the separate `users-service-assets`
+breaker (30 s); ordinary Users and JWKS keep `users-service` (3 s). The
+`TimeLimiter` is per breaker too. `gateway.resilience.assets-timeout` bounds
+time to response headers only; it does not bound total download time or a
+stalled asset body. The property name is unchanged.
+
+`/api/users/public/assets/**` has a specific route that keeps the same
+`users-service` breaker and applies `GATEWAY_ASSETS_TIMEOUT` (default `30s`)
+until response headers arrive. Other users-service routes keep
+`GATEWAY_TIMEOUT` (default `3s`) through their route-local deadline. Both
+timeouts complete the routed publisher after the downstream response headers
+arrive; `NettyWriteResponseFilter` writes the response body afterwards, so a
+stalled body is not bounded by either timeout. The asset deadline must be at
+least the default deadline, enforced at startup. The asset route remains
+covered by the shared anonymous `/api/*/public/**` rule, and response headers
+are passed through.
+
+The assets route intentionally bypasses the variant lane. Public,
+content-addressed asset bytes are variant-independent, so a valid
+`X-Tpi-Variant` header is stripped and the request uses the stable lane.
 
 Actual execution order: retry → circuit breaker (route filters, order 1) →
 rate limit (`GlobalFilter` @ 80) → bulkhead (@ 90) → backend. SCG sorts route
@@ -440,17 +636,81 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/cursos/anythi
 
 ---
 
-## 10. Two windows worth knowing about
+## 10. Session keys and two windows worth knowing about
 
-**Session state is cached for 3 seconds.** A revoked token survives that long,
-and a freshly issued one can be rejected inside the same window. The cache
+**The session key is a contract with users-service.** The gateway reads
+`session:{userId}:{sid}`, which users-service writes at login and deletes on
+logout, remote close, password change, deactivation and role change. Both sides
+build it by string concatenation (`RedisSessionRepository` here,
+`RedisTokenStore` there), so changing the separator or adding a hash tag on
+one side alone makes every request answer `401 session-closed`. Change it in
+both repositories in the same release.
+
+**The legacy key is a temporary fallback.** For tokens issued before the
+per-session layout the gateway also accepts `session:{userId}` when its value
+equals the token's `sid`. It costs a second `GET` for every request whose
+session is absent. Remove it once users-service#108 is deployed and one access
+token lifetime has passed: after that no token can depend on it.
+
+**Session state is cached for 3 seconds.** A revoked token survives that long
+(a session closed remotely from the active-sessions screen can still pass each
+gateway instance for up to 3 s), and a freshly issued one can be rejected inside
+the same window. The cache
 exists because the gateway is fail-closed: without it, a brief Redis hiccup
 takes the whole platform down. The "unavailable" state is deliberately **not**
 cached — caching a Redis failure turns a hiccup into a guaranteed three-second
-outage.
+outage. The "absent" state **is** cached: a request that arrives before
+users-service has written a new session key is rejected for up to 3 seconds,
+even once the key exists. The cache is also keyed per session now
+(`userId:sid`), so `gateway.session-cache.max-size` bounds sessions, not
+users: it covers fewer users than it did with one entry per user.
 
 **Redis failure is 503, not 401.** Telling somebody whose session is perfectly
 fine that it expired, because Redis went down, sends them to re-login for
 nothing. Absent key and unreachable Redis are different states and stay
 different all the way to the response.
 
+**Assessment revocation uses a separate key and no cache.** For each assessment
+request the gateway reads `assessment:<aid>` once. A present key means active,
+regardless of its value; Redis TTL is the issuer's expiry backstop and the JWT
+`exp` independently limits that token. An absent key is 401
+`assessment-revoked`; a Redis read failure or timeout is 503
+`service-unavailable` with `Retry-After`. The gateway only reads these keys and
+never writes or deletes them.
+
+### Legacy session migration
+
+`gateway.session.legacy-fallback.enabled` defaults to `true`
+(`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`). It accepts matching legacy
+`session:{userId}` keys only when the per-session key is absent, for sessions
+minted before users 2.1.0. Disable and remove this fallback one access-token TTL
+after users 2.1.0 deployment; the migration window is bounded by the old access
+token lifetime, separately from the 3 s session-state cache. Users 2.1.0 deletes
+matching legacy keys on logout and remote close, and deletes the legacy key on
+bulk revocation. Disabling the flag avoids a second GET for absent sessions.
+
+### Release 2.1.0 contract and deployment notes
+
+`session-superseded` and `Decision.SUPERSEDED` have been removed. A second login
+keeps the first session active; closing a session returns `session-closed`.
+Frontend clients that branched on the old problem type must be checked and
+updated for the new contract.
+
+Assessment principals receive only `X-Principal-Type`, `X-Attempt-Id` and
+`X-Assessment-Scopes` as identity headers. They receive no `X-User-Id`; the
+downstream service resolves the student from `X-Attempt-Id`. Trace, correlation
+and transport headers still follow their normal rules.
+
+Deploy this gateway first, or in the same `up` with users-service recreated
+after it, because Users 2.1.0 (already published) creates only
+`session:{userId}:{sid}` keys. This gateway can also read the legacy layout
+during migration. Rolling back only the gateway later breaks sessions created
+by the new Users build. Before assessment emission is enabled, give the gateway
+read access to the Redis where Users writes `assessment:<aid>`.
+
+New release settings and defaults are listed above: assessment revocation
+`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; the migration
+switch `legacy-fallback.enabled=true`; Git/SSE concurrency, header, idle,
+connect, total duration and retry settings; and invitation strict `10/10` and
+relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
+introduce no extra environment variables.
