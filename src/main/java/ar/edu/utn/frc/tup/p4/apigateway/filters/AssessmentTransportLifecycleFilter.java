@@ -84,7 +84,7 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         ServerHttpResponse decoratedResponse = new IdleTimeoutResponse(exchange.getResponse(), idleTimeout(profile));
         ServerWebExchange decoratedExchange = exchange.mutate().response(decoratedResponse).build();
         return chain.filter(decoratedExchange)
-                .timeout(maxDuration(profile), Mono.error(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
+                .timeout(maxDuration(profile), Mono.error(() -> new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
                         "Assessment transfer total deadline exceeded")))
                 .onErrorResume(error -> handleTransportError(decoratedExchange, error))
                 .doFinally(signal -> releasePermit(decoratedExchange));
@@ -185,7 +185,7 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         }
 
         private static <T> Flux<T> idleFailure() {
-            return Flux.error(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
+            return Flux.error(() -> new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
                     "Assessment response idle deadline exceeded"));
         }
     }
