@@ -549,6 +549,20 @@ fail startup with the conflicting property names. SSE requires a private path un
 `/api/practical-challenge/assessment/`; that exact endpoint is intentionally
 unset until the LLM team agrees it.
 
+Transport idle and total deadlines return **504** with the current
+`unexpected-error` problem type before response commitment, rather than the
+503 `gateway-upstream-unavailable` used for upstream outages. Once response
+headers are committed, the gateway terminates the stream instead of replacing
+its status or body. Frontend and practical-challenge clients should distinguish
+these cases when deciding whether to retry.
+
+Assessment revocation is read **only at admission**. A transfer admitted before
+revocation can continue until completion, cancellation, an upstream failure, or
+its idle/total deadline: at most **30 minutes for Git / 60 minutes for SSE** by
+default. There is no periodic revocation re-check. The idle deadline also counts
+time spent waiting for client demand (backpressure); a dedicated deadline problem
+type and an upstream activity clock remain follow-ups.
+
 The breaker is **per destination**: `AllowlistRouteLocator` adds one to each
 route with `name=serviceId` (the static `jwks` route declares
 `name: users-service`, the same destination). A Cursos outage does not open the
