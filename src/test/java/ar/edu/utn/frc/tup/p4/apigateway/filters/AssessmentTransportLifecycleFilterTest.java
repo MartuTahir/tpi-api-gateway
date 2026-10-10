@@ -17,7 +17,6 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.PrematureCloseException;
-import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 import reactor.test.StepVerifier;
 
 import java.net.ConnectException;
@@ -46,10 +45,16 @@ class AssessmentTransportLifecycleFilterTest {
         assertThat(exchange.getResponse().getBodyAsString().block()).contains("gateway-upstream-unavailable");
     }
 
-    static Stream<Throwable> upstreamFailures() {
+    static Stream<Throwable> upstreamFailures() throws ReflectiveOperationException {
         return Stream.of(new ConnectException(), new UnknownHostException(), new ConnectTimeoutException(),
-                ReadTimeoutException.INSTANCE, new PoolAcquireTimeoutException(Duration.ofSeconds(1)),
+                ReadTimeoutException.INSTANCE, poolAcquireTimeout(),
                 PrematureCloseException.TEST_EXCEPTION, new NotFoundException("No instance"));
+    }
+
+    private static Throwable poolAcquireTimeout() throws ReflectiveOperationException {
+        // Instantiate the dependency's real exception, without exhausting a live pool.
+        return (Throwable) Class.forName("reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException")
+                .getConstructor(Duration.class).newInstance(Duration.ofSeconds(1));
     }
 
     @Test

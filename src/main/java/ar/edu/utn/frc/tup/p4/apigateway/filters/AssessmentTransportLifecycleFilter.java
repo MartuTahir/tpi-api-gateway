@@ -24,7 +24,6 @@ import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.PrematureCloseException;
-import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
@@ -122,13 +121,20 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         while (current != null) {
             if (current instanceof ConnectException || current instanceof UnknownHostException
                     || current instanceof PrematureCloseException || current instanceof ConnectTimeoutException
-                    || current instanceof ReadTimeoutException || current instanceof PoolAcquireTimeoutException
+                    || current instanceof ReadTimeoutException || isPoolAcquireTimeout(current)
                     || current instanceof NotFoundException) {
                 return true;
             }
             current = current.getCause();
         }
         return false;
+    }
+
+    private static boolean isPoolAcquireTimeout(Throwable error) {
+        // Reactor Netty exposes no public pool-timeout type. Match only this known
+        // shaded class, without coupling compilation to its internal package.
+        return "reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException"
+                .equals(error.getClass().getName());
     }
 
     private void releasePermit(ServerWebExchange exchange) {
