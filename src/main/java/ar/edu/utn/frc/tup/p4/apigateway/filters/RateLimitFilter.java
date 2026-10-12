@@ -9,8 +9,13 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
+
+import java.util.HashMap;
+import java.util.Map;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -27,7 +32,10 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     /** Order of this filter in the gateway pipeline. */
     private static final int FILTER_ORDER = 80;
     /** Path matcher used to identify configured expensive routes. */
-    private static final AntPathMatcher MATCHER = new AntPathMatcher();
+    private static final PathPatternParser MATCHER = PathPatternParser.defaultInstance;
+
+    /** Parsed endpoint patterns, using the same segment semantics as routing. */
+    private final Map<String, PathPattern> patterns = new HashMap<>();
 
     /** Rate-limit configuration. */
     private final RateLimitProperties props;
@@ -57,6 +65,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             return;
         }
         props.expensiveRoutes().forEach(r -> {
+            patterns.put(r.path(), MATCHER.parse(r.path()));
             if (r.capacity() <= 0 || r.refillPerMinute() <= 0) {
                 throw new IllegalStateException(
                         "Expensive route '" + r.path() + "' has a threshold of 0: it would reject "
@@ -78,9 +87,9 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        String path = exchange.getRequest().getPath().value();
+        PathContainer path = normalizedPath(exchange);
         var match = props.expensiveRoutes().stream()
-                .filter(r -> MATCHER.match(r.path(), path)).findFirst();
+                .filter(r -> patterns.get(r.path()).matches(path)).findFirst();
         if (match.isEmpty()) {
             return chain.filter(exchange);
         }
@@ -106,5 +115,22 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     @Override
     public int getOrder() {
         return FILTER_ORDER;
+    }
+
+    /**
+     * Path without empty segments; decoding happens per segment during matching,
+     * so encoded slashes remain atomic while path parameters are ignored.
+     *
+     * @param exchange current server exchange
+     * @return the normalized request path
+     */
+    private static PathContainer normalizedPath(ServerWebExchange exchange) {
+        StringBuilder path = new StringBuilder();
+        for (PathContainer.Element element : exchange.getRequest().getPath().pathWithinApplication().elements()) {
+            if (element instanceof PathContainer.PathSegment segment && !segment.valueToMatch().isEmpty()) {
+                path.append('/').append(segment.value());
+            }
+        }
+        return PathContainer.parsePath(path.isEmpty() ? "/" : path.toString());
     }
 }

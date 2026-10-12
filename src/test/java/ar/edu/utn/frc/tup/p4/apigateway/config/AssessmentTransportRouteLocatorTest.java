@@ -72,6 +72,6 @@ class AssessmentTransportRouteLocatorTest {
     private AssessmentTransportProperties properties(boolean sseEnabled, String ssePath) {
         return new AssessmentTransportProperties(50, Duration.ofSeconds(300), Duration.ofSeconds(300),
                 Duration.ofSeconds(5), sseEnabled, ssePath, 50, Duration.ofSeconds(300), Duration.ofSeconds(300),
-                Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(10));
+                Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(10), java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(60));
     }
 }

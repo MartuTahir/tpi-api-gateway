@@ -11,6 +11,8 @@ import reactor.test.StepVerifier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -27,7 +29,7 @@ class RedisSessionRepositoryTest {
 
     private final ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
     private final ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-    private final RedisSessionRepository repository = new RedisSessionRepository(redis);
+    private final RedisSessionRepository repository = new RedisSessionRepository(redis, true);
 
     @BeforeEach
     void wire() {
@@ -52,6 +54,24 @@ class RedisSessionRepositoryTest {
         StepVerifier.create(repository.findSession(USER, SID))
                 .assertNext(state -> assertThat(state).isEqualTo(new SessionState.Active(SID)))
                 .verifyComplete();
+    }
+
+    @Test
+    void disabled_fallback_rejects_legacy_session_without_a_second_read() {
+        when(values.get("session:" + USER)).thenReturn(Mono.just(SID));
+        RedisSessionRepository currentOnly = new RedisSessionRepository(redis, false);
+        StepVerifier.create(currentOnly.findSession(USER, SID))
+                .assertNext(state -> assertThat(state).isInstanceOf(SessionState.Absent.class))
+                .verifyComplete();
+        verify(values, never()).get("session:" + USER);
+    }
+
+    @Test
+    void an_active_current_session_does_not_read_the_legacy_key() {
+        when(values.get("session:" + USER + ":" + SID)).thenReturn(Mono.just("active"));
+        StepVerifier.create(repository.findSession(USER, SID)).expectNext(new SessionState.Active(SID))
+                .verifyComplete();
+        verify(values, never()).get("session:" + USER);
     }
 
     @Test

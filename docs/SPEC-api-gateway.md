@@ -1932,3 +1932,44 @@ volumes:
 > ⚠️ **`.env` con `MYSQL_ROOT_PASSWORD` y `JWT_ACTIVE_KID` va en `.gitignore`**, con un `.env.example` sin valores al lado. Es el error más común y el más caro de revertir: una vez que un secreto entró al historial de git, rotarlo es la única salida.
 
 ---
+
+## Release 2.1.0 contract amendments
+
+This section supersedes historical single-session examples in DEC-02, DEC-22
+and DEC-25. Sessions use `session:{userId}:{sid}`; a second login no longer
+evicts the first. `Decision.SUPERSEDED` and the `session-superseded` problem type
+are removed. Closed sessions return `session-closed`, requiring a frontend
+check for clients that branched on the previous type.
+
+`gateway.session.legacy-fallback.enabled=true` bridges sessions minted before
+Users 2.1.0. Disable and remove it one access-token TTL after that deployment.
+Users 2.1.0 deletes matching legacy keys on logout and remote close, and removes
+the legacy key on bulk revocation. Deploy the gateway first, or recreate Users
+after it in the same deployment; rolling back only the gateway breaks sessions
+created by the new Users build.
+
+The assets route uses its own `users-service-assets` breaker, with
+`gateway.resilience.assets-timeout=30s`; ordinary Users/JWKS retain the 3 s
+default. The asset deadline bounds time to headers only, with no stalled-body
+or total-download guarantee. Variant routes consistently use their 28 s lane
+deadline. Property names remain unchanged.
+
+Assessment identity propagation consists of `X-Principal-Type`, `X-Attempt-Id`
+and `X-Assessment-Scopes`. There is no assessment `X-User-Id`; downstream
+resolves the student from the attempt. The gateway needs read access to the
+Redis where Users writes `assessment:<aid>` before token emission is enabled.
+
+New release properties default to assessment read/retry deadlines of 2 s/5 s;
+Git/SSE independent concurrency of 50 each, header and idle windows of 300 s,
+connect deadlines of 5 s, total durations of 30 m/60 m, and overload/unavailable
+retry delays of 5 s/10 s. SSE is disabled with an empty path. Total durations
+must be positive and cancel transfers while releasing their permits; revocation
+is read once at admission, with no per-chunk Redis reads. Header and gateway
+idle/total timeouts use the existing 504 mapping before commitment and close
+already committed streams. Client backpressure can consume the idle window.
+
+Invitation limits default to strict capacity/refill 10/10 and relaxed 30/30
+per minute per IP. Staff invitation register, verify-otp and resend-otp use
+the strict tier, and peek uses the relaxed tier. Specific entries precede
+any broader users matcher. `GATEWAY-REFERENCE.md` lists every property and
+environment override.

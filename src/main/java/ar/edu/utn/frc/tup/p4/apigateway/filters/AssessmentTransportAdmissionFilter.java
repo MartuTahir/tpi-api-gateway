@@ -2,14 +2,15 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
+import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
-import org.springframework.cloud.gateway.route.Route;
-import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -34,16 +35,28 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
     private static final int FILTER_ORDER = 89;
 
     /** RFC 9457 title for a disabled staged route. */
-    private static final String NOT_FOUND_TITLE = "Ruta no encontrada";
+    private static final String NOT_FOUND_TITLE = "Route not found";
 
     /** RFC 9457 detail for a disabled staged route. */
-    private static final String NOT_FOUND_DETAIL = "La ruta solicitada no existe.";
+    private static final String NOT_FOUND_DETAIL = "The requested route does not exist.";
 
     /** RFC 9457 title for a saturated transfer lane. */
-    private static final String OVERLOADED_TITLE = "Servicio temporalmente ocupado";
+    private static final String OVERLOADED_TITLE = "Service temporarily busy";
 
     /** RFC 9457 detail for a saturated transfer lane. */
-    private static final String OVERLOADED_DETAIL = "Intenta nuevamente en unos segundos.";
+    private static final String OVERLOADED_DETAIL = "Try again in a few seconds.";
+
+    /** RFC 9457 title for a principal that may not use the transfer lane. */
+    private static final String FORBIDDEN_TITLE = "Access denied";
+
+    /** RFC 9457 detail for a principal that may not use the transfer lane. */
+    private static final String FORBIDDEN_DETAIL = "The token is not valid for this transfer.";
+
+    /** Scope an assessment token needs for Git transfers. */
+    private static final String GIT_SCOPE = "assessment.git";
+
+    /** Scope an assessment token needs for AI/SSE transfers. */
+    private static final String SSE_SCOPE = "assessment.ai";
 
     /** Git transfers have a separate semaphore from all generic routes. */
     private final Semaphore gitPermits;
@@ -75,13 +88,18 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String profile = profile(exchange);
+        String profile = AssessmentTransportRoutes.profile(exchange);
         if (profile == null) {
             return chain.filter(exchange);
         }
         if (AssessmentTransportRoutes.SSE.equals(profile) && !properties.sseEnabled()) {
             return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
                     NOT_FOUND_TITLE, NOT_FOUND_DETAIL);
+        }
+
+        if (!mayUse(exchange, profile)) {
+            return ProblemDetails.write(exchange, HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,
+                    FORBIDDEN_TITLE, FORBIDDEN_DETAIL);
         }
 
         Semaphore semaphore = AssessmentTransportRoutes.GIT.equals(profile) ? gitPermits : ssePermits;
@@ -96,14 +114,24 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
         return chain.filter(exchange);
     }
 
-    private String profile(ServerWebExchange exchange) {
-        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-        if (route == null) {
-            return null;
+    /**
+     * Only an assessment or service token with the lane scope may take a permit,
+     * so user tokens, which carry no scopes, cannot exhaust the capacity.
+     *
+     * @param exchange current gateway exchange
+     * @param profile transport profile of the matched route
+     * @return whether the principal may use the lane
+     */
+    private boolean mayUse(ServerWebExchange exchange, String profile) {
+        Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
+        String type = jwt == null ? null : jwt.getClaimAsString("type");
+        if (!PrincipalType.ASSESSMENT.matches(type) && !PrincipalType.SERVICE.matches(type)) {
+            return false;
         }
-        Object profile = route.getMetadata().get(AssessmentTransportRoutes.METADATA_KEY);
-        return profile instanceof String value ? value : null;
+        String required = AssessmentTransportRoutes.GIT.equals(profile) ? GIT_SCOPE : SSE_SCOPE;
+        return PrincipalContext.from(jwt).scopes().contains(required);
     }
+
 
     /**
      * Returns the admission filter position immediately before the ordinary bulkhead.

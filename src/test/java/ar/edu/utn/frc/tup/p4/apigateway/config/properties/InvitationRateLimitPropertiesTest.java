@@ -26,6 +26,22 @@ class InvitationRateLimitPropertiesTest {
     }
 
     @Test
+    void staff_endpoints_receive_per_ip_budgets_before_any_broader_users_matcher() throws IOException {
+        var routes = properties(Map.of()).expensiveRoutes();
+        assertThat(routes).filteredOn(route -> route.path().contains("/staff-invitations/"))
+                .containsExactly(staffRoute("register", 10, 10), staffRoute("verify-otp", 10, 10),
+                        staffRoute("resend-otp", 10, 10), staffRoute("peek", 30, 30));
+        int broad = java.util.stream.IntStream.range(0, routes.size())
+                .filter(index -> "/api/users/**".equals(routes.get(index).path())).findFirst().orElse(routes.size());
+        assertThat(routes.subList(0, broad)).contains(staffRoute("register", 10, 10), staffRoute("peek", 30, 30));
+    }
+
+    private RateLimitProperties.ExpensiveRoute staffRoute(String endpoint, int capacity, int refill) {
+        return new RateLimitProperties.ExpensiveRoute("/api/users/public/staff-invitations/" + endpoint,
+                "IP", capacity, refill);
+    }
+
+    @Test
     void each_tier_can_be_configured_without_changing_registration() throws IOException {
         RateLimitProperties properties = properties(Map.of(
                 "RATE_LIMIT_INVITATIONS_STRICT_CAPACITY", "12",

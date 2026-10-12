@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.apigateway.integration;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import java.time.Duration;
+import static org.mockito.Mockito.doReturn;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
 import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
@@ -9,6 +13,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -55,6 +61,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(AssessmentTransportLifecycleIT.TransportProbeConfiguration.class)
 class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
 
+    @MockitoSpyBean
+    private AssessmentTransportProperties transportProperties;
+
     private static final String SERVICE_ID = "practical-challenge-service";
     private static final String GIT_PATH = "/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack";
     private static final String SSE_PATH = "/api/practical-challenge/assessment/ai/events/session-1";
@@ -83,6 +92,9 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
 
     @BeforeEach
     void resetUpstream() {
+        // Keep startup validation real; shorten only the lifecycle clock for fast stream tests.
+        doReturn(Duration.ofSeconds(5)).when(transportProperties).gitMaxDuration();
+        doReturn(Duration.ofSeconds(5)).when(transportProperties).sseMaxDuration();
         UPSTREAM_REQUESTS.set(0);
         RESPONSE_PLAN.set(AssessmentTransportLifecycleIT::sendOk);
         TRANSPORT_TERMINAL.set(null);
@@ -267,6 +279,43 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
             assertThat(UPSTREAM_REQUESTS).hasValue(2);
         } finally {
             keepOpen.countDown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"git", "sse"})
+    void continuous_chunks_cannot_outlive_the_total_deadline_and_the_permit_returns(String profile) throws Exception {
+        CountDownLatch stopWriting = new CountDownLatch(1);
+        RESPONSE_PLAN.set(exchange -> {
+            if (UPSTREAM_REQUESTS.get() > 1) {
+                sendOk(exchange);
+                return;
+            }
+            exchange.getResponseHeaders().set(HttpHeaders.CONTENT_TYPE,
+                    "sse".equals(profile) ? "text/event-stream" : "application/octet-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+                do {
+                    body.write("data: heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
+                    body.flush();
+                } while (!stopWriting.await(200, TimeUnit.MILLISECONDS));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IOException(exception);
+            }
+        });
+        StreamCapture capture = capture("git".equals(profile) ? startGitResponse() : startSseResponse());
+        try {
+            assertThat(capture.firstBuffer.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(capture.terminated.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(capture.body().split("heartbeat").length).isGreaterThan(3);
+            client.get().uri("git".equals(profile) ? GIT_PATH : SSE_PATH)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken())
+                    .exchange().expectStatus().isOk().expectBody(String.class).isEqualTo("ok");
+            assertThat(UPSTREAM_REQUESTS).hasValue(2);
+        } finally {
+            stopWriting.countDown();
+            capture.cancel();
         }
     }
 

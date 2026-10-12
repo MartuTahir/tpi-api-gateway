@@ -92,6 +92,16 @@ class VariantAllowlistRouteLocatorTest {
     }
 
     @Test
+    void variant_route_uses_the_configured_lane_timeout() {
+        AllowlistRouteLocator locator = new AllowlistRouteLocator(props,
+                new VariantProperties(true, java.time.Duration.ofSeconds(19), null, List.of()));
+        RouteDefinition variant = byId(locator.allowlistRouteDefinitions().getRouteDefinitions()
+                .collectList().block(), VARIANT_ID);
+        assertThat(variant.getFilters()).filteredOn(filter -> "RouteTimeout".equals(filter.getName()))
+                .singleElement().satisfies(filter -> assertThat(filter.getArgs()).containsEntry("timeout", "PT19S"));
+    }
+
+    @Test
     void the_STABLE_route_definition_is_identical_with_the_flag_on_and_off() {
         RouteDefinition off = byId(definitions(false), STABLE_ID);
         RouteDefinition on = byId(definitions(true), STABLE_ID);

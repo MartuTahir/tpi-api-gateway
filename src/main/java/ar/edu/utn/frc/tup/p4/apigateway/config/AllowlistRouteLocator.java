@@ -39,8 +39,11 @@ public class AllowlistRouteLocator {
     /** Suffix of the variant-lane circuit-breaker name. */
     static final String VARIANT_BREAKER_SUFFIX = ".variant";
 
-    /** Shared circuit breaker identity for users-service destinations. */
+    /** Ordinary circuit breaker identity for users-service destinations. */
     static final String USERS_SERVICE_BREAKER = "users-service";
+
+    /** Isolated breaker for anonymous public asset downloads. */
+    static final String USERS_ASSETS_BREAKER = "users-service-assets";
 
     /**
      * The variant lane must be evaluated BEFORE the stable route: both match
@@ -62,6 +65,9 @@ public class AllowlistRouteLocator {
 
     /** Response-header deadline for the public assets route. */
     private final Duration assetsTimeout;
+
+    /** Response-header deadline for variant routes. */
+    private final Duration laneTimeout;
 
     /** Whether the variant route lane is generated. */
     private final boolean variantsEnabled;
@@ -110,6 +116,7 @@ public class AllowlistRouteLocator {
         this.props = routingProperties;
         this.defaultTimeout = defaultTimeoutValue;
         this.assetsTimeout = assetsTimeoutValue;
+        this.laneTimeout = variantProperties.laneTimeout();
         this.variantsEnabled = variantProperties.enabled();
         this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
@@ -169,7 +176,7 @@ public class AllowlistRouteLocator {
 
     /**
      * Dedicated anonymous assets route, ordered before the general users route.
-     * It shares the users-service breaker and carries its own response-header
+     * It uses an isolated assets breaker and carries its own response-header
      * timeout.
      *
      * @param serviceId discovery identifier of the destination service
@@ -182,7 +189,7 @@ public class AllowlistRouteLocator {
         def.setOrder(ASSETS_ROUTE_ORDER);
         def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
                 + props.serviceIdToPathSegment(serviceId) + "/public/assets/**")));
-        def.setFilters(List.of(circuitBreakerFor(serviceId, true), routeTimeout(assetsTimeout)));
+        def.setFilters(List.of(circuitBreakerFor(USERS_ASSETS_BREAKER, true), routeTimeout(assetsTimeout)));
         return def;
     }
 
@@ -210,7 +217,7 @@ public class AllowlistRouteLocator {
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),
-                routeTimeout(defaultTimeout)));
+                routeTimeout(laneTimeout)));
         def.setMetadata(Map.of(VariantLanes.METADATA_KEY, VariantLanes.VARIANT));
         return def;
     }

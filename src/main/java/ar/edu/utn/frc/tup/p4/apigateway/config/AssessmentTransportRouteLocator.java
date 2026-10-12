@@ -7,8 +7,8 @@ import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.util.AntPathMatcher;
-import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Flux;
 
 import java.net.URI;
@@ -27,8 +27,11 @@ public final class AssessmentTransportRouteLocator {
     /** Special routes must win before variant, assets and ordinary service routes. */
     private static final int TRANSPORT_ORDER = -3;
 
-    /** Spring path matching for the configured private route patterns. */
-    private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
+    /**
+     * Same segment-decoding matcher as the generic route predicates, so an
+     * encoded path such as {@code %67it} cannot dodge the transfer routes.
+     */
+    private static final PathPatternParser PATH_PARSER = PathPatternParser.defaultInstance;
 
     /**
      * Publishes assessment transport routes only when their service is
@@ -57,8 +60,9 @@ public final class AssessmentTransportRouteLocator {
 
     private Route route(String id, String path, String profile,
                         java.time.Duration connectTimeout, java.time.Duration responseTimeout) {
+        PathPattern pattern = PATH_PARSER.parse(path);
         return Route.async().id(id).order(TRANSPORT_ORDER)
-                .predicate(exchange -> matches(path, exchange))
+                .predicate(exchange -> pattern.matches(exchange.getRequest().getPath().pathWithinApplication()))
                 .uri(URI.create("lb://" + SERVICE_ID))
                 .metadata(AssessmentTransportRoutes.METADATA_KEY, profile)
                 .metadata("connect-timeout", Math.toIntExact(connectTimeout.toMillis()))
@@ -66,7 +70,4 @@ public final class AssessmentTransportRouteLocator {
                 .build();
     }
 
-    private boolean matches(String path, ServerWebExchange exchange) {
-        return PATH_MATCHER.match(path, exchange.getRequest().getPath().pathWithinApplication().value());
-    }
 }

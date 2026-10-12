@@ -38,10 +38,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class VariantCircuitBreakerIT extends VariantGatewayTest {
 
-    // The breaker evaluates after min(minimumNumberOfCalls=100, window=20) = 20
-    // calls. Every GET is retried once, so each request is 2 breaker calls and
-    // 20 requests are enough to fill the window twice over.
-    private static final int FILL_REQUESTS = 20;
+    // A cached context can contain a breaker first created through the registry
+    // with its default 100-call minimum. Fill that budget too, so this assertion
+    // remains valid regardless of which integration suite initialized the breaker.
+    private static final int FILL_REQUESTS = 110;
 
     @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
@@ -161,14 +161,11 @@ class VariantCircuitBreakerIT extends VariantGatewayTest {
             }
         });
 
-        // Variant routes now carry their own route-local 3 s deadline, even
-        // though their breaker retains its separate 28 s TimeLimiter setting.
-        ping("broken").expectStatus().isEqualTo(503)
-                .expectHeader().contentType("application/problem+json")
-                .expectBody().jsonPath("$.type").value(value ->
-                        assertThat((String) value).endsWith("/service-unavailable"));
+        // Four seconds exceeds the stable deadline but remains inside the
+        // variant lane's default 28 s budget, including its route-local timeout.
+        ping("broken").expectStatus().isOk().expectBody(String.class).isEqualTo("slow");
         assertThat(circuitBreakerRegistry.circuitBreaker("users-service.variant").getMetrics()
-                .getNumberOfFailedCalls()).isGreaterThan(0);
+                .getNumberOfFailedCalls()).isZero();
     }
 
 }

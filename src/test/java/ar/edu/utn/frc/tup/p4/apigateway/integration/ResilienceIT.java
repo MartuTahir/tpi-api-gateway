@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
 import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -31,6 +32,7 @@ class ResilienceIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
     @Autowired CircuitBreakerRegistry circuitBreakerRegistry;
+    @Autowired TimeLimiterRegistry timeLimiterRegistry;
     @Autowired RouteDefinitionLocator routeDefinitionLocator;
 
     private String token() {
@@ -54,7 +56,38 @@ class ResilienceIT extends AbstractGatewayTest {
             }
         });
         circuitBreakerRegistry.circuitBreaker("users-service").reset();
+        circuitBreakerRegistry.circuitBreaker("users-service-assets").reset();
         circuitBreakerRegistry.circuitBreaker("cursos-service").reset();
+    }
+
+    @Test
+    void ordinary_users_breaker_keeps_default_time_limit() {
+        client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isOk();
+        client.get().uri("/api/users/public/assets/test").exchange().expectStatus().isOk();
+
+        assertThat(timeLimiterRegistry.timeLimiter("users-service").getTimeLimiterConfig().getTimeoutDuration())
+                .isEqualTo(java.time.Duration.ofSeconds(3));
+        assertThat(timeLimiterRegistry.timeLimiter("users-service-assets").getTimeLimiterConfig().getTimeoutDuration())
+                .isEqualTo(java.time.Duration.ofSeconds(30));
+    }
+
+    @Test
+    void assets_failures_do_not_open_the_users_breaker() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(req.getPath().contains("/public/assets/") ? 500 : 200);
+            }
+        });
+        for (int i = 0; i < 110; i++) {
+            client.get().uri("/api/users/public/assets/test").exchange().expectStatus().isEqualTo(503);
+        }
+        assertThat(circuitBreakerRegistry.circuitBreaker("users-service-assets").getState())
+                .isEqualTo(io.github.resilience4j.circuitbreaker.CircuitBreaker.State.OPEN);
+        client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isOk();
+        assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getState())
+                .isEqualTo(io.github.resilience4j.circuitbreaker.CircuitBreaker.State.CLOSED);
     }
 
     @Test

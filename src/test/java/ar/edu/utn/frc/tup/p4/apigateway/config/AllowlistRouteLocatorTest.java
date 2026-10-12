@@ -37,7 +37,7 @@ class AllowlistRouteLocatorTest {
 
             assertThat(breaker.getArgs())
                     .as("route %s", def.getId())
-                    .containsEntry("name", serviceId)
+                    .containsEntry("name", def.getId().endsWith("-public-assets") ? "users-service-assets" : serviceId)
                     .containsEntry("fallbackUri", "forward:/fallback/servicio")
                     .containsEntry("statusCodes", "500,502,503,504");
         }
@@ -55,7 +55,7 @@ class AllowlistRouteLocatorTest {
     }
 
     @Test
-    void assets_route_has_its_own_timeout_and_keeps_the_users_destination_breaker() {
+    void assets_route_has_its_own_timeout_and_isolated_breaker() {
         AllowlistRouteLocator configured = new AllowlistRouteLocator(props,
                 new ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties(false));
         List<RouteDefinition> defs = configured.allowlistRouteDefinitions().getRouteDefinitions().collectList().block();
@@ -66,7 +66,7 @@ class AllowlistRouteLocatorTest {
         assertThat(assets.getUri().toString()).isEqualTo("lb://users-service");
         assertThat(assets.getPredicates()).anySatisfy(predicate ->
                 assertThat(predicate.getArgs().values()).contains("/api/users/public/assets/**"));
-        assertThat(circuitBreakerOf(assets).getArgs()).containsEntry("name", "users-service");
+        assertThat(circuitBreakerOf(assets).getArgs()).containsEntry("name", "users-service-assets");
         assertThat(routeTimeoutOf(assets).getArgs()).containsEntry("timeout", "PT30S");
         assertThat(routeTimeoutOf(users).getArgs()).containsEntry("timeout", "PT3S");
     }
@@ -87,7 +87,8 @@ class AllowlistRouteLocatorTest {
         for (RouteDefinition route : usersRoutes) {
             assertThat(routeTimeoutOf(route).getArgs())
                     .as("route %s", route.getId())
-                    .containsEntry("timeout", route.getId().endsWith("-public-assets") ? "PT30S" : "PT3S");
+                    .containsEntry("timeout", route.getId().endsWith("-public-assets") ? "PT30S"
+                            : route.getId().endsWith("-variant") ? "PT28S" : "PT3S");
         }
     }
 
@@ -110,7 +111,7 @@ class AllowlistRouteLocatorTest {
 
     private RouteDefinition byServiceId(List<RouteDefinition> defs, String serviceId) {
         return defs.stream()
-                .filter(d -> serviceId.equals(d.getUri().getHost()))
+                .filter(d -> ("allowlist-" + serviceId).equals(d.getId()))
                 .findFirst()
                 .orElseThrow();
     }

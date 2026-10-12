@@ -40,7 +40,7 @@ class AssessmentTransportPropertiesTest {
         assertThatThrownBy(() -> new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofMillis((long) Integer.MAX_VALUE + 1),
                 false, "", 50, java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
-                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10)))
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10), java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(60)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("git-connect-timeout must not exceed 2147483647ms");
     }
@@ -74,7 +74,7 @@ class AssessmentTransportPropertiesTest {
         assertThatThrownBy(() -> new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(179),
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5), false, "", 50,
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5),
-                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10)))
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10), java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(60)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("at least 180s");
     }
@@ -84,17 +84,76 @@ class AssessmentTransportPropertiesTest {
         AssessmentTransportProperties properties = new AssessmentTransportProperties(50,
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5),
                 false, "", 50, java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
-                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10), java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(60));
 
         assertThat(properties.gitMaxConcurrent()).isEqualTo(50);
         assertThat(properties.ssePath()).isEmpty();
+    }
+
+    @Test
+    void total_deadlines_bind_generous_defaults_and_reject_non_positive_values() {
+        var configured = contextRunner.withPropertyValues(
+                "gateway.assessment-transport.git-max-concurrent=50",
+                "gateway.assessment-transport.git-header-timeout=300s",
+                "gateway.assessment-transport.git-response-idle-timeout=300s",
+                "gateway.assessment-transport.git-connect-timeout=5s",
+                "gateway.assessment-transport.sse-max-concurrent=50",
+                "gateway.assessment-transport.sse-header-timeout=300s",
+                "gateway.assessment-transport.sse-response-idle-timeout=300s",
+                "gateway.assessment-transport.sse-connect-timeout=5s",
+                "gateway.assessment-transport.overload-retry-after=5s",
+                "gateway.assessment-transport.unavailable-retry-after=10s");
+        configured.run(context -> {
+            assertThat(context).hasNotFailed();
+            var properties = context.getBean(AssessmentTransportProperties.class);
+            assertThat(properties.gitMaxDuration()).isEqualTo(java.time.Duration.ofMinutes(30));
+            assertThat(properties.sseMaxDuration()).isEqualTo(java.time.Duration.ofMinutes(60));
+        });
+        for (String profile : new String[]{"git", "sse"}) {
+            for (String value : new String[]{"0s", "-1s"}) {
+                configured.withPropertyValues("gateway.assessment-transport." + profile + "-max-duration=" + value)
+                        .run(context -> assertThat(context).hasFailed());
+            }
+        }
+    }
+
+    @Test
+    void total_deadlines_must_cover_each_profiles_header_and_idle_deadlines() {
+        var configured = contextRunner.withPropertyValues(
+                "gateway.assessment-transport.git-max-concurrent=50",
+                "gateway.assessment-transport.git-header-timeout=180s",
+                "gateway.assessment-transport.git-response-idle-timeout=180s",
+                "gateway.assessment-transport.git-connect-timeout=5s",
+                "gateway.assessment-transport.sse-max-concurrent=50",
+                "gateway.assessment-transport.sse-header-timeout=180s",
+                "gateway.assessment-transport.sse-response-idle-timeout=180s",
+                "gateway.assessment-transport.sse-connect-timeout=5s",
+                "gateway.assessment-transport.overload-retry-after=5s",
+                "gateway.assessment-transport.unavailable-retry-after=10s");
+        for (String profile : new String[]{"git", "sse"}) {
+            configured.withPropertyValues("gateway.assessment-transport." + profile + "-max-duration=2m")
+                    .run(context -> assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                            "gateway.assessment-transport." + profile + "-max-duration must be at least "
+                                    + profile + "-header-timeout"));
+            for (String phase : new String[]{"header", "response-idle"}) {
+                configured.withPropertyValues(
+                        "gateway.assessment-transport." + profile + "-max-duration=3m",
+                        "gateway.assessment-transport." + profile + "-" + phase + "-timeout=4m")
+                        .run(context -> assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                                "gateway.assessment-transport." + profile + "-max-duration must be at least "
+                                        + profile + "-" + phase + "-timeout"));
+            }
+        }
+        configured.withPropertyValues("gateway.assessment-transport.git-max-duration=3m",
+                "gateway.assessment-transport.sse-max-duration=3m")
+                .run(context -> assertThat(context).hasNotFailed());
     }
 
     private AssessmentTransportProperties properties(boolean sseEnabled, String ssePath) {
         return new AssessmentTransportProperties(50, java.time.Duration.ofSeconds(300),
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(5), sseEnabled, ssePath, 50,
                 java.time.Duration.ofSeconds(300), java.time.Duration.ofSeconds(300),
-                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10), java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(60));
     }
 
     @Configuration(proxyBeanMethods = false)
