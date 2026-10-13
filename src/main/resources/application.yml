@@ -61,6 +61,14 @@ spring:
               args:
                 retries: 1
                 methods: GET
+                # Every 5xx except 503. On the stable lane the breaker converts 500/502/503/504 into
+                # a fallback 503 that commits the response, so a Retry that reacts to that 503 can
+                # never re-issue the call: it only fails on resetting the committed response
+                # (UNEXPECTED_ERROR in the logs, 500 in the access log while the client got the
+                # fallback). A 503 is therefore not a trigger; the variant lane (no status
+                # conversion) still retries a backend 500/501/502/504.
+                series: ""
+                statuses: INTERNAL_SERVER_ERROR, NOT_IMPLEMENTED, BAD_GATEWAY, GATEWAY_TIMEOUT
                 backoff:
                   firstBackoff: 50ms
                   maxBackoff: 500ms
