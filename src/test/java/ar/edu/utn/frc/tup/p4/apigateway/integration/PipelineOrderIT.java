@@ -120,6 +120,20 @@ class PipelineOrderIT extends AbstractGatewayTest {
     }
 
     @Test
+    void OrganizationServiceGuard_runs_after_audience_and_before_identity_propagation() {
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", UUID.randomUUID().toString()));
+        client.get().uri("/api/users/profile/x")
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isNotFound();
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps).contains("order-6", "organization-gate-before");
+        assertThat(steps).doesNotContain("organization-gate-after", "order-7");
+        assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("organization-gate-before"));
+    }
+
+    @Test
     void assessment_transport_admits_after_identity_and_completes_after_the_response_body() {
         String token = TokenFactory.service("assessment-client", "practical-challenge-service", "assessment.git");
         client.get().uri("/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack")
@@ -195,6 +209,22 @@ class PipelineOrderIT extends AbstractGatewayTest {
         @Bean GlobalFilter spy6() { return spy(6); }
         @Bean GlobalFilter spy7() { return spy(7); }
         @Bean GlobalFilter spy8() { return spy(8); }
+
+        @Bean
+        GlobalFilter organizationGateBeforeSpy() {
+            return ordered(64, (exchange, chain) -> {
+                FilterSequence.register("organization-gate-before");
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter organizationGateAfterSpy() {
+            return ordered(66, (exchange, chain) -> {
+                FilterSequence.register("organization-gate-after");
+                return chain.filter(exchange);
+            });
+        }
 
         @Bean
         GlobalFilter callerAddressSpy() {

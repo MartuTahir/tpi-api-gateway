@@ -54,7 +54,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
             // STEP 1 - always strip. Anti-spoofing.
             r.headers(h -> IdentityHeaders.RESERVED.forEach(h::remove));
 
-            // STEP 2 - inject only when there is a validated identity.
+            // STEP 2 - inject only values derived from a validated identity.
             if (jwt == null) {
                 return;
             }
@@ -67,14 +67,19 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                     r.header(IdentityHeaders.USER_ID, principal.subject());
                     r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
                     r.header(IdentityHeaders.SESSION_ID, principal.sid());
+                    String organizationId = jwt.getClaimAsString("org_id");
+                    if (organizationId != null && !organizationId.isBlank()) {
+                        r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
+                    }
                 }
                 case SERVICE -> {
                     r.header(IdentityHeaders.SERVICE_ID, principal.subject());
                     r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
-                    // DEC-10 - on_behalf_of stays HERE, in the gateway's log.
-                    // No X-On-Behalf-Of header is created: users-service does not
-                    // parse the JWT (DEC-08), so this log is the ONLY record of it.
-                    if (principal.onBehalfOf() != null) {
+                    if (principal.onBehalfOf() != null && !principal.onBehalfOf().isBlank()) {
+                        // The signed service-token claim is the only accepted
+                        // source for this actor header. A client-supplied value
+                        // was stripped above, including on public routes.
+                        r.header(IdentityHeaders.DELEGATED_USER, principal.onBehalfOf());
                         LOG.info("ON_BEHALF_OF service={} actor={} path={}",
                                 principal.subject(), principal.onBehalfOf(),
                                 exchange.getRequest().getPath().value());

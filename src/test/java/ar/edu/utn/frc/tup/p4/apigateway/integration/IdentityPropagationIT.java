@@ -8,12 +8,19 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestPropertySource(properties = {
+        "gateway.organizations.tup-organization-id=11111111-1111-1111-1111-111111111111",
+        "gateway.organizations.enabled-services.tup[0]=*"
+})
 class IdentityPropagationIT extends AbstractGatewayTest {
+
+    private static final UUID TUP_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @Autowired ReactiveStringRedisTemplate redis;
 
@@ -29,10 +36,15 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         // anyone is ADMIN by sending a header.
         UUID real = UUID.randomUUID();
         UUID attacker = UUID.randomUUID();
+        seedSession(redis, real, "sid-1");
 
         client.get().uri("/api/users/me")
-                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenFor(real))
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
+                        TokenFactory.person(real, "sid-1", builder -> builder.claim(
+                                "org_id", TUP_ID.toString())))
                 .header(IdentityHeaders.USER_ID, attacker.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, attacker.toString())
+                .header(IdentityHeaders.DELEGATED_USER, attacker.toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
                 .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
@@ -42,6 +54,8 @@ class IdentityPropagationIT extends AbstractGatewayTest {
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isEqualTo(real.toString());
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TUP_ID.toString());
+        assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isEqualTo("STUDENT");
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isEqualTo("user");
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isEqualTo("sid-1");
@@ -57,6 +71,8 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         // biggest hole of all: a tokenless route where you declare yourself ADMIN.
         client.post().uri("/api/users/public/auth/login")
                 .header(IdentityHeaders.USER_ID, UUID.randomUUID().toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString())
+                .header(IdentityHeaders.DELEGATED_USER, UUID.randomUUID().toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
                 .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
@@ -65,6 +81,8 @@ class IdentityPropagationIT extends AbstractGatewayTest {
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isNull();
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isNull();
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
@@ -93,6 +111,52 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
         assertThat(received.getHeader(IdentityHeaders.ATTEMPT_ID)).isNull();
         assertThat(received.getHeader(IdentityHeaders.ASSESSMENT_SCOPES)).isNull();
+    }
+
+    @Test
+    void a_signed_delegated_actor_is_forwarded_only_from_a_service_token()
+            throws InterruptedException {
+        String actor = UUID.randomUUID().toString();
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("on_behalf_of", actor));
+
+        client.get().uri("/api/users/profile/x")
+                .header("Authorization", "Bearer " + token)
+                .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isEqualTo(actor);
+        assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
+    }
+
+    @Test
+    void a_service_token_does_not_make_a_client_delegated_user_header_trusted()
+            throws InterruptedException {
+        client.get().uri("/api/users/profile/x")
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "cursos-service", "users-service", "users.profile.read"))
+                .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor")
+                .exchange().expectStatus().isOk();
+
+        assertThat(lastRequestToDestination().getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
+    }
+
+    @Test
+    void a_public_route_does_not_accept_delegation_even_with_a_service_token()
+            throws InterruptedException {
+        String actor = UUID.randomUUID().toString();
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("on_behalf_of", actor));
+
+        client.post().uri("/api/users/public/auth/login")
+                .header("Authorization", "Bearer " + token)
+                .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
+        assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isNull();
     }
 
     /**
@@ -141,5 +205,21 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isOk();
 
         assertThat(lastRequestToDestination().getHeader("traceparent")).isEqualTo(traceparent);
+    }
+
+    @Test
+    void a_zero_trace_id_is_replaced_and_X_Request_Id_is_preserved_downstream()
+            throws InterruptedException {
+        String requestId = "caller-request-123";
+        client.get().uri("/api/users/me")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenFor(UUID.randomUUID()))
+                .header("traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01")
+                .header(IdentityHeaders.REQUEST_ID, requestId)
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader("traceparent"))
+                .matches("00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-0[01]");
+        assertThat(received.getHeader(IdentityHeaders.REQUEST_ID)).isEqualTo(requestId);
     }
 }

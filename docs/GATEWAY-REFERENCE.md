@@ -101,6 +101,11 @@ rebuilds a service id from a path segment.
   — routing infrastructure through the gateway is a loop.
 - **The path is not rewritten.** The destination receives the full URL, prefix
   included.
+- `OrganizationServiceGuard` applies the D-O2 service matrix to private matched
+  routes when the validated token has an `org_id`. It checks only the public
+  service segment. An unlisted organization or disabled segment gets the
+  gateway's generic `404 route-not-found` problem; the guard never reads a
+  resource id or request body. Tokens without `org_id` keep the current path.
 - A service on the allowlist with **no UP instances returns 503 + `Retry-After`**,
   never 404. The route exists even when the instance does not.
 - There is no `/actuator/gateway/routes` endpoint (it is not registered in this
@@ -229,17 +234,18 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The eight reserved headers
+### The ten reserved headers
 
 `X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
-`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`.
+`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`,
+`X-Organization-Id`, `X-Delegated-User`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all eight**, wherever they came from, on **every** request — public
+1. **Strips all ten**, wherever they came from, on **every** request — public
    routes included.
-2. **Injects** the set derived only from the validated `Jwt`. Never a value
+2. **Injects** values derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
 
 | Header | Person token (`type: user`) | Service token (`type: service`) | Assessment token (`type: assessment`) |
@@ -252,21 +258,32 @@ contract:
 | `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated | — |
 | `X-Attempt-Id` | — | — | the canonical `aid` UUID |
 | `X-Assessment-Scopes` | — | — | assessment scopes, comma-separated |
+| `X-Organization-Id` | the `org_id` claim, when present | — | — |
+| `X-Delegated-User` | — | the signed `on_behalf_of` claim, when present | — |
 
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the eight are stripped and
+On an anonymous request (a public route with no token) the ten are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
+
+`X-Delegated-User` is never accepted from an incoming request. The gateway
+strips it on every route, including public routes, then creates it only for a
+private request with a validated service token whose signed `on_behalf_of`
+claim names the actor. A public route does not propagate the claim, even if a
+service token is supplied. This identifies the actor for the destination; it
+does not grant that actor's permissions. The destination still checks its
+service scope and the actor's permission when the action is attributed to that
+person. Support access grants remain owned by Users.
 
 ### Trace headers
 
 | Header | Behaviour |
 |---|---|
 | `X-Request-Id` | Preserved if it matches `[A-Za-z0-9._:-]{1,128}`, otherwise regenerated as a UUID. Echoed back in the **response**. |
-| `traceparent` | Preserved if it is strict W3C (`00-{32 hex}-{16 hex}-0[01]`), otherwise generated. **Not** stripped — overwriting it would split the trace at the edge. |
+| `traceparent` | Preserved if it is strict W3C (`00-{32 hex}-{16 hex}-0[01]`) and both IDs are non-zero, otherwise generated. **Not** stripped — overwriting a valid value would split the trace at the edge. |
 
 Both are untrusted input: anything malformed is discarded and regenerated, which
 is what stops log-line injection. The `traceId` that travels downstream is the
@@ -279,8 +296,10 @@ service and assessment tokens use the header.
 
 ### `on_behalf_of`
 
-Stays in the gateway's log (`ON_BEHALF_OF service=… actor=… path=…`). **No
-header is created for it.** That log line is the only record.
+The gateway keeps the audit log (`ON_BEHALF_OF service=… actor=… path=…`) and,
+for private service-token requests, copies the signed claim into
+`X-Delegated-User`. It never forwards an incoming `X-Delegated-User` value.
+Public routes strip the header and do not create it.
 
 ---
 
@@ -439,8 +458,32 @@ Everything below is read at startup. Nothing is hot-reloadable.
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists all eight stripped headers. The list
+`gateway.identity.reserved-headers` lists all ten stripped headers. The list
 is the anti-spoofing contract.
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `tup` during bootstrap; set it to the UUID created by the Users seed before tokens carry `org_id` |
+| — | `gateway.organizations.enabled-services` | `tup: ["*"]`; every other organization is closed unless explicitly configured |
+
+The service matrix keys may be organization UUIDs (matching `org_id`) or a
+signed `org_slug` claim if the issuer provides one. The reserved `tup` entry is
+matched to `tup-organization-id`. A value of `"*"` enables every allowlisted
+service segment; otherwise list the public path segments, such as `users` or
+`course`. For example:
+
+```yaml
+gateway:
+  organizations:
+    tup-organization-id: 11111111-1111-1111-1111-111111111111
+    enabled-services:
+      tup: ["*"]
+      7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
+```
+
+Until O3/U2 issues `org_id`, the guard is inert and preserves existing routing.
+During integration, set `GATEWAY_TUP_ORGANIZATION_ID` to the seeded TUP UUID and
+add each new organization's UUID and approved segments to the matrix.
 
 ### Session
 
