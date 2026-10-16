@@ -13,6 +13,8 @@ public final class IdentityHeaders {
     public static final String ORGANIZATION_ID = "X-Organization-Id";
     /** Header carrying the actor delegated by a service token. */
     public static final String DELEGATED_USER = "X-Delegated-User";
+    /** Raw client header that must never be forwarded. */
+    public static final String ON_BEHALF_OF = "on_behalf_of";
     /** Header carrying the user roles. */
     public static final String USER_ROLES = "X-User-Roles";
     /** Header carrying the validated user session id. */
@@ -35,7 +37,8 @@ public final class IdentityHeaders {
      * splits the trace in two right at the edge.
      */
     public static final List<String> RESERVED = List.of(
-            PRINCIPAL_TYPE, USER_ID, ORGANIZATION_ID, DELEGATED_USER, USER_ROLES, SESSION_ID,
+            PRINCIPAL_TYPE, USER_ID, ORGANIZATION_ID, DELEGATED_USER, ON_BEHALF_OF,
+            USER_ROLES, SESSION_ID,
             SERVICE_ID, SERVICE_SCOPES, ATTEMPT_ID, ASSESSMENT_SCOPES);
 
     private IdentityHeaders() {

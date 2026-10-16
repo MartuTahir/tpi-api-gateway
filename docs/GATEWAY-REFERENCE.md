@@ -37,7 +37,7 @@ Two different orderings are in play, and they are not interchangeable:
 | # | Component | Kind / order | What it does |
 |---|---|---|---|
 | 1 | `SecurityConfig` chain | `WebFilter` @ -100 | Extracts the raw JWT, decodes it, validates signature + `exp` + `iss`. Public patterns are `permitAll`. |
-| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis (legacy `session:{userId}` accepted while it matches the `sid`). Skips public routes by asking `PublicRouteMatcher` itself. |
+| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis. Skips public routes by asking `PublicRouteMatcher` itself. |
 | 2a | `AssessmentTransportLifecycleFilter` | `GlobalFilter` @ -2 | Special Git/SSE response idle deadline, upstream reachability problem, and permit release after the response body finishes. |
 | 3 | `AssessmentRevocationGuard` | `WebFilter` @ 5 | For `type=assessment`, validates shape/channel then reads `assessment:<aid>` once. Present means active; absent means revoked; read failure is 503. |
 | 4 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
@@ -234,16 +234,16 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The ten reserved headers
+### The eleven stripped headers
 
 `X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
 `X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`,
-`X-Organization-Id`, `X-Delegated-User`.
+`X-Organization-Id`, `X-Delegated-User`, `on_behalf_of`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all ten**, wherever they came from, on **every** request — public
+1. **Strips all eleven**, wherever they came from, on **every** request — public
    routes included.
 2. **Injects** values derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
@@ -264,15 +264,16 @@ contract:
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the ten are stripped and
+On an anonymous request (a public route with no token) the eleven are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
 
-`X-Delegated-User` is never accepted from an incoming request. The gateway
-strips it on every route, including public routes, then creates it only for a
-private request with a validated service token whose signed `on_behalf_of`
-claim names the actor. A public route does not propagate the claim, even if a
+`X-Delegated-User` and raw `on_behalf_of` are never accepted from an incoming
+request. The gateway strips both on every route, including public routes, then
+creates `X-Delegated-User` only for a private request with a validated service
+token whose signed `on_behalf_of` claim names the actor. It never forwards that
+claim as a raw header. A public route does not propagate the claim, even if a
 service token is supplied. This identifies the actor for the destination; it
 does not grant that actor's permissions. The destination still checks its
 service scope and the actor's permission when the action is attributed to that
@@ -298,8 +299,9 @@ service and assessment tokens use the header.
 
 The gateway keeps the audit log (`ON_BEHALF_OF service=… actor=… path=…`) and,
 for private service-token requests, copies the signed claim into
-`X-Delegated-User`. It never forwards an incoming `X-Delegated-User` value.
-Public routes strip the header and do not create it.
+`X-Delegated-User`. Both incoming `X-Delegated-User` and raw `on_behalf_of`
+headers are stripped in every capitalization and are never forwarded. Public
+routes strip both headers and do not create `X-Delegated-User`.
 
 ---
 
@@ -318,7 +320,7 @@ Keys come from the JWKS of users-service (`JWKS_URI`), RS256.
 | `type` | `user` |
 | `sub` | non-blank |
 | `roles` | non-empty |
-| `sid` | required — checked against `session:{sub}:{sid}` in Redis, with configurable legacy fallback |
+| `sid` | required — checked against `session:{sub}:{sid}` in Redis |
 | `est` | required — `ACTIVE`, or the request is gated |
 | `pwd` | required boolean — `true` gates the request |
 | `onb` | required boolean — `true` gates the request |
@@ -458,7 +460,7 @@ Everything below is read at startup. Nothing is hot-reloadable.
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists all ten stripped headers. The list
+`gateway.identity.reserved-headers` lists all eleven stripped headers. The list
 is the anti-spoofing contract.
 
 | Variable | Property | Default |
@@ -492,7 +494,6 @@ add each new organization's UUID and approved segments to the matrix.
 | `REDIS_HOST` / `REDIS_PORT` | `spring.data.redis.*` | `localhost` / `6379` |
 | — | `spring.data.redis.timeout` | `500ms` |
 | — | `gateway.session-cache.ttl` | `3s` |
-| `GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED` | `gateway.session.legacy-fallback.enabled` | `true` |
 | — | `gateway.session-cache.max-size` | `10000` |
 
 The Redis timeout is not cosmetic: with Lettuce's 60s default, a Redis that goes
@@ -689,11 +690,10 @@ build it by string concatenation (`RedisSessionRepository` here,
 one side alone makes every request answer `401 session-closed`. Change it in
 both repositories in the same release.
 
-**The legacy key is a temporary fallback.** For tokens issued before the
-per-session layout the gateway also accepts `session:{userId}` when its value
-equals the token's `sid`. It costs a second `GET` for every request whose
-session is absent. Remove it once users-service#108 is deployed and one access
-token lifetime has passed: after that no token can depend on it.
+**There is no legacy session fallback.** The gateway only accepts
+`session:{userId}:{sid}`. A user-only `session:{userId}` key never validates a
+token; organization-less platform sessions remain valid when Users writes the
+new per-session key.
 
 **Session state is cached for 3 seconds.** A revoked token survives that long
 (a session closed remotely from the active-sessions screen can still pass each
@@ -721,17 +721,6 @@ regardless of its value; Redis TTL is the issuer's expiry backstop and the JWT
 `service-unavailable` with `Retry-After`. The gateway only reads these keys and
 never writes or deletes them.
 
-### Legacy session migration
-
-`gateway.session.legacy-fallback.enabled` defaults to `true`
-(`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`). It accepts matching legacy
-`session:{userId}` keys only when the per-session key is absent, for sessions
-minted before users 2.1.0. Disable and remove this fallback one access-token TTL
-after users 2.1.0 deployment; the migration window is bounded by the old access
-token lifetime, separately from the 3 s session-state cache. Users 2.1.0 deletes
-matching legacy keys on logout and remote close, and deletes the legacy key on
-bulk revocation. Disabling the flag avoids a second GET for absent sessions.
-
 ### Release 2.1.0 contract and deployment notes
 
 `session-superseded` and `Decision.SUPERSEDED` have been removed. A second login
@@ -744,16 +733,14 @@ Assessment principals receive only `X-Principal-Type`, `X-Attempt-Id` and
 downstream service resolves the student from `X-Attempt-Id`. Trace, correlation
 and transport headers still follow their normal rules.
 
-Deploy this gateway first, or in the same `up` with users-service recreated
-after it, because Users 2.1.0 (already published) creates only
-`session:{userId}:{sid}` keys. This gateway can also read the legacy layout
-during migration. Rolling back only the gateway later breaks sessions created
-by the new Users build. Before assessment emission is enabled, give the gateway
-read access to the Redis where Users writes `assessment:<aid>`.
+Deploy this gateway with Users 2.1.0 or later, which creates
+`session:{userId}:{sid}` keys. The gateway does not read the legacy layout.
+Rolling back only the gateway later breaks sessions created by the new Users
+build. Before assessment emission is enabled, give the gateway read access to
+the Redis where Users writes `assessment:<aid>`.
 
 New release settings and defaults are listed above: assessment revocation
-`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; the migration
-switch `legacy-fallback.enabled=true`; Git/SSE concurrency, header, idle,
+`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; Git/SSE concurrency, header, idle,
 connect, total duration and retry settings; and invitation strict `10/10` and
 relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
 introduce no extra environment variables.

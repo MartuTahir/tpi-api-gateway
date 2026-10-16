@@ -189,18 +189,18 @@ public abstract class AbstractGatewayTest {
     // are not testing.
     // -----------------------------------------------------------------------
 
-    /** The exact key that users-service writes. */
-    protected static String sessionKey(Object userId) {
-        return "session:" + userId;
+    /** The exact per-session key that users-service writes. */
+    protected static String sessionKey(Object userId, String sid) {
+        return "session:" + userId + ":" + sid;
     }
 
     /** Makes `userId`'s session CURRENT with that `sid`. */
     protected void seedSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
-        redis.opsForValue().set(sessionKey(userId), sid).block();
+        redis.opsForValue().set(sessionKey(userId, sid), "active").block();
     }
 
-    /** Deletes the session: that is what a logout does, and the 401 that follows is DEC-22. */
-    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId) {
-        redis.delete(sessionKey(userId)).block();
+    /** Deletes one session: that is what a logout does, and the 401 that follows is DEC-22. */
+    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
+        redis.delete(sessionKey(userId, sid)).block();
     }
 }

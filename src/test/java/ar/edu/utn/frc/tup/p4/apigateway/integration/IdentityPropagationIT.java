@@ -42,9 +42,16 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
                         TokenFactory.person(real, "sid-1", builder -> builder.claim(
                                 "org_id", TUP_ID.toString())))
-                .header(IdentityHeaders.USER_ID, attacker.toString())
-                .header(IdentityHeaders.ORGANIZATION_ID, attacker.toString())
-                .header(IdentityHeaders.DELEGATED_USER, attacker.toString())
+                .headers(headers -> {
+                    headers.add(IdentityHeaders.USER_ID, attacker.toString());
+                    headers.add("x-uSeR-iD", "duplicate-user-id");
+                    headers.add(IdentityHeaders.ORGANIZATION_ID, attacker.toString());
+                    headers.add("x-organization-id", "duplicate-organization-id");
+                    headers.add(IdentityHeaders.DELEGATED_USER, attacker.toString());
+                    headers.add("x-delegated-user", "duplicate-delegated-user");
+                    headers.add("on_behalf_of", attacker.toString());
+                    headers.add("ON_BEHALF_OF", "duplicate-on-behalf-of");
+                })
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
                 .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
@@ -54,8 +61,14 @@ class IdentityPropagationIT extends AbstractGatewayTest {
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isEqualTo(real.toString());
+        assertThat(received.getHeaders().values(IdentityHeaders.USER_ID)).containsExactly(real.toString());
         assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TUP_ID.toString());
+        assertThat(received.getHeaders().values(IdentityHeaders.ORGANIZATION_ID))
+                .containsExactly(TUP_ID.toString());
         assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
+        assertThat(received.getHeaders().values(IdentityHeaders.DELEGATED_USER)).isEmpty();
+        assertThat(received.getHeader("on_behalf_of")).isNull();
+        assertThat(received.getHeaders().values("on_behalf_of")).isEmpty();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isEqualTo("STUDENT");
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isEqualTo("user");
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isEqualTo("sid-1");
@@ -73,6 +86,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
                 .header(IdentityHeaders.USER_ID, UUID.randomUUID().toString())
                 .header(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString())
                 .header(IdentityHeaders.DELEGATED_USER, UUID.randomUUID().toString())
+                .header("On_BeHaLf_Of", "forged-actor", "duplicate-actor")
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
                 .header(IdentityHeaders.SESSION_ID, "forged-session")
                 .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
@@ -81,8 +95,13 @@ class IdentityPropagationIT extends AbstractGatewayTest {
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
+        assertThat(received.getHeaders().values(IdentityHeaders.USER_ID)).isEmpty();
         assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isNull();
+        assertThat(received.getHeaders().values(IdentityHeaders.ORGANIZATION_ID)).isEmpty();
         assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
+        assertThat(received.getHeaders().values(IdentityHeaders.DELEGATED_USER)).isEmpty();
+        assertThat(received.getHeader("on_behalf_of")).isNull();
+        assertThat(received.getHeaders().values("on_behalf_of")).isEmpty();
         assertThat(received.getHeader(IdentityHeaders.USER_ROLES)).isNull();
         assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isNull();
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
@@ -122,11 +141,13 @@ class IdentityPropagationIT extends AbstractGatewayTest {
 
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " + token)
-                .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor")
+                .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor", "duplicate-client-actor")
+                .header("on_behalf_of", "forged-raw-actor", "duplicate-raw-actor")
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isEqualTo(actor);
+        assertThat(received.getHeader("on_behalf_of")).isNull();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
     }
 
