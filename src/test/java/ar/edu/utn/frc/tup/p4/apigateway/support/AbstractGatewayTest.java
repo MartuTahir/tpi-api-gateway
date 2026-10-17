@@ -134,8 +134,11 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
+        // The course service, whose public attendance route has its own rate limit.
+        r.add("spring.cloud.discovery.client.simple.instances.course-service[0].uri",
+                () -> destinationUri);
         r.add("gateway.routing.allowlist",
-                () -> "users-service,cursos-service,practical-challenge-service");
+                () -> "users-service,cursos-service,course-service,practical-challenge-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
