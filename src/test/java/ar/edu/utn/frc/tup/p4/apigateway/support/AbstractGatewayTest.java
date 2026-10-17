@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.support;
 
+import ar.edu.utn.frc.tup.p4.apigateway.repository.impl.RedisOrganizationStateRepository;
 import com.redis.testcontainers.RedisContainer;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import okhttp3.mockwebserver.Dispatcher;
@@ -205,5 +206,11 @@ public abstract class AbstractGatewayTest {
     /** Deletes one session: that is what a logout does, and the 401 that follows is DEC-22. */
     protected void clearSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
         redis.delete(sessionKey(userId, sid)).block();
+    }
+
+    /** Seeds the exact live status key shared with Users. */
+    protected void seedOrganizationStatus(ReactiveStringRedisTemplate redis, String organizationId,
+                                          String status) {
+        redis.opsForValue().set(RedisOrganizationStateRepository.key(organizationId), status).block();
     }
 }

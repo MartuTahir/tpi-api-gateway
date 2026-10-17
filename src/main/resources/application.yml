@@ -149,6 +149,12 @@ gateway:
     ttl: 3s
     max-size: 10000
 
+  # D-O4 - live organization state may be stale only within the same short
+  # window as a session. Redis failures are never cached.
+  organization-state-cache:
+    ttl: ${GATEWAY_ORGANIZATION_STATE_CACHE_TTL:3s}
+    max-size: ${GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE:10000}
+
   assessment:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
     retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}
@@ -195,7 +201,7 @@ gateway:
   # segment enabled; every other organization is closed unless listed here.
   # Set GATEWAY_TUP_ORGANIZATION_ID to the UUID inserted by the Users seed.
   organizations:
-    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:tup}
+    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:00000000-0000-4000-8000-000000000001}
     enabled-services:
       tup:
         - "*"

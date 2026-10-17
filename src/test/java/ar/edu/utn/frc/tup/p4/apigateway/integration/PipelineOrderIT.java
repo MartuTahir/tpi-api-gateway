@@ -121,8 +121,10 @@ class PipelineOrderIT extends AbstractGatewayTest {
 
     @Test
     void OrganizationServiceGuard_runs_after_audience_and_before_identity_propagation() {
+        String organizationId = UUID.randomUUID().toString();
+        seedOrganizationStatus(redis, organizationId, "ACTIVE");
         String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
-                builder -> builder.claim("org_id", UUID.randomUUID().toString()));
+                builder -> builder.claim("org_id", organizationId));
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " + token)
                 .exchange().expectStatus().isNotFound();
@@ -131,6 +133,20 @@ class PipelineOrderIT extends AbstractGatewayTest {
         assertThat(steps).contains("order-6", "organization-gate-before");
         assertThat(steps).doesNotContain("organization-gate-after", "order-7");
         assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("organization-gate-before"));
+    }
+
+    @Test
+    void InternalAuthzRouteGuard_runs_after_audience_validation() {
+        client.get().uri("/api/users/internal/authz/users/123/permissions")
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "course-service", "users-service", "users.authz.read"))
+                .exchange().expectStatus().isOk();
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps).contains("order-6", "internal-authz-after-scope", "organization-gate-before");
+        assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("internal-authz-after-scope"));
+        assertThat(steps.indexOf("internal-authz-after-scope"))
+                .isLessThan(steps.indexOf("organization-gate-before"));
     }
 
     @Test
@@ -214,6 +230,17 @@ class PipelineOrderIT extends AbstractGatewayTest {
         GlobalFilter organizationGateBeforeSpy() {
             return ordered(64, (exchange, chain) -> {
                 FilterSequence.register("organization-gate-before");
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter internalAuthzScopeAfterSpy() {
+            return ordered(62, (exchange, chain) -> {
+                if (exchange.getRequest().getPath().value()
+                        .startsWith("/api/users/internal/authz/")) {
+                    FilterSequence.register("internal-authz-after-scope");
+                }
                 return chain.filter(exchange);
             });
         }

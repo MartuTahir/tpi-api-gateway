@@ -37,6 +37,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         UUID real = UUID.randomUUID();
         UUID attacker = UUID.randomUUID();
         seedSession(redis, real, "sid-1");
+        seedOrganizationStatus(redis, TUP_ID.toString(), "ACTIVE");
 
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,

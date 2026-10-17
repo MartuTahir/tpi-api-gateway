@@ -145,12 +145,34 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
     }
 
     @Test
+    void a_person_token_without_organization_is_rejected_on_an_organization_route()
+            throws InterruptedException {
+        requestAsPerson("/api/users/profile/x", null, "STUDENT")
+                .expectStatus().isUnauthorized()
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/not-authenticated"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
     void a_platform_account_without_org_id_uses_the_new_session_key_and_remains_valid()
             throws InterruptedException {
         requestAsPerson("/api/users/me", null, "ADMIN").expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getPath()).isEqualTo("/api/users/me");
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    @Test
+    void a_platform_account_without_org_id_can_use_the_platform_namespace()
+            throws InterruptedException {
+        requestAsPerson("/api/users/platform/organizations", null, "ADMIN")
+                .expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo("/api/users/platform/organizations");
         assertThat(received.getHeader("X-Organization-Id")).isNull();
     }
 
@@ -171,6 +193,9 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         UUID userId = UUID.randomUUID();
         String sid = "sid-1";
         seedSession(redis, userId, sid);
+        if (organizationId != null) {
+            seedOrganizationStatus(redis, organizationId, "ACTIVE");
+        }
         String token = TokenFactory.person(userId, sid, builder -> {
             builder.claim("roles", List.of(role));
             if (organizationId != null) {
