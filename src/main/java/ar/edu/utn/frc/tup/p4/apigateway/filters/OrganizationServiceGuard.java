@@ -20,6 +20,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Enforces organization context, live status, and the coarse D-O2 service
@@ -39,8 +40,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final AntPathMatcher PLATFORM_PATHS = new AntPathMatcher();
     /** Platform account routes do not carry an organization claim. */
     private static final String PLATFORM_ROUTE = "/api/users/platform/**";
-    /** Self projection is used to identify a platform session after sign-in. */
-    private static final String SELF_ROUTE = "/api/users/me";
+    /** Account self-service and permission management also support platform accounts. */
+    private static final List<String> PLATFORM_ACCOUNT_ROUTES = List.of(
+            "/api/users/me", "/api/users/me/**", "/api/users/auth/**",
+            "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/**",
+            "/api/users/access/**");
 
     /** Organization-to-service matrix used by the gate. */
     private final OrganizationProperties organizations;
@@ -131,7 +135,8 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     }
 
     private boolean platformRoute(String path) {
-        return SELF_ROUTE.equals(path) || PLATFORM_PATHS.match(PLATFORM_ROUTE, path);
+        return PLATFORM_PATHS.match(PLATFORM_ROUTE, path)
+                || PLATFORM_ACCOUNT_ROUTES.stream().anyMatch(pattern -> PLATFORM_PATHS.match(pattern, path));
     }
 
     private String serviceSegment(ServerWebExchange exchange) {

@@ -176,6 +176,24 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         assertThat(received.getHeader("X-Organization-Id")).isNull();
     }
 
+    @ParameterizedTest
+    @MethodSource("platformAccountPaths")
+    void platform_accounts_reach_self_service_without_an_invented_organization(String path)
+            throws InterruptedException {
+        requestAsPerson(path, null, "ADMIN").expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo(path);
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    static Stream<String> platformAccountPaths() {
+        return Stream.of("/api/users/me/capabilities", "/api/users/me/onboarding",
+                "/api/users/auth/password/change", "/api/users/auth/logout", "/api/users/auth/sessions",
+                "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/example",
+                "/api/users/access/example");
+    }
+
     @Test
     void a_legacy_person_token_without_org_id_is_rejected_even_if_its_old_key_exists()
             throws InterruptedException {
