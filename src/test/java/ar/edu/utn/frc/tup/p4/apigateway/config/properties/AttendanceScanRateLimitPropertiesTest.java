@@ -7,6 +7,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.server.PathContainer;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import java.io.IOException;
 import java.util.Map;
@@ -28,6 +30,17 @@ class AttendanceScanRateLimitPropertiesTest {
     void the_scan_has_a_per_ip_budget_by_default() throws IOException {
         assertThat(properties(Map.of()).expensiveRoutes())
                 .contains(new RateLimitProperties.ExpensiveRoute(SCAN_PATH, "IP", 600, 300));
+    }
+
+    @Test
+    void no_earlier_expensive_route_shadows_the_scan() throws IOException {
+        PathContainer path = PathContainer.parsePath(SCAN_PATH);
+
+        var firstMatch = properties(Map.of()).expensiveRoutes().stream()
+                .filter(route -> PathPatternParser.defaultInstance.parse(route.path()).matches(path))
+                .findFirst();
+
+        assertThat(firstMatch).map(RateLimitProperties.ExpensiveRoute::path).contains(SCAN_PATH);
     }
 
     @Test

@@ -303,8 +303,11 @@ gateway:
       # so it needs no allow rule; what it does need is a per-IP cap, because it is anonymous and a
       # whole classroom scans from the same campus network within a few seconds. Only the claim
       # endpoint is limited, so other public attendance endpoints do not drain its budget. The
-      # capacity covers the largest expected class; the refill is lower to constrain sustained
-      # abuse. Order of magnitude, not calibrated.
+      # capacity covers the largest expected class. The key is the IP on purpose: the class shares
+      # the campus network, and a student rejected here scans over mobile data instead, which
+      # raises an alert for the professor but never blocks the attendance. The QR token rotates
+      # every few seconds, so this cap only keeps the anonymous endpoint from being flooded.
+      # Order of magnitude, not calibrated.
       - path: /api/course/public/attendance/claims
         key: IP
         capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:600}

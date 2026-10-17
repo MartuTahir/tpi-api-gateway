@@ -36,6 +36,16 @@ class AttendanceScanRateLimitIT extends AbstractGatewayTest {
     }
 
     @Test
+    void a_trailing_slash_does_not_escape_the_per_ip_budget() {
+        for (int i = 0; i < CAPACITY; i++) {
+            client.post().uri(CLAIMS + "/").header("X-Real-IP", "203.0.113.143")
+                    .exchange().expectStatus().isOk();
+        }
+        client.post().uri(CLAIMS).header("X-Real-IP", "203.0.113.143")
+                .exchange().expectStatus().isEqualTo(429);
+    }
+
+    @Test
     void other_public_attendance_endpoints_do_not_consume_the_claim_budget() {
         for (int i = 0; i < 5; i++) {
             client.get().uri("/api/course/public/attendance/status")
