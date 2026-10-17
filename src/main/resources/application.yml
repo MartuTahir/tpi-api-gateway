@@ -301,12 +301,14 @@ gateway:
         refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
       # Attendance QR scan. The route is already public by the /api/{service}/public/** convention,
       # so it needs no allow rule; what it does need is a per-IP cap, because it is anonymous and a
-      # whole classroom scans from the same campus network within a few seconds. Order of
-      # magnitude, not calibrated.
-      - path: /api/course/public/attendance/**
+      # whole classroom scans from the same campus network within a few seconds. Only the claim
+      # endpoint is limited, so other public attendance endpoints do not drain its budget. The
+      # capacity covers the largest expected class; the refill is lower to constrain sustained
+      # abuse. Order of magnitude, not calibrated.
+      - path: /api/course/public/attendance/claims
         key: IP
-        capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:120}
-        refill-per-minute: ${RATE_LIMIT_ATTENDANCE_SCAN_REFILL:120}
+        capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:600}
+        refill-per-minute: ${RATE_LIMIT_ATTENDANCE_SCAN_REFILL:300}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the

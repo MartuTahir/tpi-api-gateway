@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Pins the anonymous attendance scan route: public by convention and capped per IP. */
 class AttendanceScanRateLimitPropertiesTest {
 
-    private static final String SCAN_PATH = "/api/course/public/attendance/**";
+    private static final String SCAN_PATH = "/api/course/public/attendance/claims";
 
     @Test
     void the_scan_is_public_without_a_dedicated_allow_rule() {
@@ -27,7 +27,7 @@ class AttendanceScanRateLimitPropertiesTest {
     @Test
     void the_scan_has_a_per_ip_budget_by_default() throws IOException {
         assertThat(properties(Map.of()).expensiveRoutes())
-                .contains(new RateLimitProperties.ExpensiveRoute(SCAN_PATH, "IP", 120, 120));
+                .contains(new RateLimitProperties.ExpensiveRoute(SCAN_PATH, "IP", 600, 300));
     }
 
     @Test
