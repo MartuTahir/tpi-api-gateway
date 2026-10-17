@@ -148,9 +148,9 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
     void a_person_token_without_organization_is_rejected_on_an_organization_route()
             throws InterruptedException {
         requestAsPerson("/api/users/profile/x", null, "STUDENT")
-                .expectStatus().isUnauthorized()
+                .expectStatus().isNotFound()
                 .expectBody().jsonPath("$.type").value(value ->
-                        assertThat((String) value).endsWith("/not-authenticated"));
+                        assertThat((String) value).endsWith("/route-not-found"));
 
         assertNoDestinationRequest();
     }

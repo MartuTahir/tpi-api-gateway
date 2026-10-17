@@ -91,7 +91,8 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         boolean hasOrganizationClaim = jwt.getClaims().containsKey("org_id");
         if (!hasOrganizationClaim) {
             if (PrincipalType.USER.matches(jwt.getClaimAsString("type")) && !platformRoute(path)) {
-                return missingOrganization(exchange);
+                return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
+                        "Route not found", "The requested route does not exist.");
             }
             return chain.filter(exchange);
         }
