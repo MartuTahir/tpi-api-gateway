@@ -80,12 +80,12 @@ class SharedErrorCodesContractTest {
         // METHOD_NOT_ALLOWED: users answers 405 with type route-not-found.
         assertThat(GatewayErrorCode.METHOD_NOT_ALLOWED.type())
                 .isEqualTo(URI.create(BASE + "method-not-allowed"));
-        // INTERNAL_ERROR: users answers 500 without a specific type
-        // (about:blank); the gateway keeps unexpected-error.
+        // INTERNAL_ERROR: users answers 500 with type internal-error; the
+        // gateway keeps unexpected-error.
         assertThat(GatewayErrorCode.INTERNAL_ERROR.type())
                 .isEqualTo(URI.create(BASE + "unexpected-error"));
-        // SERVICE_UNAVAILABLE: users raises it with several types (about:blank,
-        // storage-, course-, google-unavailable) and documents that the code,
+        // SERVICE_UNAVAILABLE: users raises it with several types
+        // (service-, storage-, course-, google-unavailable) and documents that the code,
         // not the type, is the stable value; the gateway keeps
         // service-unavailable.
         assertThat(GatewayErrorCode.SERVICE_UNAVAILABLE.type())

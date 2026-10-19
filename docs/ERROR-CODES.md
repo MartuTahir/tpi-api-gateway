@@ -116,8 +116,8 @@ three cases; the gateway keeps its own because other services key on it:
 | `code` | users-service `type` | gateway `type` |
 |---|---|---|
 | `METHOD_NOT_ALLOWED` | `route-not-found` | `method-not-allowed` |
-| `INTERNAL_ERROR` | `about:blank` | `unexpected-error` |
-| `SERVICE_UNAVAILABLE` | several (`about:blank`, `storage-unavailable`, `course-unavailable`, `google-unavailable`) | `service-unavailable` |
+| `INTERNAL_ERROR` | `internal-error` | `unexpected-error` |
+| `SERVICE_UNAVAILABLE` | several (`service-unavailable`, `storage-unavailable`, `course-unavailable`, `google-unavailable`) | `service-unavailable` |
 
 `SharedErrorCodesContractTest` pins the shared names, statuses and the types
 that do match, and documents these divergences.
