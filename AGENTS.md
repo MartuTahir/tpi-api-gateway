@@ -57,7 +57,7 @@ resulting exception stays inside the route-refresh listener, and the gateway
 comes up perfectly healthy with an **empty route table**, answering 404 to
 everything. The symptom looks nothing like the cause.
 
-**4 · One way to reject a request:** `ProblemDetails`. A filter writing its own
+**4 · One way to reject a request:** `ProblemWriter`. A filter writing its own
 response body breaks the uniformity of the error contract, and the frontend ends
 up with one handling branch per filter.
 

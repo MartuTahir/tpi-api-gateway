@@ -1,0 +1,106 @@
+# Gateway error codes
+
+Every rejection the gateway writes carries a stable **`code`**. Clients switch
+on `code` and pick their own (translated) text from it; `title` and `detail`
+are for humans reading logs and must never be parsed. **`code` is the source
+of truth**; `type` is kept unchanged because other services (tpi-market,
+tpi-accounting, the desktop client) already key on it.
+
+The constant name is the wire value (`GatewayErrorCode` in
+`constants/GatewayErrorCode.java`): a code is never renamed or reused.
+
+## Body
+
+Before (every key still present, unchanged):
+
+```json
+{
+  "type": "https://tpi.utn.frc/errors/too-many-attempts",
+  "title": "Too many attempts",
+  "status": 429,
+  "detail": "Request limit exceeded. Try again later.",
+  "instance": "/api/users/public/auth/login",
+  "request_id": "6f1c..."
+}
+```
+
+After:
+
+```json
+{
+  "type": "https://tpi.utn.frc/errors/too-many-attempts",
+  "title": "Too many attempts",
+  "status": 429,
+  "detail": "Request limit exceeded. Try again later.",
+  "instance": "/api/users/public/auth/login",
+  "request_id": "6f1c...",
+  "code": "GATEWAY_RATE_LIMITED",
+  "params": { "retry_after_seconds": 42 },
+  "errors": [],
+  "timestamp": "2026-10-19T12:34:56Z"
+}
+```
+
+| Key | Always | Notes |
+|---|---|---|
+| `code` | yes | One of the codes below. |
+| `params` | yes | Named values for the client's message; `{}` when there are none. Never carries internal data (claim names, upstream hosts, stack traces — DEC-44). |
+| `errors` | yes | Always `[]`: the gateway does no field validation. |
+| `timestamp` | yes | ISO-8601 UTC, truncated to seconds. |
+| `request_id` | no | Only when the request carried `X-Request-Id`, as before. |
+| `account_status` | no | Root-level legacy copy on `USERS_PENDING_ACCOUNT` only; prefer `params.account_status`. |
+
+All keys are snake_case, `params` keys included.
+
+## Codes
+
+| `code` | `type` (`https://tpi.utn.frc/errors/…`) | HTTP | `params` | Raised by | Shared with users-service |
+|---|---|---|---|---|---|
+| `UNAUTHENTICATED` | `not-authenticated` | 401 | — | Security chain, `PrivateRouteGuard`, `AccountStateGuard`, `ServiceAudienceFilter` (malformed assessment audience), `AssessmentRevocationGuard` | yes |
+| `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission | yes |
+| `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane | yes |
+| `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
+| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retry_after_seconds` | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback | yes (type differs, see below) |
+| `INTERNAL_ERROR` | `unexpected-error` | 500 (any 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
+| `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard` | yes |
+| `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `account_status` | `AccountStateGuard` | yes |
+| `USERS_PASSWORD_CHANGE_REQUIRED` | `password-change-required` | 403 | `account_status` | `AccountStateGuard` | yes |
+| `USERS_ONBOARDING_PENDING` | `onboarding-pending` | 403 | `account_status` | `AccountStateGuard` | yes |
+| `GATEWAY_RATE_LIMITED` | `too-many-attempts` | 429 | `retry_after_seconds` | `RateLimitFilter` | no |
+| `GATEWAY_SERVICE_OVERLOADED` | `service-overloaded` | 503 | `retry_after_seconds` | Assessment transport admission (Git/SSE lane full) | no |
+| `GATEWAY_UPSTREAM_UNAVAILABLE` | `gateway-upstream-unavailable` | 503 | `retry_after_seconds` | Assessment transport lifecycle | no |
+| `GATEWAY_ASSESSMENT_REVOKED` | `assessment-revoked` | 401 | — | `AssessmentRevocationGuard` | no |
+| `GATEWAY_INVALID_AUDIENCE` | `invalid-audience` | 403 | — | `ServiceAudienceFilter` (`aud` does not name the destination) | no |
+| `GATEWAY_REQUEST_REJECTED` | `unexpected-error` | the actual 4xx (400, 409, 415, …) | — | Error handler for any unmapped 4xx | no |
+
+`retry_after_seconds` is always the same number as the `Retry-After` header.
+`account_status` is the `est` claim of the token (`ACTIVE` on the
+password-change and onboarding answers).
+
+Two codes share the `unexpected-error` type: the status tells them apart
+(5xx is `INTERNAL_ERROR`, anything else is `GATEWAY_REQUEST_REJECTED`) — one
+more reason to switch on `code`, not `type`.
+
+## Known divergences from users-service
+
+The shared codes keep the same name and HTTP status on both services, so the
+client needs one branch per code whoever answered. Their `type` differs in
+three cases; the gateway keeps its own because other services key on it:
+
+| `code` | users-service `type` | gateway `type` |
+|---|---|---|
+| `METHOD_NOT_ALLOWED` | `route-not-found` | `method-not-allowed` |
+| `INTERNAL_ERROR` | `about:blank` | `unexpected-error` |
+| `SERVICE_UNAVAILABLE` | several (`about:blank`, `storage-unavailable`, `course-unavailable`, `google-unavailable`) | `service-unavailable` |
+
+`SharedErrorCodesContractTest` pins the shared names, statuses and the types
+that do match, and documents these divergences.
+
+## Deprecated static writer
+
+`ProblemDetails.write(...)` and `ProblemDetails.withRetryAfter(...)` keep their
+signatures for callers that have not moved to `ProblemWriter` yet. They deduce
+the code from `type` and status (unknown types: `INTERNAL_ERROR` on 5xx,
+`GATEWAY_REQUEST_REJECTED` otherwise), copy an `account_status` extra into
+`params`, and stamp the timestamp from the UTC system clock. New code injects
+`ProblemWriter` and passes the code explicitly.
