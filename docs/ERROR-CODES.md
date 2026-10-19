@@ -62,8 +62,8 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission | yes |
 | `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane | yes |
 | `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
-| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback | yes (type differs, see below) |
-| `INTERNAL_ERROR` | `unexpected-error` | 500 (any 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
+| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional) | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
+| `INTERNAL_ERROR` | `unexpected-error` | 500 (any other 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
 | `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard` | yes |
 | `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `accountStatus` | `AccountStateGuard` | yes |
 | `USERS_PASSWORD_CHANGE_REQUIRED` | `password-change-required` | 403 | — | `AccountStateGuard` | yes |
@@ -75,12 +75,36 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `GATEWAY_INVALID_AUDIENCE` | `invalid-audience` | 403 | — | `ServiceAudienceFilter` (`aud` does not name the destination) | no |
 | `GATEWAY_REQUEST_REJECTED` | `unexpected-error` | the actual 4xx (400, 409, 415, …) | — | Error handler for any unmapped 4xx | no |
 
-`retryAfterSeconds` is always the same number as the `Retry-After` header.
+`retryAfterSeconds` is always the same number as the `Retry-After` header, which
+is the wait rounded up to whole seconds with a minimum of 1 (400 ms is `1`,
+1500 ms is `2`). It is present only when the header is: an unmapped 503 has no
+known wait, so it sends `params: {}` and no `Retry-After`.
 `accountStatus` is the `est` claim of the token; like users-service, only the
 pending-account answer carries it.
 
+### Statuses without a dedicated rejection
+
+A `ResponseStatusException` that reaches the error handler keeps its own
+status (even a non-standard one such as 499 or 520) and takes the shared code
+of that status:
+
+| Status | `code` | `type` |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | `not-authenticated` |
+| 403 | `FORBIDDEN` | `access-denied` |
+| 404 | `ROUTE_NOT_FOUND` | `route-not-found` |
+| 405 | `METHOD_NOT_ALLOWED` | `method-not-allowed` |
+| 503 | `SERVICE_UNAVAILABLE` | `service-unavailable` |
+| any other 5xx | `INTERNAL_ERROR` | `unexpected-error` |
+| any other status | `GATEWAY_REQUEST_REJECTED` | `unexpected-error` |
+
+The title is the standard reason phrase, or "Unexpected error" for a status
+without one. The `type` is the one of the code, so an unmapped 401 or 503 now
+carries `not-authenticated` or `service-unavailable` instead of
+`unexpected-error`.
+
 Two codes share the `unexpected-error` type: the status tells them apart
-(5xx is `INTERNAL_ERROR`, anything else is `GATEWAY_REQUEST_REJECTED`) — one
+(5xx is `INTERNAL_ERROR`, a 4xx without its own code is `GATEWAY_REQUEST_REJECTED`) — one
 more reason to switch on `code`, not `type`.
 
 ## Known divergences from users-service
@@ -102,7 +126,19 @@ that do match, and documents these divergences.
 
 `ProblemDetails.write(...)` and `ProblemDetails.withRetryAfter(...)` keep their
 signatures for callers that have not moved to `ProblemWriter` yet. They deduce
-the code from `type` and status (unknown types: `INTERNAL_ERROR` on 5xx,
-`GATEWAY_REQUEST_REJECTED` otherwise), mirror an `account_status` extra as
-`params.accountStatus`, and stamp the timestamp from the UTC system clock. New code injects
-`ProblemWriter` and passes the code explicitly.
+the code from `type` (unknown types, and `unexpected-error`, fall back to the
+table above by status), mirror an `account_status` extra as
+`params.accountStatus`, and stamp the timestamp from the UTC system clock. New
+code injects `ProblemWriter` and passes the code explicitly.
+
+## Extras
+
+A filter can leave extra root keys under `ProblemWriter.ATTR_EXTRAS` (the
+account gate puts `account_status` there). They are merged without overriding:
+the contract keys (`type`, `title`, `status`, `detail`, `instance`,
+`request_id`, `code`, `params`, `errors`, `timestamp`) always win, and the
+attribute is removed once the body is written. The old
+`ProblemDetails.ATTR_EXTRAS` is a deprecated alias of the same attribute.
+
+`ProblemWriter` reads its timestamps from the UTC system clock (there is no
+global `Clock` bean); tests build it with a fixed `Clock`.
