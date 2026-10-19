@@ -90,6 +90,26 @@ class ProblemWriterTest {
     }
 
     @Test
+    void retry_after_is_rounded_up_to_whole_seconds_with_a_minimum_of_one() throws Exception {
+        assertThat(retryAfterOf(Duration.ofMillis(400))).isEqualTo(1);
+        assertThat(retryAfterOf(Duration.ofMillis(1500))).isEqualTo(2);
+        assertThat(retryAfterOf(Duration.ofSeconds(5))).isEqualTo(5);
+        assertThat(retryAfterOf(Duration.ZERO)).isEqualTo(1);
+    }
+
+    private long retryAfterOf(Duration wait) throws Exception {
+        var ex = exchange();
+        StepVerifier.create(writer.withRetryAfter(ex, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                        "Service unavailable", "Retry later.", wait))
+                .verifyComplete();
+
+        long header = Long.parseLong(ex.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        Object param = ((Map<?, ?>) body(ex).get("params")).get("retryAfterSeconds");
+        assertThat(((Number) param).longValue()).as("params mirrors the header").isEqualTo(header);
+        return header;
+    }
+
+    @Test
     void an_explicit_status_overrides_the_default_and_keeps_the_type() throws Exception {
         var ex = exchange();
         StepVerifier.create(writer.withStatus(ex, GatewayErrorCode.GATEWAY_REQUEST_REJECTED,

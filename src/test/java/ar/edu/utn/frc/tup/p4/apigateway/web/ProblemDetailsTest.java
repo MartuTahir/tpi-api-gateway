@@ -143,6 +143,17 @@ class ProblemDetailsTest {
     }
 
     @Test
+    void the_old_retry_signature_rounds_a_sub_second_wait_up_to_one() throws Exception {
+        var ex = exchange();
+        StepVerifier.create(ProblemDetails.withRetryAfter(ex, HttpStatus.SERVICE_UNAVAILABLE,
+                        ErrorTypes.SERVICE_UNAVAILABLE, "Unavailable", "Retry.", Duration.ofMillis(400)))
+                .verifyComplete();
+
+        assertThat(ex.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+        assertThat(bodyOf(ex)).containsEntry("params", Map.of("retryAfterSeconds", 1));
+    }
+
+    @Test
     void an_account_status_extra_is_mirrored_as_params_accountStatus() throws Exception {
         var ex = exchange();
         ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));

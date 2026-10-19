@@ -110,7 +110,8 @@ public class ProblemWriter {
 
     /**
      * Writes the problem of {@code code} with a {@code Retry-After} header
-     * and the same seconds in {@code params.retryAfterSeconds}.
+     * and the same seconds in {@code params.retryAfterSeconds}. The wait is
+     * rounded up to whole seconds, with a minimum of one.
      *
      * @param exchange   current exchange; its response is written
      * @param code       error code; also gives the type and the status
@@ -150,7 +151,7 @@ public class ProblemWriter {
         res.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
         Map<String, Object> params = new LinkedHashMap<>(problem.params());
         if (problem.retryAfter() != null) {
-            long seconds = problem.retryAfter().toSeconds();
+            long seconds = retrySeconds(problem.retryAfter());
             res.getHeaders().add(HttpHeaders.RETRY_AFTER, String.valueOf(seconds));
             params.put(PARAM_RETRY_AFTER_SECONDS, seconds);
         }
@@ -165,6 +166,18 @@ public class ProblemWriter {
             // be worse, and would return an opaque 500.
             return res.setComplete();
         }
+    }
+
+    /**
+     * Whole seconds to advertise: rounded up, never below one. Truncating a
+     * 400 ms wait to 0 would tell the client to retry immediately.
+     *
+     * @param retryAfter the wait to advertise
+     * @return the seconds of the header and of {@code params.retryAfterSeconds}
+     */
+    private static long retrySeconds(Duration retryAfter) {
+        long seconds = retryAfter.getSeconds() + (retryAfter.getNano() > 0 ? 1 : 0);
+        return Math.max(1, seconds);
     }
 
     private static Map<String, Object> body(ServerWebExchange exchange, Clock timeSource,
