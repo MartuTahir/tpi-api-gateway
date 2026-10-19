@@ -32,6 +32,8 @@ import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +55,7 @@ class PipelineOrderIT extends AbstractGatewayTest {
     void clear() {
         FilterSequence.clear();
         FilterSpies.OBSERVED_PERMIT.set(null);
+        FilterSpies.chainComplete = new CountDownLatch(1);
     }
 
     private void anAuthenticatedRequest() {
@@ -120,12 +123,19 @@ class PipelineOrderIT extends AbstractGatewayTest {
     }
 
     @Test
-    void assessment_transport_admits_after_identity_and_completes_after_the_response_body() {
+    void assessment_transport_admits_after_identity_and_completes_after_the_response_body()
+            throws InterruptedException {
         String token = TokenFactory.service("assessment-client", "practical-challenge-service", "assessment.git");
         client.get().uri("/api/practical-challenge/assessment/git/info/refs?service=git-upload-pack")
                 .header("Authorization", "Bearer " + token)
                 .exchange().expectStatus().isOk()
                 .expectBody(String.class).isEqualTo("ok");
+
+        // The client has the whole body, but the server finishes the chain (and releases
+        // the permit) in a doFinally that runs concurrently with the client's last read:
+        // wait for that signal instead of reading the sequence right away.
+        assertThat(FilterSpies.chainComplete.await(10, TimeUnit.SECONDS))
+                .as("the transport chain finishes after the response").isTrue();
 
         List<String> steps = FilterSequence.steps();
         assertThat(steps.indexOf("order-7")).isLessThan(steps.indexOf("caller-address-ready"));
@@ -171,6 +181,9 @@ class PipelineOrderIT extends AbstractGatewayTest {
         /** Permit captured from the actual exchange for the lifecycle observation. */
         private static final AtomicReference<AssessmentTransportAdmissionFilter.Permit> OBSERVED_PERMIT =
                 new AtomicReference<>();
+
+        /** Counted down when the transport chain has finished; replaced before every test. */
+        private static volatile CountDownLatch chainComplete = new CountDownLatch(1);
 
         private static GlobalFilter spy(int order) {
             return ordered(order * 10 - 1, (ex, chain) -> {
@@ -241,7 +254,10 @@ class PipelineOrderIT extends AbstractGatewayTest {
                     }
                 };
                 ServerWebExchange wrapped = exchange.mutate().response(response).build();
-                return chain.filter(wrapped).doFinally(signal -> FilterSequence.register("transport-chain-complete"));
+                return chain.filter(wrapped).doFinally(signal -> {
+                    FilterSequence.register("transport-chain-complete");
+                    chainComplete.countDown();
+                });
             });
         }
 
