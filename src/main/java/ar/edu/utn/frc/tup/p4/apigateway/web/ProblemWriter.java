@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.web;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
@@ -53,7 +54,16 @@ public class ProblemWriter {
     private final Clock clock;
 
     /**
-     * Creates the writer with the clock the timestamps are read from.
+     * Creates the writer Spring injects: timestamps come from the UTC system
+     * clock. There is deliberately no global Clock bean.
+     */
+    @Autowired
+    public ProblemWriter() {
+        this(Clock.systemUTC());
+    }
+
+    /**
+     * Creates the writer with an explicit clock, for tests.
      *
      * @param timeSource clock used for the {@code timestamp} member
      */
