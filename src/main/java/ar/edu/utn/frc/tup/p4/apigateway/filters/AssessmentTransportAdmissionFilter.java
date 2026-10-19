@@ -1,15 +1,14 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -67,13 +66,19 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
     /** Transport settings. */
     private final AssessmentTransportProperties properties;
 
+    /** Writes the admission rejections. */
+    private final ProblemWriter problems;
+
     /**
      * Creates the dedicated per-process semaphores.
      *
      * @param transportProperties independent Git and SSE capacities and retry delays
+     * @param problemWriter writer of the rejection responses
      */
-    public AssessmentTransportAdmissionFilter(AssessmentTransportProperties transportProperties) {
+    public AssessmentTransportAdmissionFilter(AssessmentTransportProperties transportProperties,
+                                              ProblemWriter problemWriter) {
         this.properties = transportProperties;
+        this.problems = problemWriter;
         this.gitPermits = new Semaphore(transportProperties.gitMaxConcurrent());
         this.ssePermits = new Semaphore(transportProperties.sseMaxConcurrent());
     }
@@ -93,19 +98,19 @@ public final class AssessmentTransportAdmissionFilter implements GlobalFilter, O
             return chain.filter(exchange);
         }
         if (AssessmentTransportRoutes.SSE.equals(profile) && !properties.sseEnabled()) {
-            return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
+            return problems.write(exchange, GatewayErrorCode.ROUTE_NOT_FOUND,
                     NOT_FOUND_TITLE, NOT_FOUND_DETAIL);
         }
 
         if (!mayUse(exchange, profile)) {
-            return ProblemDetails.write(exchange, HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,
+            return problems.write(exchange, GatewayErrorCode.FORBIDDEN,
                     FORBIDDEN_TITLE, FORBIDDEN_DETAIL);
         }
 
         Semaphore semaphore = AssessmentTransportRoutes.GIT.equals(profile) ? gitPermits : ssePermits;
         if (!semaphore.tryAcquire()) {
-            return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                    ErrorTypes.SERVICE_OVERLOADED, OVERLOADED_TITLE, OVERLOADED_DETAIL,
+            return problems.withRetryAfter(exchange, GatewayErrorCode.GATEWAY_SERVICE_OVERLOADED,
+                    OVERLOADED_TITLE, OVERLOADED_DETAIL,
                     properties.overloadRetryAfter());
         }
 

@@ -38,7 +38,10 @@ class InvitationRateLimitIT extends AbstractGatewayTest {
                 .expectHeader().value("Retry-After", value ->
                         assertThat(Long.parseLong(value)).isPositive())
                 .expectBody().jsonPath("$.type").value(type ->
-                        assertThat((String) type).endsWith("/too-many-attempts"));
+                        assertThat((String) type).endsWith("/too-many-attempts"))
+                .jsonPath("$.code").isEqualTo("GATEWAY_RATE_LIMITED")
+                .jsonPath("$.params.retry_after_seconds").value(seconds ->
+                        assertThat(((Number) seconds).longValue()).isPositive());
 
         // A different client behind the same proxy retains its entire budget.
         client.post().uri(path).header("X-Real-IP", "203.0.113.121")
