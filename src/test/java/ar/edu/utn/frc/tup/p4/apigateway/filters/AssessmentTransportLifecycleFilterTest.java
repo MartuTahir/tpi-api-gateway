@@ -47,7 +47,7 @@ class AssessmentTransportLifecycleFilterTest {
         assertThat(exchange.getResponse().getHeaders().getFirst("Retry-After")).isEqualTo("10");
         assertThat(exchange.getResponse().getBodyAsString().block()).contains("gateway-upstream-unavailable")
                 .contains("\"code\":\"GATEWAY_UPSTREAM_UNAVAILABLE\"")
-                .contains("\"retry_after_seconds\":10");
+                .contains("\"retryAfterSeconds\":10");
     }
 
     static Stream<Throwable> upstreamFailures() throws ReflectiveOperationException {

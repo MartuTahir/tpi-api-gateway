@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The three account gates answer the codes users-service answers from its
- * fine gates, with the account status in params.
+ * fine gates, with the same params (only pending-account carries the status).
  */
 class AccountStateGuardTest {
 
@@ -51,7 +51,7 @@ class AccountStateGuardTest {
         assertThat(reject("PENDING_COURSE", false, false))
                 .containsEntry("code", "USERS_PENDING_ACCOUNT")
                 .containsEntry("type", "https://tpi.utn.frc/errors/pending-account")
-                .containsEntry("params", Map.of("account_status", "PENDING_COURSE"))
+                .containsEntry("params", Map.of("accountStatus", "PENDING_COURSE"))
                 // Kept at the root for the clients that read it there.
                 .containsEntry("account_status", "PENDING_COURSE");
     }
@@ -61,7 +61,7 @@ class AccountStateGuardTest {
         assertThat(reject("ACTIVE", true, false))
                 .containsEntry("code", "USERS_PASSWORD_CHANGE_REQUIRED")
                 .containsEntry("type", "https://tpi.utn.frc/errors/password-change-required")
-                .containsEntry("params", Map.of("account_status", "ACTIVE"))
+                .containsEntry("params", Map.of())
                 .doesNotContainKey("account_status");
     }
 
@@ -70,7 +70,7 @@ class AccountStateGuardTest {
         assertThat(reject("ACTIVE", false, true))
                 .containsEntry("code", "USERS_ONBOARDING_PENDING")
                 .containsEntry("type", "https://tpi.utn.frc/errors/onboarding-pending")
-                .containsEntry("params", Map.of("account_status", "ACTIVE"))
+                .containsEntry("params", Map.of())
                 .doesNotContainKey("account_status");
     }
 }

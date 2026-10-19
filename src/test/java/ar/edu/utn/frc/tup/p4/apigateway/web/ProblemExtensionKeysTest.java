@@ -33,8 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * cannot see them. Every gateway key producer is exercised here:
  * {@link ProblemWriter} (base members plus {@code request_id}, {@code code},
  * {@code params}, {@code errors}, {@code timestamp} and
- * {@code params.retry_after_seconds}) and {@link AccountStateGuard}
- * ({@code account_status}, at the root and in params). The remaining rejection
+ * {@code params.retryAfterSeconds}) and {@link AccountStateGuard}
+ * ({@code account_status} at the root, {@code accountStatus} in params).
+ * Keys INSIDE {@code params} are camelCase, as users-service writes them
+ * (ApiException#with mirrors each snake_case root extra into params with
+ * toCamelCase). The remaining rejection
  * paths ({@code FallbackController}, {@code GatewayErrorHandler},
  * {@code GatewayProblemHandler}, {@code PrivateRouteGuard},
  * {@code RateLimitFilter}, {@code SecurityProblemHandlers},
@@ -46,6 +49,9 @@ class ProblemExtensionKeysTest {
     /** Wire key pattern: lower-case words joined by single underscores. */
     private static final Pattern SNAKE_CASE_KEY =
             Pattern.compile("^[a-z][a-z0-9]*(_[a-z0-9]+)*$");
+
+    /** Params key pattern: lower camelCase, the users-service convention. */
+    private static final Pattern CAMEL_CASE_KEY = Pattern.compile("^[a-z][a-z0-9]*([A-Z][a-z0-9]*)*$");
 
     /** Jackson mapper for reading the written body back as a map. */
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -67,7 +73,8 @@ class ProblemExtensionKeysTest {
                 "type", "title", "status", "detail", "instance", "request_id",
                 "code", "params", "errors", "timestamp");
         assertSnakeCaseKeys(body);
-        assertSnakeCaseKeys(params(body));
+        assertThat(params(body)).containsOnlyKeys("retryAfterSeconds");
+        assertCamelCaseKeys(params(body));
     }
 
     @Test
@@ -83,10 +90,11 @@ class ProblemExtensionKeysTest {
         assertThat(body)
                 .containsEntry("account_status", "PENDING_COURSE")
                 .containsEntry("request_id", "req-1");
-        assertThat(params(body)).containsEntry("account_status", "PENDING_COURSE");
+        assertThat(params(body)).containsOnlyKeys("accountStatus")
+                .containsEntry("accountStatus", "PENDING_COURSE");
         assertThat(body).doesNotContainKeys("accountStatus", "requestId");
         assertSnakeCaseKeys(body);
-        assertSnakeCaseKeys(params(body));
+        assertCamelCaseKeys(params(body));
     }
 
     private static Jwt pendingAccountJwt() {
@@ -115,6 +123,13 @@ class ProblemExtensionKeysTest {
     private static Map<String, Object> params(Map<String, Object> body) {
         assertThat(body.get("params")).as("params member").isInstanceOf(Map.class);
         return (Map<String, Object>) body.get("params");
+    }
+
+    private static void assertCamelCaseKeys(Map<String, Object> params) {
+        assertThat(params.keySet()).allSatisfy(key ->
+                assertThat(CAMEL_CASE_KEY.matcher(key).matches())
+                        .as("params key '%s' is not camelCase", key)
+                        .isTrue());
     }
 
     private static void assertSnakeCaseKeys(Map<String, Object> body) {

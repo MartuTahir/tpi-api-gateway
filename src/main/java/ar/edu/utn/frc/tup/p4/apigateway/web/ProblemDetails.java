@@ -14,8 +14,8 @@ import java.util.Map;
  * Static adapter kept for callers that do not pass an error code yet. New code
  * uses {@link ProblemWriter}; both write the same body through one builder.
  */
-// The adapter deduces the code from the type and status, moves an
-// `account_status` extra into params, and reads the time from the UTC system
+// The adapter deduces the code from the type and status, mirrors an
+// `account_status` extra as params.accountStatus, and reads the time from the UTC system
 // clock because a static method has no injected Clock. Unmigrated guards on
 // other branches still call it, so its signatures must not change.
 @SuppressWarnings("PMD.CommentSize")
@@ -24,8 +24,11 @@ public final class ProblemDetails {
     /** Exchange attribute where a filter leaves extra keys for the body. */
     public static final String ATTR_EXTRAS = "gateway.problemExtras";
 
-    /** Extra key the account gate uses; also copied into params. */
+    /** Root extra key the account gate uses (snake_case). */
     private static final String ACCOUNT_STATUS = "account_status";
+
+    /** The same value as a params key (camelCase, as in users). */
+    private static final String PARAM_ACCOUNT_STATUS = "accountStatus";
 
     /** Documented fallback clock of the static path. */
     private static final Clock SYSTEM_UTC = Clock.systemUTC();
@@ -72,7 +75,7 @@ public final class ProblemDetails {
         Map<String, Object> params = Map.of();
         Object extras = exchange.getAttribute(ATTR_EXTRAS);
         if (extras instanceof Map<?, ?> m && m.get(ACCOUNT_STATUS) != null) {
-            params = Map.of(ACCOUNT_STATUS, m.get(ACCOUNT_STATUS));
+            params = Map.of(PARAM_ACCOUNT_STATUS, m.get(ACCOUNT_STATUS));
         }
         return ProblemWriter.render(exchange, SYSTEM_UTC, new ProblemWriter.Problem(status, type,
                 GatewayErrorCode.fromType(type, status), title, detail, params, retryAfter));

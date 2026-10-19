@@ -131,7 +131,7 @@ class ProblemDetailsTest {
     }
 
     @Test
-    void the_old_retry_signature_adds_retry_after_seconds_to_params() throws Exception {
+    void the_old_retry_signature_adds_retryAfterSeconds_to_params() throws Exception {
         var ex = exchange();
         StepVerifier.create(ProblemDetails.withRetryAfter(ex, HttpStatus.SERVICE_UNAVAILABLE,
                         ErrorTypes.SERVICE_UNAVAILABLE, "Unavailable", "Retry.", Duration.ofSeconds(7)))
@@ -139,11 +139,11 @@ class ProblemDetailsTest {
 
         assertThat(bodyOf(ex))
                 .containsEntry("code", "SERVICE_UNAVAILABLE")
-                .containsEntry("params", Map.of("retry_after_seconds", 7));
+                .containsEntry("params", Map.of("retryAfterSeconds", 7));
     }
 
     @Test
-    void an_account_status_extra_is_also_copied_into_params() throws Exception {
+    void an_account_status_extra_is_mirrored_as_params_accountStatus() throws Exception {
         var ex = exchange();
         ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.FORBIDDEN,
@@ -153,7 +153,7 @@ class ProblemDetailsTest {
         assertThat(bodyOf(ex))
                 .containsEntry("code", "USERS_PENDING_ACCOUNT")
                 .containsEntry("account_status", "PENDING_COURSE")
-                .containsEntry("params", Map.of("account_status", "PENDING_COURSE"));
+                .containsEntry("params", Map.of("accountStatus", "PENDING_COURSE"));
     }
 
     @Test

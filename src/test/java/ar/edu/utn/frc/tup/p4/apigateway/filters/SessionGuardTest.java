@@ -104,6 +104,6 @@ class SessionGuardTest {
         assertThat(run.exchange().getResponse().getHeaders().getFirst("Retry-After")).isEqualTo("5");
         assertThat(run.exchange().getResponse().getBodyAsString().block())
                 .contains("\"code\":\"SERVICE_UNAVAILABLE\"")
-                .contains("\"params\":{\"retry_after_seconds\":5}");
+                .contains("\"params\":{\"retryAfterSeconds\":5}");
     }
 }

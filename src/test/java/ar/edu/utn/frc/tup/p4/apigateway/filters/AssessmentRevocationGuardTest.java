@@ -155,7 +155,7 @@ class AssessmentRevocationGuardTest {
                 .isEqualTo("5");
         assertThat(failedExchange.getResponse().getBodyAsString().block())
                 .contains("\"code\":\"SERVICE_UNAVAILABLE\"")
-                .contains("\"retry_after_seconds\":5");
+                .contains("\"retryAfterSeconds\":5");
 
         AssessmentRepository hanging = attemptId -> Mono.never();
         MockServerWebExchange timeoutExchange = exchange(CookieOrHeaderBearerConverter.Channel.HEADER);

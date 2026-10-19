@@ -67,11 +67,11 @@ class ProblemWriterTest {
         var ex = exchange();
         StepVerifier.create(writer.write(ex, GatewayErrorCode.USERS_PENDING_ACCOUNT,
                         "Account pending validation", "The account is not active.",
-                        Map.of("account_status", "PENDING_COURSE")))
+                        Map.of("accountStatus", "PENDING_COURSE")))
                 .verifyComplete();
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(body(ex)).containsEntry("params", Map.of("account_status", "PENDING_COURSE"));
+        assertThat(body(ex)).containsEntry("params", Map.of("accountStatus", "PENDING_COURSE"));
     }
 
     @Test
@@ -85,7 +85,7 @@ class ProblemWriterTest {
         assertThat(ex.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("42");
         assertThat(body(ex))
                 .containsEntry("code", "GATEWAY_RATE_LIMITED")
-                .containsEntry("params", Map.of("retry_after_seconds", 42));
+                .containsEntry("params", Map.of("retryAfterSeconds", 42));
     }
 
     @Test

@@ -111,7 +111,7 @@ class ResilienceIT extends AbstractGatewayTest {
                         org.assertj.core.api.Assertions.assertThat((String) v)
                                 .endsWith("/service-unavailable"))
                 .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
-                .jsonPath("$.params.retry_after_seconds").exists();
+                .jsonPath("$.params.retryAfterSeconds").exists();
     }
 
     @Test

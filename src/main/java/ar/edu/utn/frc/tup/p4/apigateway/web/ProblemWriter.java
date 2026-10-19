@@ -36,8 +36,8 @@ import java.util.Map;
 @Component
 public class ProblemWriter {
 
-    /** Params key carrying the same seconds as the Retry-After header. */
-    public static final String PARAM_RETRY_AFTER_SECONDS = "retry_after_seconds";
+    /** Params key with the Retry-After seconds; camelCase, as in users. */
+    public static final String PARAM_RETRY_AFTER_SECONDS = "retryAfterSeconds";
 
     /** Shared Jackson mapper used to serialize RFC 9457 bodies. */
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -103,7 +103,7 @@ public class ProblemWriter {
 
     /**
      * Writes the problem of {@code code} with a {@code Retry-After} header
-     * and the same seconds in {@code params.retry_after_seconds}.
+     * and the same seconds in {@code params.retryAfterSeconds}.
      *
      * @param exchange   current exchange; its response is written
      * @param code       error code; also gives the type and the status

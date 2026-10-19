@@ -35,7 +35,7 @@ After:
   "instance": "/api/users/public/auth/login",
   "request_id": "6f1c...",
   "code": "GATEWAY_RATE_LIMITED",
-  "params": { "retry_after_seconds": 42 },
+  "params": { "retryAfterSeconds": 42 },
   "errors": [],
   "timestamp": "2026-10-19T12:34:56Z"
 }
@@ -48,9 +48,11 @@ After:
 | `errors` | yes | Always `[]`: the gateway does no field validation. |
 | `timestamp` | yes | ISO-8601 UTC, truncated to seconds. |
 | `request_id` | no | Only when the request carried `X-Request-Id`, as before. |
-| `account_status` | no | Root-level legacy copy on `USERS_PENDING_ACCOUNT` only; prefer `params.account_status`. |
+| `account_status` | no | Root-level legacy copy on `USERS_PENDING_ACCOUNT` only; prefer `params.accountStatus`. |
 
-All keys are snake_case, `params` keys included.
+Top-level keys are snake_case; keys inside `params` are camelCase — the same as
+tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
+`params` in camelCase.
 
 ## Codes
 
@@ -60,22 +62,22 @@ All keys are snake_case, `params` keys included.
 | `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission | yes |
 | `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane | yes |
 | `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
-| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retry_after_seconds` | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback | yes (type differs, see below) |
+| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback | yes (type differs, see below) |
 | `INTERNAL_ERROR` | `unexpected-error` | 500 (any 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
 | `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard` | yes |
-| `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `account_status` | `AccountStateGuard` | yes |
-| `USERS_PASSWORD_CHANGE_REQUIRED` | `password-change-required` | 403 | `account_status` | `AccountStateGuard` | yes |
-| `USERS_ONBOARDING_PENDING` | `onboarding-pending` | 403 | `account_status` | `AccountStateGuard` | yes |
-| `GATEWAY_RATE_LIMITED` | `too-many-attempts` | 429 | `retry_after_seconds` | `RateLimitFilter` | no |
-| `GATEWAY_SERVICE_OVERLOADED` | `service-overloaded` | 503 | `retry_after_seconds` | Assessment transport admission (Git/SSE lane full) | no |
-| `GATEWAY_UPSTREAM_UNAVAILABLE` | `gateway-upstream-unavailable` | 503 | `retry_after_seconds` | Assessment transport lifecycle | no |
+| `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `accountStatus` | `AccountStateGuard` | yes |
+| `USERS_PASSWORD_CHANGE_REQUIRED` | `password-change-required` | 403 | — | `AccountStateGuard` | yes |
+| `USERS_ONBOARDING_PENDING` | `onboarding-pending` | 403 | — | `AccountStateGuard` | yes |
+| `GATEWAY_RATE_LIMITED` | `too-many-attempts` | 429 | `retryAfterSeconds` | `RateLimitFilter` | no |
+| `GATEWAY_SERVICE_OVERLOADED` | `service-overloaded` | 503 | `retryAfterSeconds` | Assessment transport admission (Git/SSE lane full) | no |
+| `GATEWAY_UPSTREAM_UNAVAILABLE` | `gateway-upstream-unavailable` | 503 | `retryAfterSeconds` | Assessment transport lifecycle | no |
 | `GATEWAY_ASSESSMENT_REVOKED` | `assessment-revoked` | 401 | — | `AssessmentRevocationGuard` | no |
 | `GATEWAY_INVALID_AUDIENCE` | `invalid-audience` | 403 | — | `ServiceAudienceFilter` (`aud` does not name the destination) | no |
 | `GATEWAY_REQUEST_REJECTED` | `unexpected-error` | the actual 4xx (400, 409, 415, …) | — | Error handler for any unmapped 4xx | no |
 
-`retry_after_seconds` is always the same number as the `Retry-After` header.
-`account_status` is the `est` claim of the token (`ACTIVE` on the
-password-change and onboarding answers).
+`retryAfterSeconds` is always the same number as the `Retry-After` header.
+`accountStatus` is the `est` claim of the token; like users-service, only the
+pending-account answer carries it.
 
 Two codes share the `unexpected-error` type: the status tells them apart
 (5xx is `INTERNAL_ERROR`, anything else is `GATEWAY_REQUEST_REJECTED`) — one
@@ -101,6 +103,6 @@ that do match, and documents these divergences.
 `ProblemDetails.write(...)` and `ProblemDetails.withRetryAfter(...)` keep their
 signatures for callers that have not moved to `ProblemWriter` yet. They deduce
 the code from `type` and status (unknown types: `INTERNAL_ERROR` on 5xx,
-`GATEWAY_REQUEST_REJECTED` otherwise), copy an `account_status` extra into
-`params`, and stamp the timestamp from the UTC system clock. New code injects
+`GATEWAY_REQUEST_REJECTED` otherwise), mirror an `account_status` extra as
+`params.accountStatus`, and stamp the timestamp from the UTC system clock. New code injects
 `ProblemWriter` and passes the code explicitly.

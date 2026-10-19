@@ -43,8 +43,10 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
      * ServiceAudienceFilter (60).
      */
     private static final int ORDER = 50;
-    /** Wire key of the account status, at the root and in params. */
+    /** Root wire key of the account status (snake_case). */
     private static final String ACCOUNT_STATUS = "account_status";
+    /** Params key of the account status (camelCase, as in users). */
+    private static final String PARAM_ACCOUNT_STATUS = "accountStatus";
 
     /** Account gate properties (exempt prefixes). */
     private final AccountGateProperties gate;
@@ -108,27 +110,23 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        // The SAME codes and types users-service returns from its fine gates,
-        // so the frontend has a single handling branch. The account status
-        // always goes in params; the root `account_status` stays only on the
-        // pending-account answer, where clients read it before params existed.
+        // The SAME codes, types and params users-service returns from its fine
+        // gates, so the frontend has a single handling branch. Only the
+        // pending-account answer carries the status: at the root
+        // (`account_status`) and in params (`accountStatus`), as users does.
         if (!"ACTIVE".equals(est)) {
             exchange.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of(ACCOUNT_STATUS, est));
-            return reject(exchange, GatewayErrorCode.USERS_PENDING_ACCOUNT,
-                    "Account pending validation", "The account is not active.", est);
+            return problems.write(exchange, GatewayErrorCode.USERS_PENDING_ACCOUNT,
+                    "Account pending validation", "The account is not active.",
+                    Map.of(PARAM_ACCOUNT_STATUS, est));
         }
         if (pwd) {
-            return reject(exchange, GatewayErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,
+            return problems.write(exchange, GatewayErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,
                     "Password change required",
-                    "You must change your password before continuing.", est);
+                    "You must change your password before continuing.");
         }
-        return reject(exchange, GatewayErrorCode.USERS_ONBOARDING_PENDING, "Onboarding pending",
-                "Complete the onboarding before continuing.", est);
-    }
-
-    private Mono<Void> reject(ServerWebExchange exchange, GatewayErrorCode code, String title,
-                              String detail, String accountStatus) {
-        return problems.write(exchange, code, title, detail, Map.of(ACCOUNT_STATUS, accountStatus));
+        return problems.write(exchange, GatewayErrorCode.USERS_ONBOARDING_PENDING,
+                "Onboarding pending", "Complete the onboarding before continuing.");
     }
 
     /**

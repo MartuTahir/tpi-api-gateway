@@ -40,7 +40,7 @@ class InvitationRateLimitIT extends AbstractGatewayTest {
                 .expectBody().jsonPath("$.type").value(type ->
                         assertThat((String) type).endsWith("/too-many-attempts"))
                 .jsonPath("$.code").isEqualTo("GATEWAY_RATE_LIMITED")
-                .jsonPath("$.params.retry_after_seconds").value(seconds ->
+                .jsonPath("$.params.retryAfterSeconds").value(seconds ->
                         assertThat(((Number) seconds).longValue()).isPositive());
 
         // A different client behind the same proxy retains its entire budget.

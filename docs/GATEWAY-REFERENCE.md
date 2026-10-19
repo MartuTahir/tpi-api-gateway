@@ -371,7 +371,7 @@ the codes shared with users-service are catalogued in
   "instance": "/api/users/me",      // the path the CLIENT asked for
   "request_id": "...",              // when present
   "code": "USERS_SESSION_CLOSED",   // stable code, see ERROR-CODES.md
-  "params": {},                     // e.g. retry_after_seconds, account_status
+  "params": {},                     // camelCase keys, e.g. retryAfterSeconds
   "errors": [],
   "timestamp": "2026-10-19T12:34:56Z"
 }

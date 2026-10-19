@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.apigateway.constants;
 
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,6 +57,18 @@ class SharedErrorCodesContractTest {
     void the_shared_codes_with_one_type_on_both_sides_keep_it() {
         USERS_TYPE.forEach((name, type) ->
                 assertThat(GatewayErrorCode.valueOf(name).type()).as("%s type", name).isEqualTo(type));
+    }
+
+    @Test
+    void params_keys_are_camelCase_and_the_same_ones_users_sends() {
+        // users-service ApiException#with(key, value) writes a snake_case root
+        // extra and mirrors it into params via toCamelCase(key): pendingAccount
+        // sends params.accountStatus, the 429/503 answers params.retryAfterSeconds.
+        // The gateway must use the SAME params keys for the shared codes.
+        Set<String> usersParamKeys = Set.of("accountStatus", "retryAfterSeconds");
+
+        assertThat(ProblemWriter.PARAM_RETRY_AFTER_SECONDS).isEqualTo("retryAfterSeconds")
+                .isIn(usersParamKeys);
     }
 
     @Test
