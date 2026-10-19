@@ -157,6 +157,42 @@ class ProblemDetailsTest {
     }
 
     @Test
+    void the_types_the_open_branches_use_map_to_their_codes() throws Exception {
+        // The guards on feature/integration-m10-fixes, integration-org-gateway and
+        // org-gateway-foundation (OrganizationServiceGuard, InternalAuthzRouteGuard)
+        // still call the deprecated static methods with these five existing
+        // type/status pairs. Pin that they keep mapping to the shared codes.
+        var routeNotFound = exchange();
+        StepVerifier.create(ProblemDetails.write(routeNotFound, HttpStatus.NOT_FOUND,
+                ErrorTypes.ROUTE_NOT_FOUND, "Route not found", "No route.")).verifyComplete();
+        assertThat(bodyOf(routeNotFound)).containsEntry("code", "ROUTE_NOT_FOUND");
+
+        var sessionClosed = exchange();
+        StepVerifier.create(ProblemDetails.write(sessionClosed, HttpStatus.UNAUTHORIZED,
+                ErrorTypes.SESSION_CLOSED, "Session closed", "Closed.")).verifyComplete();
+        assertThat(bodyOf(sessionClosed)).containsEntry("code", "USERS_SESSION_CLOSED");
+
+        var unavailable = exchange();
+        StepVerifier.create(ProblemDetails.withRetryAfter(unavailable, HttpStatus.SERVICE_UNAVAILABLE,
+                ErrorTypes.SERVICE_UNAVAILABLE, "Unavailable", "Retry.", Duration.ofSeconds(5)))
+                .verifyComplete();
+        assertThat(unavailable.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("5");
+        assertThat(bodyOf(unavailable))
+                .containsEntry("code", "SERVICE_UNAVAILABLE")
+                .containsEntry("params", Map.of("retryAfterSeconds", 5));
+
+        var notAuthenticated = exchange();
+        StepVerifier.create(ProblemDetails.write(notAuthenticated, HttpStatus.UNAUTHORIZED,
+                ErrorTypes.NOT_AUTHENTICATED, "Not authenticated", "No token.")).verifyComplete();
+        assertThat(bodyOf(notAuthenticated)).containsEntry("code", "UNAUTHENTICATED");
+
+        var accessDenied = exchange();
+        StepVerifier.create(ProblemDetails.write(accessDenied, HttpStatus.FORBIDDEN,
+                ErrorTypes.ACCESS_DENIED, "Access denied", "Denied.")).verifyComplete();
+        assertThat(bodyOf(accessDenied)).containsEntry("code", "FORBIDDEN");
+    }
+
+    @Test
     void an_unknown_type_keeps_its_type_and_gets_a_status_based_code() throws Exception {
         // An unmigrated guard on another branch may use a type this enum does
         // not know yet: its `type` must go out unchanged.
@@ -168,6 +204,6 @@ class ProblemDetailsTest {
 
         assertThat(bodyOf(ex))
                 .containsEntry("type", unknown.toString())
-                .containsEntry("code", "INTERNAL_ERROR");
+                .containsEntry("code", "SERVICE_UNAVAILABLE");
     }
 }

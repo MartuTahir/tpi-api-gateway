@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.web;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ResponseStatusException;
@@ -74,6 +75,49 @@ class GatewayProblemHandlerTest {
         assertThat(body).contains("\"status\":415")
                 .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
                 .contains("\"code\":\"GATEWAY_REQUEST_REJECTED\"");
+    }
+
+    @Test
+    void an_unmapped_401_gets_the_shared_code_and_its_type() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+
+        assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/not-authenticated\"")
+                .contains("\"code\":\"UNAUTHENTICATED\"");
+    }
+
+    @Test
+    void an_unmapped_503_gets_the_shared_code_without_an_invented_retry_after() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(ex.getResponse().getHeaders().getFirst("Retry-After")).isNull();
+        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/service-unavailable\"")
+                .contains("\"code\":\"SERVICE_UNAVAILABLE\"")
+                .contains("\"params\":{}");
+    }
+
+    @Test
+    void a_non_standard_status_keeps_its_value_and_gets_a_generic_title() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatusCode.valueOf(499)));
+
+        assertThat(ex.getResponse().getStatusCode().value()).isEqualTo(499);
+        assertThat(body).contains("\"status\":499")
+                .contains("\"title\":\"Unexpected error\"")
+                .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
+                .contains("\"code\":\"GATEWAY_REQUEST_REJECTED\"");
+    }
+
+    @Test
+    void a_non_standard_5xx_keeps_its_value_as_an_internal_error() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatusCode.valueOf(520)));
+
+        assertThat(ex.getResponse().getStatusCode().value()).isEqualTo(520);
+        assertThat(body).contains("\"status\":520").contains("\"code\":\"INTERNAL_ERROR\"");
     }
 
     @Test

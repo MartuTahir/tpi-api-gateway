@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.constants;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -39,7 +40,8 @@ class GatewayErrorCodeTest {
     @Test
     void every_error_type_maps_to_a_code_with_that_same_type() throws Exception {
         for (URI type : errorTypes()) {
-            GatewayErrorCode code = GatewayErrorCode.fromType(type, HttpStatus.FORBIDDEN);
+            // A known type decides the code; unexpected-error splits on a 5xx here.
+            GatewayErrorCode code = GatewayErrorCode.fromType(type, HttpStatus.INTERNAL_SERVER_ERROR);
             assertThat(code.type()).as("code for %s", type).isEqualTo(type);
         }
     }
@@ -100,12 +102,45 @@ class GatewayErrorCodeTest {
     }
 
     @Test
+    void from_status_maps_the_shared_statuses_and_splits_the_rest() {
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.UNAUTHORIZED)).isEqualTo(GatewayErrorCode.UNAUTHENTICATED);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.FORBIDDEN)).isEqualTo(GatewayErrorCode.FORBIDDEN);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.NOT_FOUND)).isEqualTo(GatewayErrorCode.ROUTE_NOT_FOUND);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.METHOD_NOT_ALLOWED))
+                .isEqualTo(GatewayErrorCode.METHOD_NOT_ALLOWED);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.SERVICE_UNAVAILABLE))
+                .isEqualTo(GatewayErrorCode.SERVICE_UNAVAILABLE);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+                .isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.GATEWAY_TIMEOUT)).isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatusCode.valueOf(520))).isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.BAD_REQUEST))
+                .isEqualTo(GatewayErrorCode.GATEWAY_REQUEST_REJECTED);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatusCode.valueOf(499)))
+                .isEqualTo(GatewayErrorCode.GATEWAY_REQUEST_REJECTED);
+    }
+
+    @Test
+    void the_unexpected_error_type_uses_the_shared_code_of_a_mapped_status() {
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, HttpStatus.UNAUTHORIZED))
+                .isEqualTo(GatewayErrorCode.UNAUTHENTICATED);
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, HttpStatus.SERVICE_UNAVAILABLE))
+                .isEqualTo(GatewayErrorCode.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
     void an_unknown_type_splits_on_the_status() {
         URI unknown = URI.create("https://tpi.utn.frc/errors/organization-unavailable");
 
+        // A type this enum does not know yet (a future one on another branch)
+        // falls back to the shared code of its status.
         assertThat(GatewayErrorCode.fromType(unknown, HttpStatus.SERVICE_UNAVAILABLE))
-                .isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+                .isEqualTo(GatewayErrorCode.SERVICE_UNAVAILABLE);
         assertThat(GatewayErrorCode.fromType(unknown, HttpStatus.FORBIDDEN))
+                .isEqualTo(GatewayErrorCode.FORBIDDEN);
+        assertThat(GatewayErrorCode.fromType(unknown, HttpStatus.BAD_GATEWAY))
+                .isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromType(unknown, HttpStatus.UNPROCESSABLE_ENTITY))
                 .isEqualTo(GatewayErrorCode.GATEWAY_REQUEST_REJECTED);
     }
 

@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
 import java.net.URI;
+import java.util.List;
 
 /**
  * Stable value sent in the {@code code} member of every gateway error body.
@@ -66,6 +67,10 @@ public enum GatewayErrorCode {
     /** Any other 4xx; it is sent with the actual status of the rejection. */
     GATEWAY_REQUEST_REJECTED(ErrorTypes.UNEXPECTED_ERROR, HttpStatus.BAD_REQUEST);
 
+    /** Codes that own their default status on every service, for fromStatus. */
+    private static final List<GatewayErrorCode> STATUS_MAPPED = List.of(
+            UNAUTHENTICATED, FORBIDDEN, ROUTE_NOT_FOUND, METHOD_NOT_ALLOWED, SERVICE_UNAVAILABLE);
+
     /** Problem type URI sent in the {@code type} member; never changes. */
     private final URI typeUri;
 
@@ -97,9 +102,9 @@ public enum GatewayErrorCode {
 
     /**
      * Deduces the code of a rejection that only knows its type and status.
-     * The unexpected-error type and any unknown type split on the status:
-     * 5xx is {@link #INTERNAL_ERROR}, anything else is
-     * {@link #GATEWAY_REQUEST_REJECTED}.
+     * A known type (other than unexpected-error) gives its own code; the
+     * unexpected-error type and any unknown type fall back to
+     * {@link #fromStatus(HttpStatusCode)}.
      *
      * @param problemType the problem type URI of the rejection
      * @param httpStatus  the HTTP status of the rejection
@@ -111,6 +116,24 @@ public enum GatewayErrorCode {
                 if (code.typeUri.equals(problemType)) {
                     return code;
                 }
+            }
+        }
+        return fromStatus(httpStatus);
+    }
+
+    /**
+     * Deduces the shared code of a rejection from its status alone: 401, 403,
+     * 404, 405 and 503 give their shared codes, any other 5xx is
+     * {@link #INTERNAL_ERROR}, and everything else is
+     * {@link #GATEWAY_REQUEST_REJECTED}.
+     *
+     * @param httpStatus the HTTP status of the rejection
+     * @return the matching code
+     */
+    public static GatewayErrorCode fromStatus(HttpStatusCode httpStatus) {
+        for (GatewayErrorCode code : STATUS_MAPPED) {
+            if (httpStatus.isSameCodeAs(code.defaultStatus)) {
+                return code;
             }
         }
         return httpStatus.is5xxServerError() ? INTERNAL_ERROR : GATEWAY_REQUEST_REJECTED;

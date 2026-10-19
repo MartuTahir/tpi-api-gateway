@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
+import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -12,6 +13,9 @@ import reactor.core.publisher.Mono;
  * Details use fixed messages to avoid exposing sensitive internal information.
  */
 public final class GatewayProblemHandler {
+
+    /** Title of a status that has no standard reason phrase. */
+    private static final String UNKNOWN_STATUS_TITLE = "Unexpected error";
 
     /** HTTP 403 Forbidden status code. */
     private static final int STATUS_FORBIDDEN = 403;
@@ -48,14 +52,16 @@ public final class GatewayProblemHandler {
         };
     }
 
-    // Any other status keeps its own value and the unexpected-error type:
-    // 5xx is INTERNAL_ERROR, every other 4xx is GATEWAY_REQUEST_REJECTED.
+    // Any other status keeps its own value, even a non-standard one (499,
+    // 520). Its code is the shared one for that status (an unmapped 5xx is
+    // INTERNAL_ERROR, any other 4xx GATEWAY_REQUEST_REJECTED) and the type is
+    // the one of that code: unexpected-error for those two.
     private static Mono<Void> generic(ProblemWriter writer, ServerWebExchange exchange,
-                                      HttpStatusCode code) {
-        HttpStatus status = code instanceof HttpStatus h ? h : HttpStatus.INTERNAL_SERVER_ERROR;
-        GatewayErrorCode errorCode = status.is5xxServerError()
-                ? GatewayErrorCode.INTERNAL_ERROR : GatewayErrorCode.GATEWAY_REQUEST_REJECTED;
-        return writer.withStatus(exchange, errorCode, status, status.getReasonPhrase(),
+                                      HttpStatusCode status) {
+        GatewayErrorCode errorCode = GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, status);
+        HttpStatus known = HttpStatus.resolve(status.value());
+        String title = known == null ? UNKNOWN_STATUS_TITLE : known.getReasonPhrase();
+        return writer.withStatus(exchange, errorCode, status, title,
                 "The request could not be processed.");
     }
 }
