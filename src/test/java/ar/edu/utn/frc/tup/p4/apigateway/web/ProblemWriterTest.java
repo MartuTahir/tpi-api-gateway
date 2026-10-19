@@ -76,6 +76,16 @@ class ProblemWriterTest {
     }
 
     @Test
+    void null_params_are_written_as_empty() throws Exception {
+        var ex = exchange();
+        StepVerifier.create(writer.write(ex, GatewayErrorCode.UNAUTHENTICATED,
+                        "Not authenticated", "No token.", null))
+                .verifyComplete();
+
+        assertThat(body(ex)).containsEntry("params", Map.of());
+    }
+
+    @Test
     void retry_after_sets_the_header_and_the_same_seconds_in_params() throws Exception {
         var ex = exchange();
         StepVerifier.create(writer.withRetryAfter(ex, GatewayErrorCode.GATEWAY_RATE_LIMITED,

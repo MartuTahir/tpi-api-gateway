@@ -82,13 +82,16 @@ public class ProblemWriter {
      * @param code     error code; also gives the type and the status
      * @param title    short human-readable title of the error class
      * @param detail   specific explanation for this occurrence
-     * @param params   named values for the frontend message; never internal
+     * @param params   named values for the frontend message, camelCase keys,
+     *                 never internal data; {@code null} is the same as empty.
+     *                 The key {@code retryAfterSeconds} is reserved: it is set
+     *                 from the Retry-After and overrides a caller key of that name
      * @return Mono completing when the response is fully written
      */
     public Mono<Void> write(ServerWebExchange exchange, GatewayErrorCode code,
                             String title, String detail, Map<String, Object> params) {
         return render(exchange, clock, new Problem(code.status(), code.type(), code,
-                title, detail, params, null));
+                title, detail, params == null ? Map.of() : params, null));
     }
 
     /**
