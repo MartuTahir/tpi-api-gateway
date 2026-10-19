@@ -52,16 +52,19 @@ public final class GatewayProblemHandler {
         };
     }
 
-    // Any other status keeps its own value, even a non-standard one (499,
+    // Any other 4xx or 5xx keeps its own value, even a non-standard one (499,
     // 520). Its code is the shared one for that status (an unmapped 5xx is
     // INTERNAL_ERROR, any other 4xx GATEWAY_REQUEST_REJECTED) and the type is
-    // the one of that code: unexpected-error for those two.
+    // the one of that code: unexpected-error for those two. A 1xx, 2xx or 3xx
+    // is not a rejection (a 3xx without Location or a 2xx with an error body
+    // confuses clients and proxies): it goes out as a 500.
     private static Mono<Void> generic(ProblemWriter writer, ServerWebExchange exchange,
                                       HttpStatusCode status) {
-        GatewayErrorCode errorCode = GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, status);
-        HttpStatus known = HttpStatus.resolve(status.value());
+        HttpStatusCode rejected = status.isError() ? status : HttpStatus.INTERNAL_SERVER_ERROR;
+        GatewayErrorCode errorCode = GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, rejected);
+        HttpStatus known = HttpStatus.resolve(rejected.value());
         String title = known == null ? UNKNOWN_STATUS_TITLE : known.getReasonPhrase();
-        return writer.withStatus(exchange, errorCode, status, title,
+        return writer.withStatus(exchange, errorCode, rejected, title,
                 "The request could not be processed.");
     }
 }

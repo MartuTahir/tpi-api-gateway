@@ -124,8 +124,10 @@ public enum GatewayErrorCode {
     /**
      * Deduces the shared code of a rejection from its status alone: 401, 403,
      * 404, 405 and 503 give their shared codes, any other 5xx is
-     * {@link #INTERNAL_ERROR}, and everything else is
-     * {@link #GATEWAY_REQUEST_REJECTED}.
+     * {@link #INTERNAL_ERROR}, and any other 4xx is
+     * {@link #GATEWAY_REQUEST_REJECTED}. A status that is not an error (1xx,
+     * 2xx, 3xx) is {@link #INTERNAL_ERROR}: a rejection is never a success or
+     * a redirect.
      *
      * @param httpStatus the HTTP status of the rejection
      * @return the matching code
@@ -136,6 +138,6 @@ public enum GatewayErrorCode {
                 return code;
             }
         }
-        return httpStatus.is5xxServerError() ? INTERNAL_ERROR : GATEWAY_REQUEST_REJECTED;
+        return httpStatus.is4xxClientError() ? GATEWAY_REQUEST_REJECTED : INTERNAL_ERROR;
     }
 }

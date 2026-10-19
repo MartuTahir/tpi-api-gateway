@@ -132,6 +132,22 @@ class GatewayProblemHandlerTest {
     }
 
     @Test
+    void a_status_that_is_not_an_error_goes_out_as_a_500() {
+        // A 3xx without Location or a 2xx with an error body would confuse
+        // clients and proxies: a rejection is always a 4xx or a 5xx.
+        for (HttpStatus notAnError : new HttpStatus[] {HttpStatus.CONTINUE, HttpStatus.OK, HttpStatus.FOUND}) {
+            var ex = exchange();
+            String body = bodyOf(ex, new ResponseStatusException(notAnError));
+
+            assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+            assertThat(ex.getResponse().getHeaders().getFirst("Location")).isNull();
+            assertThat(body).contains("\"status\":500")
+                    .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
+                    .contains("\"code\":\"INTERNAL_ERROR\"");
+        }
+    }
+
+    @Test
     void the_exception_message_is_NOT_copied_to_the_body() {
         // Sanitization: the reason can carry internal paths or request data.
         // The body carries fixed messages, nothing from the framework.

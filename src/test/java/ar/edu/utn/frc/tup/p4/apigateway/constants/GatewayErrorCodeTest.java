@@ -121,6 +121,13 @@ class GatewayErrorCodeTest {
     }
 
     @Test
+    void a_status_that_is_not_an_error_is_an_internal_error() {
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.CONTINUE)).isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.OK)).isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+        assertThat(GatewayErrorCode.fromStatus(HttpStatus.FOUND)).isEqualTo(GatewayErrorCode.INTERNAL_ERROR);
+    }
+
+    @Test
     void the_unexpected_error_type_uses_the_shared_code_of_a_mapped_status() {
         assertThat(GatewayErrorCode.fromType(ErrorTypes.UNEXPECTED_ERROR, HttpStatus.UNAUTHORIZED))
                 .isEqualTo(GatewayErrorCode.UNAUTHENTICATED);
