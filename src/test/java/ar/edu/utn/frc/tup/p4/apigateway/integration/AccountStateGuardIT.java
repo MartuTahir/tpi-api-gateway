@@ -33,7 +33,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/onboarding-pending"));
+                                .endsWith("/onboarding-pending"))
+                .jsonPath("$.code").isEqualTo("USERS_ONBOARDING_PENDING")
+                .jsonPath("$.params.account_status").isEqualTo("ACTIVE");
     }
 
     @Test
@@ -53,7 +55,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
         client.get().uri("/api/cursos/mis-cursos")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenWithStatus(u, "PENDING_COURSE", false, false))
                 .exchange().expectStatus().isForbidden()
-                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE");
+                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE")
+                .jsonPath("$.code").isEqualTo("USERS_PENDING_ACCOUNT")
+                .jsonPath("$.params.account_status").isEqualTo("PENDING_COURSE");
     }
 
     @Test
@@ -64,7 +68,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/password-change-required"));
+                                .endsWith("/password-change-required"))
+                .jsonPath("$.code").isEqualTo("USERS_PASSWORD_CHANGE_REQUIRED")
+                .jsonPath("$.params.account_status").isEqualTo("ACTIVE");
     }
 
     @Test

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
-import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.authorization.ServerAccessDeniedHandler;
 
@@ -27,23 +26,23 @@ public final class SecurityProblemHandlers {
      * Builds the entry point invoked when authentication is missing or
      * invalid, responding with a 401 problem detail.
      *
+     * @param writer the problem writer that renders the 401
      * @return the entry point to wire into the security filter chain
      */
-    public static ServerAuthenticationEntryPoint authenticationEntryPoint() {
-        return (exchange, denied) -> ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                ErrorTypes.NOT_AUTHENTICATED, "Not authenticated",
-                "The token is invalid or absent.");
+    public static ServerAuthenticationEntryPoint authenticationEntryPoint(ProblemWriter writer) {
+        return (exchange, denied) -> writer.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                "Not authenticated", "The token is invalid or absent.");
     }
 
     /**
      * Builds the handler invoked when an authenticated caller lacks access,
      * responding with a 403 problem detail.
      *
+     * @param writer the problem writer that renders the 403
      * @return the handler to wire into the security filter chain
      */
-    public static ServerAccessDeniedHandler accessDeniedHandler() {
-        return (exchange, denied) -> ProblemDetails.write(exchange, HttpStatus.FORBIDDEN,
-                ErrorTypes.ACCESS_DENIED, "Access denied",
-                "You do not have permission to access this resource.");
+    public static ServerAccessDeniedHandler accessDeniedHandler(ProblemWriter writer) {
+        return (exchange, denied) -> writer.write(exchange, GatewayErrorCode.FORBIDDEN,
+                "Access denied", "You do not have permission to access this resource.");
     }
 }

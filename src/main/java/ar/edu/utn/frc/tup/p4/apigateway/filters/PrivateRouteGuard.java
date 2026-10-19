@@ -1,16 +1,15 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentTokenShapeValidator;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
@@ -30,9 +29,6 @@ import java.util.Optional;
  * PROFESSOR or STUDENT in this class, and there must never be one.
  */
 @Component
-// A stateless bean: nothing to initialise, so the constructor PMD asks for
-// cannot be written - an empty one trips UnnecessaryConstructor instead.
-@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
     /** Exchange attribute key holding the validated JWT for downstream filters. */
@@ -42,6 +38,18 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
 
     /** Pipeline position: after public-route guard, before session/account guards. */
     private static final int ORDER = 40;
+
+    /** Writes the 401 when the token shape is rejected. */
+    private final ProblemWriter problems;
+
+    /**
+     * Creates the guard with the writer of its rejections.
+     *
+     * @param problemWriter writer of the 401 problem response
+     */
+    public PrivateRouteGuard(ProblemWriter problemWriter) {
+        this.problems = problemWriter;
+    }
 
     /**
      * Validates the JWT shape on non-public routes and forwards it downstream.
@@ -149,9 +157,8 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
     }
 
     private Mono<Void> reject(ServerWebExchange exchange) {
-        return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                ErrorTypes.NOT_AUTHENTICATED, "Not authenticated",
-                "The token is not valid for this route.");
+        return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                "Not authenticated", "The token is not valid for this route.");
     }
 
     /**

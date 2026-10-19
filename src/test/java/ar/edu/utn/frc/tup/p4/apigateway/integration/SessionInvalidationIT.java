@@ -38,7 +38,9 @@ class SessionInvalidationIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/session-closed"));
+                                .endsWith("/session-closed"))
+                .jsonPath("$.code").isEqualTo("USERS_SESSION_CLOSED")
+                .jsonPath("$.errors").isEmpty();
     }
 
     /**

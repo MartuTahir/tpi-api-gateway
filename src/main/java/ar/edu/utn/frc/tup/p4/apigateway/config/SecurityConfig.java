@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.JwtProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.IssuerValidator;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import ar.edu.utn.frc.tup.p4.apigateway.web.SecurityProblemHandlers;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -70,11 +71,13 @@ public class SecurityConfig {
      * @param http            the server HTTP security builder
      * @param decoder         the decoder validating token signature, expiry and issuer
      * @param bearerConverter converter that resolves the bearer token from cookie or header
+     * @param problems        writer of the 401 and 403 problem responses
      * @return the configured security filter chain
      */
     @Bean
     SecurityWebFilterChain chain(ServerHttpSecurity http, ReactiveJwtDecoder decoder,
-                                  CookieOrHeaderBearerConverter bearerConverter) {
+                                  CookieOrHeaderBearerConverter bearerConverter,
+                                  ProblemWriter problems) {
         return http
                 // Decision 1 of the "Sesion en Cookies" spec: SameSite=Strict +
                 // same origin (nginx :3000, no subdomains) already covers CSRF
@@ -108,10 +111,10 @@ public class SecurityConfig {
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(j -> j.jwtDecoder(decoder))
                         .bearerTokenConverter(bearerConverter)
-                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint()))
+                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint(problems)))
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint())
-                        .accessDeniedHandler(SecurityProblemHandlers.accessDeniedHandler()))
+                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint(problems))
+                        .accessDeniedHandler(SecurityProblemHandlers.accessDeniedHandler(problems)))
                 .build();
     }
 }

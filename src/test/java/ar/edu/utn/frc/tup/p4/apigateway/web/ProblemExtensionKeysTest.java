@@ -73,7 +73,7 @@ class ProblemExtensionKeysTest {
     @Test
     void account_state_guard_adds_its_extension_in_snake_case() throws Exception {
         var guard = new AccountStateGuard(
-                new AccountGateProperties(List.of("/api/users/**")));
+                new AccountGateProperties(List.of("/api/users/**")), new ProblemWriter(Clock.systemUTC()));
         var exchange = problemExchange("/api/cursos/mis-cursos");
         exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, pendingAccountJwt());
 

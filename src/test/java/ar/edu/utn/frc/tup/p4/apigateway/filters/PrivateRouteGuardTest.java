@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -11,6 +12,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
@@ -23,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PrivateRouteGuardTest {
 
-    private final PrivateRouteGuard guard = new PrivateRouteGuard();
+    private final PrivateRouteGuard guard = new PrivateRouteGuard(new ProblemWriter(Clock.systemUTC()));
 
     private Jwt.Builder jwt() {
         return Jwt.withTokenValue("x").header("alg", "RS256")
