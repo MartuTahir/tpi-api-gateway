@@ -13,6 +13,14 @@ import java.util.Map;
 /**
  * Static adapter kept for callers that do not pass an error code yet. New code
  * uses {@link ProblemWriter}; both write the same body through one builder.
+ *
+ * <p>Removal condition: delete this class, and the deprecated
+ * {@link #ATTR_EXTRAS} alias, as soon as no branch calls it. Its only users
+ * are {@code OrganizationServiceGuard} and {@code InternalAuthzRouteGuard} on
+ * the unmerged branches {@code feature/org-gateway-foundation},
+ * {@code feature/integration-org-gateway} and
+ * {@code feature/integration-m10-fixes}. Tracked in
+ * https://github.com/2026-P4-BE/tpi-api-gateway/issues/65.
  */
 // The adapter deduces the code from the type and status, mirrors an
 // `account_status` extra as params.accountStatus, and reads the time from the UTC system

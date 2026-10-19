@@ -15,7 +15,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * frontend has ONE handling branch per code, whoever answered.
  *
  * <p>The users-side values are copied here on purpose: the two repos share no
- * module, so this list is the contract both sides must keep.
+ * module, so this list is the contract both sides must keep. It mirrors the
+ * "Codes shared with the gateway" table of the tpi-users catalog, which
+ * tpi-users checks against {@code UsersErrorCode} on every build; a change on
+ * either side must be copied to the other by hand until a CI check exists
+ * (https://github.com/2026-P4-BE/tpi-api-gateway/issues/66).
  */
 class SharedErrorCodesContractTest {
 
@@ -84,8 +88,9 @@ class SharedErrorCodesContractTest {
         // gateway keeps unexpected-error.
         assertThat(GatewayErrorCode.INTERNAL_ERROR.type())
                 .isEqualTo(URI.create(BASE + "unexpected-error"));
-        // SERVICE_UNAVAILABLE: users raises it with several types
-        // (service-, storage-, course-, google-unavailable) and documents that the code,
+        // SERVICE_UNAVAILABLE: users answers service-unavailable by default and
+        // storage-, course- or google-unavailable for a specific dependency, so
+        // the type matches only in the default case; users documents that the code,
         // not the type, is the stable value; the gateway keeps
         // service-unavailable.
         assertThat(GatewayErrorCode.SERVICE_UNAVAILABLE.type())
