@@ -1,39 +1,34 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.http.HttpHeaders;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
-import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
-import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The ONLY way the Gateway cuts a request. A filter writing its own response
- * body breaks the uniformity of the error contract, and the frontend ends up
- * with one handling branch per filter.
+ * Static adapter kept for callers that do not pass an error code yet. New code
+ * uses {@link ProblemWriter}; both write the same body through one builder.
  */
-// Javadoc kept whole: it records the error contract, and trimming it to six
-// lines would drop what the next edit needs to know.
+// The adapter deduces the code from the type and status, moves an
+// `account_status` extra into params, and reads the time from the UTC system
+// clock because a static method has no injected Clock. Unmigrated guards on
+// other branches still call it, so its signatures must not change.
 @SuppressWarnings("PMD.CommentSize")
 public final class ProblemDetails {
 
     /** Exchange attribute where a filter leaves extra keys for the body. */
     public static final String ATTR_EXTRAS = "gateway.problemExtras";
 
-    /** Shared Jackson mapper used to serialize RFC 9457 bodies. */
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    /** Media type for RFC 9457 problem responses ({@code application/problem+json}). */
-    private static final MediaType PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON;
+    /** Extra key the account gate uses; also copied into params. */
+    private static final String ACCOUNT_STATUS = "account_status";
+
+    /** Documented fallback clock of the static path. */
+    private static final Clock SYSTEM_UTC = Clock.systemUTC();
 
     /**
      * Writes an RFC 9457 problem response (no {@code Retry-After}).
@@ -43,10 +38,13 @@ public final class ProblemDetails {
      * @param title short human-readable title of the error class.
      * @param detail specific explanation for this occurrence.
      * @return Mono completing when the response is fully written.
+     * @deprecated use {@link ProblemWriter#write} with an explicit
+     *     {@link GatewayErrorCode}; this adapter only deduces the code.
      */
+    @Deprecated
     public static Mono<Void> write(ServerWebExchange exchange, HttpStatus status,
                                       URI type, String title, String detail) {
-        return write(exchange, status, type, title, detail, null);
+        return adapt(exchange, status, type, title, detail, null);
     }
 
     /**
@@ -58,83 +56,26 @@ public final class ProblemDetails {
      * @param detail specific explanation for this occurrence.
      * @param retryAfter duration advertised in the {@code Retry-After} header.
      * @return Mono completing when the response is fully written.
+     * @deprecated use {@link ProblemWriter#withRetryAfter} with an explicit
+     *     {@link GatewayErrorCode}; this adapter only deduces the code.
      */
+    @Deprecated
     public static Mono<Void> withRetryAfter(ServerWebExchange exchange, HttpStatus status,
                                            URI type, String title, String detail,
                                            Duration retryAfter) {
-        return write(exchange, status, type, title, detail, retryAfter);
+        return adapt(exchange, status, type, title, detail, retryAfter);
     }
 
-    private static Mono<Void> write(ServerWebExchange exchange, HttpStatus status,
-                                       URI type, String title, String detail,
-                                       Duration retryAfter) {
-        ServerHttpResponse res = exchange.getResponse();
-
-        // If the response is already committed, someone upstream already
-        // answered. Insisting throws UnsupportedOperationException when
-        // touching headers that are now read-only, and that error hides in the
-        // log the one that DOES matter: the one explaining why the request was
-        // rejected.
-        if (res.isCommitted()) {
-            return Mono.empty();
-        }
-
-        res.setStatusCode(status);
-        res.getHeaders().setContentType(PROBLEM_JSON);
-        if (retryAfter != null) {
-            res.getHeaders().add(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter.toSeconds()));
-        }
-
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("type", type.toString());
-        body.put("title", title);
-        body.put("status", status.value());
-        body.put("detail", detail);
-        body.put("instance", resolveInstance(exchange));
-
-        String requestId = exchange.getRequest().getHeaders().getFirst(IdentityHeaders.REQUEST_ID);
-        if (requestId != null) {
-            body.put("request_id", requestId);
-        }
-
-        // Extra keys put by whoever cuts the request. AccountStateGuard adds
-        // `account_status`, which is what the frontend uses to decide which
-        // screen to send it to. Same criterion as users-service's ProblemDetail.
+    private static Mono<Void> adapt(ServerWebExchange exchange, HttpStatus status,
+                                    URI type, String title, String detail,
+                                    Duration retryAfter) {
+        Map<String, Object> params = Map.of();
         Object extras = exchange.getAttribute(ATTR_EXTRAS);
-        if (extras instanceof Map<?, ?> m) {
-            m.forEach((k, v) -> body.put(String.valueOf(k), v));
+        if (extras instanceof Map<?, ?> m && m.get(ACCOUNT_STATUS) != null) {
+            params = Map.of(ACCOUNT_STATUS, m.get(ACCOUNT_STATUS));
         }
-
-        try {
-            DataBuffer buffer = res.bufferFactory().wrap(MAPPER.writeValueAsBytes(body));
-            return res.writeWith(Mono.just(buffer));
-        } catch (Exception e) {
-            // If the error cannot even be serialized, close with the status
-            // already set: propagating an exception from error handling would
-            // be worse, and would return an opaque 500.
-            return res.setComplete();
-        }
-    }
-
-    /**
-     * Returns the path the client originally requested, not the one the
-     * Gateway is currently serving. When the breaker forwards to
-     * {@code /fallback/servicio}, the response must still point at the
-     * path the client actually called.
-     * @param exchange current exchange; provides the original URL.
-     * @return the original request path, falling back to the current path.
-     */
-    private static String resolveInstance(ServerWebExchange exchange) {
-        Object original = exchange.getAttribute(
-                ServerWebExchangeUtils.GATEWAY_ORIGINAL_REQUEST_URL_ATTR);
-        if (original instanceof Collection<?> urls) {
-            for (Object u : urls) {
-                if (u instanceof URI uri && uri.getRawPath() != null) {
-                    return uri.getRawPath();
-                }
-            }
-        }
-        return exchange.getRequest().getPath().value();
+        return ProblemWriter.render(exchange, SYSTEM_UTC, new ProblemWriter.Problem(status, type,
+                GatewayErrorCode.fromType(type, status), title, detail, params, retryAfter));
     }
 
     private ProblemDetails() {

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -8,12 +10,29 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import reactor.test.StepVerifier;
 
+import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The deprecated static adapter: its signatures are unchanged for the callers
+ * on other branches, and it still produces the full contract with a code
+ * deduced from the type and status.
+ */
+@SuppressWarnings("deprecation")
 class ProblemDetailsTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static Map<String, Object> bodyOf(MockServerWebExchange ex) throws Exception {
+        return MAPPER.readValue(ex.getResponse().getBodyAsString().block(),
+                new TypeReference<Map<String, Object>>() { });
+    }
 
     private MockServerWebExchange exchange() {
         return MockServerWebExchange.from(
@@ -88,5 +107,67 @@ class ProblemDetailsTest {
                 .contains("\"request_id\":\"req-1\"")
                 .doesNotContain("requestId")
                 .contains("\"instance\":\"/api/users/me\"");
+    }
+
+    @Test
+    void the_old_signature_writes_the_full_contract_with_a_deduced_code() throws Exception {
+        var ex = exchange();
+        Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        StepVerifier.create(ProblemDetails.write(ex, HttpStatus.UNAUTHORIZED,
+                        ErrorTypes.SESSION_CLOSED, "Session closed", "The session is no longer active."))
+                .verifyComplete();
+
+        Map<String, Object> body = bodyOf(ex);
+        assertThat(body)
+                .containsEntry("type", "https://tpi.utn.frc/errors/session-closed")
+                .containsEntry("status", 401)
+                .containsEntry("code", "USERS_SESSION_CLOSED")
+                .containsEntry("params", Map.of())
+                .containsEntry("errors", List.of());
+        // The static path has no injected Clock: it falls back to UTC now.
+        Instant timestamp = Instant.parse((String) body.get("timestamp"));
+        assertThat(timestamp).isBetween(before, Instant.now());
+        assertThat((String) body.get("timestamp")).endsWith("Z").doesNotContain(".");
+    }
+
+    @Test
+    void the_old_retry_signature_adds_retry_after_seconds_to_params() throws Exception {
+        var ex = exchange();
+        StepVerifier.create(ProblemDetails.withRetryAfter(ex, HttpStatus.SERVICE_UNAVAILABLE,
+                        ErrorTypes.SERVICE_UNAVAILABLE, "Unavailable", "Retry.", Duration.ofSeconds(7)))
+                .verifyComplete();
+
+        assertThat(bodyOf(ex))
+                .containsEntry("code", "SERVICE_UNAVAILABLE")
+                .containsEntry("params", Map.of("retry_after_seconds", 7));
+    }
+
+    @Test
+    void an_account_status_extra_is_also_copied_into_params() throws Exception {
+        var ex = exchange();
+        ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
+        StepVerifier.create(ProblemDetails.write(ex, HttpStatus.FORBIDDEN,
+                        ErrorTypes.PENDING_ACCOUNT, "Account pending", "It is not active."))
+                .verifyComplete();
+
+        assertThat(bodyOf(ex))
+                .containsEntry("code", "USERS_PENDING_ACCOUNT")
+                .containsEntry("account_status", "PENDING_COURSE")
+                .containsEntry("params", Map.of("account_status", "PENDING_COURSE"));
+    }
+
+    @Test
+    void an_unknown_type_keeps_its_type_and_gets_a_status_based_code() throws Exception {
+        // An unmigrated guard on another branch may use a type this enum does
+        // not know yet: its `type` must go out unchanged.
+        URI unknown = URI.create("https://tpi.utn.frc/errors/organization-unavailable");
+        var ex = exchange();
+        StepVerifier.create(ProblemDetails.withRetryAfter(ex, HttpStatus.SERVICE_UNAVAILABLE,
+                        unknown, "Unavailable", "Retry.", Duration.ofSeconds(3)))
+                .verifyComplete();
+
+        assertThat(bodyOf(ex))
+                .containsEntry("type", unknown.toString())
+                .containsEntry("code", "INTERNAL_ERROR");
     }
 }

@@ -1,20 +1,21 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AccountGateProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.filters.AccountStateGuard;
 import ar.edu.utn.frc.tup.p4.apigateway.filters.PrivateRouteGuard;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
-import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.oauth2.jwt.Jwt;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -30,13 +31,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>The bodies are hand-built maps, so the record scanner used elsewhere
  * cannot see them. Every gateway key producer is exercised here:
- * {@link ProblemDetails} (base members plus {@code request_id}) and
- * {@link AccountStateGuard} ({@code account_status}). The remaining rejection
+ * {@link ProblemWriter} (base members plus {@code request_id}, {@code code},
+ * {@code params}, {@code errors}, {@code timestamp} and
+ * {@code params.retry_after_seconds}) and {@link AccountStateGuard}
+ * ({@code account_status}, at the root and in params). The remaining rejection
  * paths ({@code FallbackController}, {@code GatewayErrorHandler},
  * {@code GatewayProblemHandler}, {@code PrivateRouteGuard},
  * {@code RateLimitFilter}, {@code SecurityProblemHandlers},
  * {@code ServiceAudienceFilter}, {@code SessionGuard}, {@code BulkheadFilter})
- * add no keys of their own: they all go through {@code ProblemDetails}.
+ * add no keys of their own: they all go through {@code ProblemWriter}.
  */
 class ProblemExtensionKeysTest {
 
@@ -55,14 +58,16 @@ class ProblemExtensionKeysTest {
     void problem_details_writes_only_snake_case_keys() throws Exception {
         var exchange = problemExchange("/api/users/me");
 
-        StepVerifier.create(ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                        ErrorTypes.NOT_AUTHENTICATED, "Not authenticated", "No token."))
+        StepVerifier.create(new ProblemWriter(Clock.systemUTC()).withRetryAfter(exchange,
+                        GatewayErrorCode.SERVICE_UNAVAILABLE, "Unavailable", "Retry.", Duration.ofSeconds(5)))
                 .verifyComplete();
 
         Map<String, Object> body = readBody(exchange);
         assertThat(body.keySet()).containsExactlyInAnyOrder(
-                "type", "title", "status", "detail", "instance", "request_id");
+                "type", "title", "status", "detail", "instance", "request_id",
+                "code", "params", "errors", "timestamp");
         assertSnakeCaseKeys(body);
+        assertSnakeCaseKeys(params(body));
     }
 
     @Test
@@ -78,8 +83,10 @@ class ProblemExtensionKeysTest {
         assertThat(body)
                 .containsEntry("account_status", "PENDING_COURSE")
                 .containsEntry("request_id", "req-1");
+        assertThat(params(body)).containsEntry("account_status", "PENDING_COURSE");
         assertThat(body).doesNotContainKeys("accountStatus", "requestId");
         assertSnakeCaseKeys(body);
+        assertSnakeCaseKeys(params(body));
     }
 
     private static Jwt pendingAccountJwt() {
@@ -102,6 +109,12 @@ class ProblemExtensionKeysTest {
         String body = exchange.getResponse().getBodyAsString().block();
         assertThat(body).as("written problem body").isNotNull();
         return MAPPER.readValue(body, new TypeReference<Map<String, Object>>() { });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> params(Map<String, Object> body) {
+        assertThat(body.get("params")).as("params member").isInstanceOf(Map.class);
+        return (Map<String, Object>) body.get("params");
     }
 
     private static void assertSnakeCaseKeys(Map<String, Object> body) {
