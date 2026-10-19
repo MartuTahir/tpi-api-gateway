@@ -7,16 +7,20 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GatewayProblemHandlerTest {
+
+    private final ProblemWriter writer = new ProblemWriter(Clock.systemUTC());
 
     private MockServerWebExchange exchange() {
         return MockServerWebExchange.from(MockServerHttpRequest.get("/api/whatever"));
     }
 
     private String bodyOf(MockServerWebExchange ex, ResponseStatusException rse) {
-        StepVerifier.create(GatewayProblemHandler.handle(ex, rse)).verifyComplete();
+        StepVerifier.create(GatewayProblemHandler.handle(writer, ex, rse)).verifyComplete();
         return ex.getResponse().getBodyAsString().block();
     }
 
@@ -26,7 +30,8 @@ class GatewayProblemHandlerTest {
         String body = bodyOf(ex, new ResponseStatusException(HttpStatus.NOT_FOUND));
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/route-not-found\"");
+        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/route-not-found\"")
+                .contains("\"code\":\"ROUTE_NOT_FOUND\"");
     }
 
     @Test
@@ -35,7 +40,8 @@ class GatewayProblemHandlerTest {
         String body = bodyOf(ex, new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED));
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
-        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/method-not-allowed\"");
+        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/method-not-allowed\"")
+                .contains("\"code\":\"METHOD_NOT_ALLOWED\"");
     }
 
     @Test
@@ -44,7 +50,8 @@ class GatewayProblemHandlerTest {
         String body = bodyOf(ex, new ResponseStatusException(HttpStatus.FORBIDDEN));
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/access-denied\"");
+        assertThat(body).contains("\"type\":\"https://tpi.utn.frc/errors/access-denied\"")
+                .contains("\"code\":\"FORBIDDEN\"");
     }
 
     @Test
@@ -54,7 +61,30 @@ class GatewayProblemHandlerTest {
 
         assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(body).contains("\"status\":400")
-                .contains("unexpected-error");
+                .contains("unexpected-error")
+                .contains("\"code\":\"GATEWAY_REQUEST_REJECTED\"");
+    }
+
+    @Test
+    void another_4xx_keeps_its_own_status_with_the_rejected_code() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE));
+
+        assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(body).contains("\"status\":415")
+                .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
+                .contains("\"code\":\"GATEWAY_REQUEST_REJECTED\"");
+    }
+
+    @Test
+    void a_5xx_status_exception_is_an_internal_error() {
+        var ex = exchange();
+        String body = bodyOf(ex, new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+
+        assertThat(ex.getResponse().getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(body).contains("\"status\":504")
+                .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
+                .contains("\"code\":\"INTERNAL_ERROR\"");
     }
 
     @Test
