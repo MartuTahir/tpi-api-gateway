@@ -85,7 +85,7 @@ class ProblemDetailsTest {
         // AccountStateGuard adds account_status, which is what the frontend uses
         // to decide which screen to send the person to.
         var ex = exchange();
-        ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS,
+        ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS,
                 Map.of("account_status", "PENDING_COURSE"));
 
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.FORBIDDEN,
@@ -145,7 +145,7 @@ class ProblemDetailsTest {
     @Test
     void an_account_status_extra_is_mirrored_as_params_accountStatus() throws Exception {
         var ex = exchange();
-        ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
+        ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
         StepVerifier.create(ProblemDetails.write(ex, HttpStatus.FORBIDDEN,
                         ErrorTypes.PENDING_ACCOUNT, "Account pending", "It is not active."))
                 .verifyComplete();
@@ -154,6 +154,12 @@ class ProblemDetailsTest {
                 .containsEntry("code", "USERS_PENDING_ACCOUNT")
                 .containsEntry("account_status", "PENDING_COURSE")
                 .containsEntry("params", Map.of("accountStatus", "PENDING_COURSE"));
+    }
+
+    @Test
+    void the_deprecated_alias_is_the_same_attribute_as_the_writer_one() {
+        // A guard on another branch may still put its extras under the old name.
+        assertThat(ProblemDetails.ATTR_EXTRAS).isEqualTo(ProblemWriter.ATTR_EXTRAS);
     }
 
     @Test

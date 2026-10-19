@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AccountGateProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -115,7 +114,7 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         // pending-account answer carries the status: at the root
         // (`account_status`) and in params (`accountStatus`), as users does.
         if (!"ACTIVE".equals(est)) {
-            exchange.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of(ACCOUNT_STATUS, est));
+            exchange.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of(ACCOUNT_STATUS, est));
             return problems.write(exchange, GatewayErrorCode.USERS_PENDING_ACCOUNT,
                     "Account pending validation", "The account is not active.",
                     Map.of(PARAM_ACCOUNT_STATUS, est));

@@ -36,6 +36,13 @@ import java.util.Map;
 @Component
 public class ProblemWriter {
 
+    /**
+     * Exchange attribute where a filter leaves extra root keys for the body.
+     * They are merged without overriding the contract keys, and removed once
+     * read so they cannot leak into a later response of the same exchange.
+     */
+    public static final String ATTR_EXTRAS = "gateway.problemExtras";
+
     /** Params key with the Retry-After seconds; camelCase, as in users. */
     public static final String PARAM_RETRY_AFTER_SECONDS = "retryAfterSeconds";
 
@@ -180,10 +187,11 @@ public class ProblemWriter {
 
         // Extra keys put by whoever cuts the request. AccountStateGuard adds
         // `account_status`, kept at the root for the clients that read it
-        // there before `params` existed.
-        Object extras = exchange.getAttribute(ProblemDetails.ATTR_EXTRAS);
+        // there before `params` existed. The contract keys above always win,
+        // and the attribute is consumed so it applies to this response only.
+        Object extras = exchange.getAttributes().remove(ATTR_EXTRAS);
         if (extras instanceof Map<?, ?> m) {
-            m.forEach((k, v) -> body.put(String.valueOf(k), v));
+            m.forEach((k, v) -> body.putIfAbsent(String.valueOf(k), v));
         }
         return body;
     }

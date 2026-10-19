@@ -21,8 +21,14 @@ import java.util.Map;
 @SuppressWarnings("PMD.CommentSize")
 public final class ProblemDetails {
 
-    /** Exchange attribute where a filter leaves extra keys for the body. */
-    public static final String ATTR_EXTRAS = "gateway.problemExtras";
+    /**
+     * Exchange attribute where a filter leaves extra keys for the body.
+     *
+     * @deprecated moved to {@link ProblemWriter#ATTR_EXTRAS}; this alias keeps
+     *     the guards on other branches compiling.
+     */
+    @Deprecated
+    public static final String ATTR_EXTRAS = ProblemWriter.ATTR_EXTRAS;
 
     /** Root extra key the account gate uses (snake_case). */
     private static final String ACCOUNT_STATUS = "account_status";
@@ -73,7 +79,7 @@ public final class ProblemDetails {
                                     URI type, String title, String detail,
                                     Duration retryAfter) {
         Map<String, Object> params = Map.of();
-        Object extras = exchange.getAttribute(ATTR_EXTRAS);
+        Object extras = exchange.getAttribute(ProblemWriter.ATTR_EXTRAS);
         if (extras instanceof Map<?, ?> m && m.get(ACCOUNT_STATUS) != null) {
             params = Map.of(PARAM_ACCOUNT_STATUS, m.get(ACCOUNT_STATUS));
         }

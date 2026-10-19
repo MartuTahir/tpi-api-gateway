@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -103,9 +104,54 @@ class ProblemWriterTest {
     }
 
     @Test
+    void extras_cannot_override_the_contract_keys() throws Exception {
+        var ex = exchange();
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("code", "HIJACKED");
+        extras.put("params", Map.of("x", 1));
+        extras.put("errors", List.of("x"));
+        extras.put("timestamp", "yesterday");
+        extras.put("type", "x");
+        extras.put("status", 200);
+        extras.put("title", "x");
+        extras.put("detail", "x");
+        extras.put("instance", "x");
+        extras.put("request_id", "x");
+        extras.put("extra_key", "kept");
+        ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS, extras);
+
+        StepVerifier.create(writer.write(ex, GatewayErrorCode.UNAUTHENTICATED, "Not authenticated", "No token."))
+                .verifyComplete();
+
+        assertThat(body(ex))
+                .containsEntry("code", "UNAUTHENTICATED")
+                .containsEntry("params", Map.of())
+                .containsEntry("errors", List.of())
+                .containsEntry("timestamp", "2026-10-19T12:34:56Z")
+                .containsEntry("type", "https://tpi.utn.frc/errors/not-authenticated")
+                .containsEntry("status", 401)
+                .containsEntry("title", "Not authenticated")
+                .containsEntry("detail", "No token.")
+                .containsEntry("instance", "/api/users/me")
+                .containsEntry("request_id", "req-1")
+                .containsEntry("extra_key", "kept");
+    }
+
+    @Test
+    void the_extras_attribute_is_consumed_by_the_write() {
+        var ex = exchange();
+        ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
+
+        StepVerifier.create(writer.write(ex, GatewayErrorCode.USERS_PENDING_ACCOUNT, "Pending", "Not active."))
+                .verifyComplete();
+
+        assertThat(ex.getAttributes()).doesNotContainKey(ProblemWriter.ATTR_EXTRAS);
+    }
+
+    @Test
     void the_exchange_extras_are_kept_at_the_root() throws Exception {
         var ex = exchange();
-        ex.getAttributes().put(ProblemDetails.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
+        ex.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of("account_status", "PENDING_COURSE"));
 
         StepVerifier.create(writer.write(ex, GatewayErrorCode.USERS_PENDING_ACCOUNT,
                         "Account pending validation", "The account is not active."))
