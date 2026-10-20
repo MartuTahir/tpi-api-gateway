@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
@@ -11,18 +13,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Refuses to start the {@code prod} profile with development settings.
+ * Refuses to start the {@code prod} profile with a missing or empty
+ * deployment setting, or with a development switch turned back on.
  *
  * <p>{@code application-prod.yml} declares the deployment-owned keys as
  * {@code ${VAR}} with no default, but that alone does not stop the gateway: a
- * variable set to an empty string resolves to {@code ""}, and an unresolved
- * placeholder can survive as literal text. Both would let it come up pointing
- * at nothing. The check also refuses an override that switches the API docs
- * back on, since production must answer 404 there. It runs before any bean is
- * created, reports every problem at once and never prints a value.
+ * variable set to an empty string resolves to {@code ""}. The check also
+ * refuses an override that switches the API docs back on, since production
+ * must answer 404 there. Switches are read the way Spring binds them, so
+ * {@code TRUE}, {@code 1}, {@code yes} and {@code on} count as on. It fails
+ * during context refresh, before the application beans are created, reports
+ * every problem at once and never prints a value.
  *
- * <p>Variant routing is deliberately left alone: the deployed environment
- * enables it with the {@code *} hint on purpose.
+ * <p>Loopback values such as {@code localhost} are not rejected: a single-host
+ * deployment can legitimately use them. Variant routing is deliberately left
+ * alone: the deployed environment enables it with the {@code *} hint on purpose.
  */
 @Component
 @Profile("prod")
@@ -56,8 +61,8 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
     }
 
     /**
-     * Fails the startup when a required key is blank or unresolved, or when the
-     * API docs are switched on.
+     * Fails the startup when a required key is blank or unresolved, or when a
+     * forbidden switch is on.
      *
      * @param beanFactory the bean factory being prepared; not used
      */
@@ -70,7 +75,16 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
                     + ". Set the matching environment variables (see application-prod.yml);"
                     + " there are no development defaults.");
         }
-        List<String> switchedOn = FORBIDDEN_SWITCHES.stream().filter(this::isOn).toList();
+        List<String> switchedOn = new ArrayList<>();
+        for (String key : FORBIDDEN_SWITCHES) {
+            try {
+                if (isOn(key)) {
+                    switchedOn.add(key);
+                }
+            } catch (BindException unreadable) {
+                problems.add("Could not read " + key + ": " + rootMessage(unreadable) + ".");
+            }
+        }
         if (!switchedOn.isEmpty()) {
             problems.add("The prod profile serves no API docs, but these are enabled: "
                     + String.join(", ", switchedOn) + ". Remove the override.");
@@ -87,30 +101,35 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
      * @return {@code true} when the key has a non-blank resolved value
      */
     private boolean isSet(String key) {
-        return !resolve(key).isBlank();
+        try {
+            return !environment.getProperty(key, "").isBlank();
+        } catch (IllegalArgumentException unresolvedPlaceholder) {
+            return false;
+        }
     }
 
     /**
-     * Tells whether a switch resolves to {@code true}.
+     * Binds a switch with Spring's own conversion, so every spelling Spring
+     * accepts as {@code true} counts as on. An absent switch is off.
      *
      * @param key property name
      * @return {@code true} when the switch is on
      */
     private boolean isOn(String key) {
-        return Boolean.parseBoolean(resolve(key).strip());
+        return Binder.get(environment).bind(key, Boolean.class).orElse(false);
     }
 
     /**
-     * Resolves a key, treating an unresolvable placeholder as absent.
+     * Finds the innermost message of a failure, which names the actual cause.
      *
-     * @param key property name
-     * @return the resolved value, or an empty string when absent or unresolvable
+     * @param failure the failure to unwrap
+     * @return the message of the deepest cause
      */
-    private String resolve(String key) {
-        try {
-            return environment.getProperty(key, "");
-        } catch (IllegalArgumentException unresolvedPlaceholder) {
-            return "";
+    private static String rootMessage(Throwable failure) {
+        Throwable root = failure;
+        while (root.getCause() != null) {
+            root = root.getCause();
         }
+        return root.getMessage();
     }
 }

@@ -75,18 +75,63 @@ class ProdConfigurationGuardTest {
         assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
     }
 
-    @ParameterizedTest(name = "{0}=true is refused")
-    @CsvSource({"springdoc.api-docs.enabled", "springdoc.swagger-ui.enabled"})
-    void an_override_that_switches_the_api_docs_on_is_refused(String key) throws IOException {
+    @ParameterizedTest(name = "{0}={1} is refused")
+    @CsvSource({
+            "springdoc.api-docs.enabled, true",
+            "springdoc.api-docs.enabled, TRUE",
+            "springdoc.api-docs.enabled, 1",
+            "springdoc.api-docs.enabled, yes",
+            "springdoc.api-docs.enabled, on",
+            "springdoc.swagger-ui.enabled, true",
+            "springdoc.swagger-ui.enabled, on",
+    })
+    void an_override_that_switches_a_forbidden_switch_on_is_refused(String key, String value) throws IOException {
         MockEnvironment env = withAllVariables(prodEnvironment());
-        // An environment variable such as SPRINGDOC_API_DOCS_ENABLED outranks the profile file.
-        env.getPropertySources().addFirst(new MapPropertySource(
-                "override", Map.of(key, "true")));
+        // An environment variable such as SPRINGDOC_API_DOCS_ENABLED outranks the profile file,
+        // and Spring binds every one of these spellings as true.
+        env.getPropertySources().addFirst(new MapPropertySource("override", Map.of(key, value)));
 
         assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("The prod profile serves no API docs, but these are enabled: " + key
                         + ". Remove the override.");
+    }
+
+    @ParameterizedTest(name = "{0}={1} is accepted")
+    @CsvSource({
+            "springdoc.api-docs.enabled, false",
+            "springdoc.api-docs.enabled, 0",
+            "springdoc.api-docs.enabled, no",
+            "springdoc.api-docs.enabled, off",
+            "springdoc.swagger-ui.enabled, FALSE",
+    })
+    void a_forbidden_switch_spelled_off_is_accepted(String key, String value) throws IOException {
+        MockEnvironment env = withAllVariables(prodEnvironment());
+        env.getPropertySources().addFirst(new MapPropertySource("override", Map.of(key, value)));
+
+        assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void an_absent_switch_counts_as_off() {
+        // No profile file at all: only the required keys, so no switch is defined anywhere.
+        MockEnvironment env = new MockEnvironment();
+        for (String key : ProdConfigurationGuard.REQUIRED_KEYS) {
+            env.setProperty(key, "set");
+        }
+
+        assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_switch_that_is_not_a_boolean_is_reported() throws IOException {
+        MockEnvironment env = withAllVariables(prodEnvironment());
+        env.getPropertySources().addFirst(new MapPropertySource(
+                "override", Map.of("springdoc.api-docs.enabled", "maybe")));
+
+        assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Could not read springdoc.api-docs.enabled: ");
     }
 
     @Test
