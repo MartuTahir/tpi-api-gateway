@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.support.ProdProfileEnvironment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
@@ -35,13 +36,16 @@ class ProdConfigurationGuardTest {
                 .hasMessageContainingAll("REDIS_HOST", "JWKS_URI", "EUREKA_URL", "GATEWAY_ALLOWLIST");
     }
 
+    @Test
+    void the_guard_requires_exactly_the_keys_the_tests_know() {
+        assertThat(ProdConfigurationGuard.REQUIRED_KEYS)
+                .containsExactlyInAnyOrderElementsOf(
+                        ProdProfileEnvironment.REQUIRED.stream()
+                                .map(ProdProfileEnvironment.RequiredVariable::key).toList());
+    }
+
     @ParameterizedTest(name = "{1}= blank fails on {0}")
-    @CsvSource({
-            "spring.data.redis.host, REDIS_HOST",
-            "spring.security.oauth2.resourceserver.jwt.jwk-set-uri, JWKS_URI",
-            "eureka.client.service-url.defaultZone, EUREKA_URL",
-            "gateway.routing.allowlist, GATEWAY_ALLOWLIST",
-    })
+    @MethodSource("ar.edu.utn.frc.tup.p4.apigateway.support.ProdProfileEnvironment#required")
     void a_variable_that_is_set_but_blank_is_refused_and_named(String key, String variable) {
         MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         env.setProperty(variable, "  ");
@@ -54,12 +58,7 @@ class ProdConfigurationGuardTest {
     }
 
     @ParameterizedTest(name = "{1} unset fails on {0}")
-    @CsvSource({
-            "spring.data.redis.host, REDIS_HOST",
-            "spring.security.oauth2.resourceserver.jwt.jwk-set-uri, JWKS_URI",
-            "eureka.client.service-url.defaultZone, EUREKA_URL",
-            "gateway.routing.allowlist, GATEWAY_ALLOWLIST",
-    })
+    @MethodSource("ar.edu.utn.frc.tup.p4.apigateway.support.ProdProfileEnvironment#required")
     void a_variable_that_is_missing_is_reported_as_unresolved_with_its_name(String key, String variable) {
         MockEnvironment without = withAllVariablesExcept(ProdProfileEnvironment.load(), variable);
 
@@ -85,6 +84,19 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
+    void an_unresolved_placeholder_never_prints_the_value_around_it() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
+        // A Eureka URL with basic-auth credentials: Spring's own message would quote all of it.
+        env.setProperty("EUREKA_URL", "http://eureka:s3cret@${DISCOVERY_HOST}:8761/eureka/");
+
+        assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'DISCOVERY_HOST'")
+                .hasMessageNotContaining("s3cret")
+                .hasMessageNotContaining("eureka:");
+    }
+
+    @Test
     void with_every_variable_set_it_lets_the_gateway_start() {
         MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
 
@@ -98,15 +110,25 @@ class ProdConfigurationGuardTest {
             "springdoc.api-docs.enabled, 1",
             "springdoc.api-docs.enabled, yes",
             "springdoc.api-docs.enabled, on",
+            // springdoc's @ConditionalOnProperty has no havingValue: only a literal false turns it
+            // off, so these spellings leave the docs public.
+            "springdoc.api-docs.enabled, 0",
+            "springdoc.api-docs.enabled, no",
+            "springdoc.api-docs.enabled, off",
+            "springdoc.api-docs.enabled, OFF",
             "springdoc.swagger-ui.enabled, true",
             "springdoc.swagger-ui.enabled, on",
+            "springdoc.swagger-ui.enabled, off",
+            "springdoc.swagger-ui.enabled, 0",
             // SPRING_WEB_RESOURCES_ADD_MAPPINGS=true would serve the Swagger UI webjar again.
             "spring.web.resources.add-mappings, true",
+            "spring.web.resources.add-mappings, 1",
+            "spring.web.resources.add-mappings, yes",
+            "spring.web.resources.add-mappings, on",
     })
     void an_override_that_switches_a_forbidden_switch_on_is_refused(String key, String value) {
         MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
-        // An environment variable such as SPRINGDOC_API_DOCS_ENABLED outranks the profile file,
-        // and Spring binds every one of these spellings as true.
+        // An environment variable such as SPRINGDOC_API_DOCS_ENABLED outranks the profile file.
         env.getPropertySources().addFirst(new MapPropertySource("override", Map.of(key, value)));
 
         assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
@@ -115,14 +137,28 @@ class ProdConfigurationGuardTest {
                         + ". Remove the override.");
     }
 
+    @Test
+    void an_empty_springdoc_switch_is_refused_because_the_condition_treats_it_as_on() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
+        env.getPropertySources().addFirst(new MapPropertySource(
+                "override", Map.of("springdoc.api-docs.enabled", "")));
+
+        assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The prod profile must keep these switched off: springdoc.api-docs.enabled."
+                        + " Remove the override.");
+    }
+
     @ParameterizedTest(name = "{0}={1} is accepted")
     @CsvSource({
             "springdoc.api-docs.enabled, false",
-            "springdoc.api-docs.enabled, 0",
-            "springdoc.api-docs.enabled, no",
-            "springdoc.api-docs.enabled, off",
-            "springdoc.swagger-ui.enabled, FALSE",
+            "springdoc.api-docs.enabled, FALSE",
+            "springdoc.swagger-ui.enabled, False",
+            // Bound as a boolean, so Spring itself reads these as off.
             "spring.web.resources.add-mappings, false",
+            "spring.web.resources.add-mappings, 0",
+            "spring.web.resources.add-mappings, no",
+            "spring.web.resources.add-mappings, off",
     })
     void a_forbidden_switch_spelled_off_is_accepted(String key, String value) {
         MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
@@ -143,14 +179,27 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void a_switch_that_is_not_a_boolean_is_reported() {
+    void a_switch_that_is_not_a_boolean_is_reported_without_its_value() {
         MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         env.getPropertySources().addFirst(new MapPropertySource(
-                "override", Map.of("springdoc.api-docs.enabled", "maybe")));
+                "override", Map.of("spring.web.resources.add-mappings", "maybe-s3cret")));
 
         assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageStartingWith("Could not read springdoc.api-docs.enabled: ");
+                .hasMessageStartingWith("Could not read spring.web.resources.add-mappings: ")
+                .hasMessageNotContaining("s3cret");
+    }
+
+    @Test
+    void a_springdoc_switch_with_an_unresolved_placeholder_is_reported_by_key_only() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
+        env.getPropertySources().addFirst(new MapPropertySource(
+                "override", Map.of("springdoc.api-docs.enabled", "s3cret-${MISSING}")));
+
+        assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Could not read springdoc.api-docs.enabled: ")
+                .hasMessageNotContaining("s3cret");
     }
 
     @Test
@@ -178,14 +227,16 @@ class ProdConfigurationGuardTest {
     void every_placeholder_without_default_in_the_prod_file_is_a_required_key() {
         // Drift detector: a `${VAR}` with no default in application-prod.yml says "the deployment
         // must supply this", but only REQUIRED_KEYS is checked for blank values. A key added to
-        // the file and forgotten here would start with `VAR=` set but empty.
+        // the file and forgotten here would start with `VAR=` set but empty. The placeholder may
+        // sit anywhere in the value, e.g. `http://${FOO_HOST}:8080`, which would start as
+        // `http://:8080` with FOO_HOST empty.
         Pattern placeholderWithoutDefault = Pattern.compile("\\$\\{[^:}]+}");
         List<String> found = new ArrayList<>();
         List<String> uncovered = new ArrayList<>();
         for (EnumerablePropertySource<?> document : ProdProfileEnvironment.prodFile()) {
             for (String key : document.getPropertyNames()) {
                 String raw = String.valueOf(document.getProperty(key));
-                if (!placeholderWithoutDefault.matcher(raw).matches()) {
+                if (!placeholderWithoutDefault.matcher(raw).find()) {
                     continue;
                 }
                 found.add(key);
@@ -214,17 +265,6 @@ class ProdConfigurationGuardTest {
     }
 
     private static MockEnvironment withAllVariablesExcept(MockEnvironment env, String skipped) {
-        String[][] variables = {
-                {"REDIS_HOST", "redis"},
-                {"JWKS_URI", "http://users-service:8082/.well-known/jwks.json"},
-                {"EUREKA_URL", "http://discovery-service:8761/eureka/"},
-                {"GATEWAY_ALLOWLIST", "users-service,course-service"},
-        };
-        for (String[] variable : variables) {
-            if (!variable[0].equals(skipped)) {
-                env.setProperty(variable[0], variable[1]);
-            }
-        }
-        return env;
+        return ProdProfileEnvironment.withAllVariablesExcept(env, skipped);
     }
 }

@@ -772,17 +772,21 @@ The prod profile requires a non-blank value for: spring.data.redis.host, gateway
 ```
 
 A placeholder that cannot be resolved, nested ones included, is reported on its
-own with Spring's message, which names the missing variable:
+own and names only the missing variable. Spring's own message is not reused
+because it quotes the whole value, and a Eureka URL may carry credentials:
 
 ```
-Could not resolve eureka.client.service-url.defaultZone: Could not resolve placeholder 'DISCOVERY_HOST' in value "http://${DISCOVERY_HOST}:8761/eureka/".
+Could not resolve eureka.client.service-url.defaultZone: placeholder 'DISCOVERY_HOST' has no value.
 ```
 
 It also refuses an override that switches back on `springdoc.api-docs.enabled`,
 `springdoc.swagger-ui.enabled` or `spring.web.resources.add-mappings` (for
-example `SPRINGDOC_API_DOCS_ENABLED=true`). Switches are read the way Spring
-binds them, so `TRUE`, `1`, `yes` and `on` all count as on. It sets no rule on
-variant routing and does not reject loopback hosts.
+example `SPRINGDOC_API_DOCS_ENABLED=true`). The two springdoc switches are read
+the way springdoc reads them: its `@ConditionalOnProperty` has no `havingValue`,
+so every value except a literal `false` (any case) leaves the docs on, and
+`off`, `0`, `no` or an empty value count as on. `spring.web.resources.add-mappings`
+is bound as a boolean, so `TRUE`, `1`, `yes` and `on` count as on there. It sets
+no rule on variant routing and does not reject loopback hosts.
 
 `ProdConfigurationGuardTest` also fails when `application-prod.yml` gains a
 `${VAR}` without a default that `REQUIRED_KEYS` does not list.

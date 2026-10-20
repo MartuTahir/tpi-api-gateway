@@ -8,6 +8,7 @@ import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import org.springframework.util.PlaceholderResolutionException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,11 +20,16 @@ import java.util.List;
  * <p>{@code application-prod.yml} declares the deployment-owned keys as
  * {@code ${VAR}} with no default, but that alone does not stop the gateway: a
  * variable set to an empty string resolves to {@code ""}. A placeholder that
- * cannot be resolved, nested ones included, is reported with Spring's message,
- * which names the missing variable. The check also refuses an override that
+ * cannot be resolved, nested ones included, is reported by the name of the
+ * missing variable only, since Spring's own message quotes the whole value
+ * and a URL may carry credentials. The check also refuses an override that
  * switches the API docs or the static webjar mappings back on, since
- * production must answer 404 there. Switches are read the way Spring binds
- * them, so {@code TRUE}, {@code 1}, {@code yes} and {@code on} count as on.
+ * production must answer 404 there. The two springdoc switches are gated by
+ * {@code @ConditionalOnProperty} without a {@code havingValue}, which treats
+ * every value except a literal {@code false} (any case) as on, so {@code off},
+ * {@code 0}, {@code no} and an empty value count as on there. The static
+ * mappings switch is bound as a boolean, so {@code TRUE}, {@code 1},
+ * {@code yes} and {@code on} count as on.
  * It fails during context refresh, before the application beans are created,
  * reports every problem at once and never prints a resolved value.
  *
@@ -54,6 +60,9 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
             "springdoc.swagger-ui.enabled",
             "spring.web.resources.add-mappings");
 
+    /** Prefix of the switches whose condition accepts any value but a literal {@code false}. */
+    private static final String SPRINGDOC_PREFIX = "springdoc.";
+
     /** Environment the keys are resolved against; set by Spring before the check runs. */
     private Environment environment;
 
@@ -83,9 +92,10 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
                     missing.add(key);
                 }
             } catch (IllegalArgumentException unresolved) {
-                // Its own problem, with Spring's message: it names the placeholder that is
-                // missing, which may be nested, e.g. EUREKA_URL=http://${DISCOVERY_HOST}:8761/eureka/.
-                problems.add("Could not resolve " + key + ": " + unresolved.getMessage() + ".");
+                // Its own problem, named by the placeholder that is missing, which may be nested,
+                // e.g. EUREKA_URL=http://${DISCOVERY_HOST}:8761/eureka/. Spring's message is not
+                // reused: it quotes the whole value, credentials in a URL included.
+                problems.add("Could not resolve " + key + ": " + describe(unresolved) + ".");
             }
         }
         if (!missing.isEmpty()) {
@@ -99,8 +109,9 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
                 if (isOn(key)) {
                     switchedOn.add(key);
                 }
-            } catch (BindException unreadable) {
-                problems.add("Could not read " + key + ": " + rootMessage(unreadable) + ".");
+            } catch (BindException | IllegalArgumentException unreadable) {
+                // Neither exception's message is reused: both quote the value that failed.
+                problems.add("Could not read " + key + ": it is not a boolean or has an unresolved placeholder.");
             }
         }
         if (!switchedOn.isEmpty()) {
@@ -113,27 +124,34 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
     }
 
     /**
-     * Binds a switch with Spring's own conversion, so every spelling Spring
-     * accepts as {@code true} counts as on. An absent switch is off.
+     * Reads a switch the way the component it controls does. springdoc's two
+     * switches are gated by {@code @ConditionalOnProperty} without a
+     * {@code havingValue}, so only a literal {@code false} (any case) turns
+     * them off and a present value of {@code off}, {@code 0}, {@code no} or an
+     * empty string leaves them on. Any other switch is bound as a boolean with
+     * Spring's own conversion. An absent switch is off.
      *
      * @param key property name
      * @return {@code true} when the switch is on
      */
     private boolean isOn(String key) {
+        if (key.startsWith(SPRINGDOC_PREFIX)) {
+            String raw = environment.getProperty(key);
+            return raw != null && !"false".equalsIgnoreCase(raw);
+        }
         return Binder.get(environment).bind(key, Boolean.class).orElse(false);
     }
 
     /**
-     * Finds the innermost message of a failure, which names the actual cause.
+     * Names what could not be resolved without repeating the value around it.
      *
-     * @param failure the failure to unwrap
-     * @return the message of the deepest cause
+     * @param failure the exception thrown while resolving a key
+     * @return the placeholder name when Spring reports one, else a fixed text
      */
-    private static String rootMessage(Throwable failure) {
-        Throwable root = failure;
-        while (root.getCause() != null) {
-            root = root.getCause();
+    private static String describe(IllegalArgumentException failure) {
+        if (failure instanceof PlaceholderResolutionException placeholder) {
+            return "placeholder '" + placeholder.getPlaceholder() + "' has no value";
         }
-        return root.getMessage();
+        return "a placeholder has no value";
     }
 }

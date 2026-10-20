@@ -14,47 +14,33 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class ProdProfilePropertiesTest {
 
-    /** Keys that must come from the environment in prod, and the variable behind each. */
-    private static final String[][] REQUIRED = {
-            {"spring.data.redis.host", "REDIS_HOST"},
-            {"eureka.client.service-url.defaultZone", "EUREKA_URL"},
-            {"spring.security.oauth2.resourceserver.jwt.jwk-set-uri", "JWKS_URI"},
-            {"gateway.routing.allowlist", "GATEWAY_ALLOWLIST"},
-    };
-
     @Test
     void without_environment_every_required_key_refuses_to_resolve() {
         MockEnvironment env = ProdProfileEnvironment.load();
 
-        for (String[] entry : REQUIRED) {
-            assertThatThrownBy(() -> env.getProperty(entry[0]))
-                    .as("%s must not resolve without %s", entry[0], entry[1])
+        // A development default such as ${REDIS_HOST:localhost} would resolve here instead.
+        for (ProdProfileEnvironment.RequiredVariable entry : ProdProfileEnvironment.REQUIRED) {
+            assertThatThrownBy(() -> env.getProperty(entry.key()))
+                    .as("%s must not resolve without %s", entry.key(), entry.variable())
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @Test
     void the_required_keys_come_only_from_their_variables() {
-        MockEnvironment env = ProdProfileEnvironment.load();
-        env.setProperty("REDIS_HOST", "redis");
-        env.setProperty("EUREKA_URL", "http://discovery-service:8761/eureka/");
-        env.setProperty("JWKS_URI", "http://users-service:8082/.well-known/jwks.json");
-        env.setProperty("GATEWAY_ALLOWLIST", "users-service,course-service");
+        MockEnvironment env = ProdProfileEnvironment.withAllVariablesExcept(ProdProfileEnvironment.load(), "");
 
-        assertThat(env.getProperty("spring.data.redis.host")).isEqualTo("redis");
-        assertThat(env.getProperty("eureka.client.service-url.defaultZone"))
-                .isEqualTo("http://discovery-service:8761/eureka/");
-        assertThat(env.getProperty("gateway.routing.allowlist")).isEqualTo("users-service,course-service");
+        for (ProdProfileEnvironment.RequiredVariable entry : ProdProfileEnvironment.REQUIRED) {
+            assertThat(env.getProperty(entry.key()))
+                    .as("%s is filled by %s", entry.key(), entry.variable())
+                    .isEqualTo(entry.sample());
+        }
     }
 
     @Test
-    void no_localhost_default_is_left_for_redis_or_eureka() {
+    void the_redis_port_keeps_its_default() {
         MockEnvironment env = ProdProfileEnvironment.load();
-        env.setProperty("REDIS_HOST", "redis");
-        env.setProperty("EUREKA_URL", "http://discovery-service:8761/eureka/");
 
-        assertThat(env.getProperty("spring.data.redis.host")).doesNotContain("localhost");
-        assertThat(env.getProperty("eureka.client.service-url.defaultZone")).doesNotContain("localhost");
         assertThat(env.getProperty("spring.data.redis.port")).isEqualTo("6379");
     }
 
