@@ -70,6 +70,8 @@ class ProdProfilePropertiesTest {
 
         assertThat(env.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
         assertThat(env.getProperty("springdoc.swagger-ui.enabled")).isEqualTo("false");
+        // Without this Spring Boot still serves the Swagger UI webjar under /webjars/**.
+        assertThat(env.getProperty("spring.web.resources.add-mappings")).isEqualTo("false");
     }
 
     @Test

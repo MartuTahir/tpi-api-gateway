@@ -21,6 +21,13 @@ spring:
       # into RedisPassword.none() and Lettuce then sends no AUTH at all
       # (ProdProfileOpenApiIT proves it against a Redis without a password).
       password: ${REDIS_PASSWORD:}
+  web:
+    resources:
+      # Spring Boot maps /webjars/** to the jars on the classpath on its own,
+      # whatever springdoc says: with only the two switches below, any signed-in
+      # user still got the Swagger UI webjar with a 200. The gateway serves no
+      # static content of its own, so production drops the default mappings.
+      add-mappings: false
 
 eureka:
   client:
