@@ -18,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Unit test over the real {@code application-prod.yml} and
  * {@code application.yml}, no Spring context: the guard must name every
- * blank or unresolved deployment key, refuse the development switches and leave variant
- * routing alone.
+ * blank or unresolved deployment key, refuse the development switches and
+ * leave variant routing alone.
  */
 class ProdConfigurationGuardTest {
 
@@ -29,8 +29,8 @@ class ProdConfigurationGuardTest {
 
         assertThatThrownBy(() -> guard.postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("The prod profile requires a non-blank value for: ")
-                .hasMessageContainingAll(ProdConfigurationGuard.REQUIRED_KEYS.toArray(String[]::new));
+                .hasMessageContainingAll(ProdConfigurationGuard.REQUIRED_KEYS.toArray(String[]::new))
+                .hasMessageContainingAll("REDIS_HOST", "JWKS_URI", "EUREKA_URL", "GATEWAY_ALLOWLIST");
     }
 
     @ParameterizedTest(name = "{1}= blank fails on {0}")
@@ -58,14 +58,29 @@ class ProdConfigurationGuardTest {
             "eureka.client.service-url.defaultZone, EUREKA_URL",
             "gateway.routing.allowlist, GATEWAY_ALLOWLIST",
     })
-    void a_variable_that_is_missing_leaves_its_key_unresolved_and_named(String key, String variable)
+    void a_variable_that_is_missing_is_reported_as_unresolved_with_its_name(String key, String variable)
             throws IOException {
         MockEnvironment without = withAllVariablesExcept(prodEnvironment(), variable);
 
         assertThatThrownBy(() -> guardOver(without).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(key)
+                .hasMessageStartingWith("Could not resolve " + key + ": ")
+                .hasMessageContaining("'" + variable + "'")
+                .hasMessageNotContaining("requires a non-blank value")
                 .hasMessageNotContaining("switched off");
+    }
+
+    @Test
+    void a_nested_placeholder_that_cannot_be_resolved_is_named_not_folded_into_missing() throws IOException {
+        MockEnvironment env = withAllVariables(prodEnvironment());
+        // DISCOVERY_HOST is not set anywhere.
+        env.setProperty("EUREKA_URL", "http://${DISCOVERY_HOST}:8761/eureka/");
+
+        assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Could not resolve eureka.client.service-url.defaultZone: ")
+                .hasMessageContaining("DISCOVERY_HOST")
+                .hasMessageNotContaining("requires a non-blank value");
     }
 
     @Test

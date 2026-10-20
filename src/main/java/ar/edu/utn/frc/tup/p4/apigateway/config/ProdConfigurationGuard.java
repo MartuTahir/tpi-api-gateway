@@ -18,12 +18,14 @@ import java.util.List;
  *
  * <p>{@code application-prod.yml} declares the deployment-owned keys as
  * {@code ${VAR}} with no default, but that alone does not stop the gateway: a
- * variable set to an empty string resolves to {@code ""}. The check also
- * refuses an override that switches the API docs or the static webjar
- * mappings back on, since production must answer 404 there. Switches are read the way Spring binds them, so
- * {@code TRUE}, {@code 1}, {@code yes} and {@code on} count as on. It fails
- * during context refresh, before the application beans are created, reports
- * every problem at once and never prints a value.
+ * variable set to an empty string resolves to {@code ""}. A placeholder that
+ * cannot be resolved, nested ones included, is reported with Spring's message,
+ * which names the missing variable. The check also refuses an override that
+ * switches the API docs or the static webjar mappings back on, since
+ * production must answer 404 there. Switches are read the way Spring binds
+ * them, so {@code TRUE}, {@code 1}, {@code yes} and {@code on} count as on.
+ * It fails during context refresh, before the application beans are created,
+ * reports every problem at once and never prints a resolved value.
  *
  * <p>Loopback values such as {@code localhost} are not rejected: a single-host
  * deployment can legitimately use them. Variant routing is deliberately left
@@ -66,7 +68,7 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
     }
 
     /**
-     * Fails the startup when a required key is blank or unresolved, or when a
+     * Fails the startup when a required key is blank or cannot be resolved, or when a
      * forbidden switch is on.
      *
      * @param beanFactory the bean factory being prepared; not used
@@ -74,7 +76,18 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
         List<String> problems = new ArrayList<>();
-        List<String> missing = REQUIRED_KEYS.stream().filter(key -> !isSet(key)).toList();
+        List<String> missing = new ArrayList<>();
+        for (String key : REQUIRED_KEYS) {
+            try {
+                if (environment.getProperty(key, "").isBlank()) {
+                    missing.add(key);
+                }
+            } catch (IllegalArgumentException unresolved) {
+                // Its own problem, with Spring's message: it names the placeholder that is
+                // missing, which may be nested, e.g. EUREKA_URL=http://${DISCOVERY_HOST}:8761/eureka/.
+                problems.add("Could not resolve " + key + ": " + unresolved.getMessage() + ".");
+            }
+        }
         if (!missing.isEmpty()) {
             problems.add("The prod profile requires a non-blank value for: " + String.join(", ", missing)
                     + ". Set the matching environment variables (see application-prod.yml);"
@@ -96,20 +109,6 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
         }
         if (!problems.isEmpty()) {
             throw new IllegalStateException(String.join(" ", problems));
-        }
-    }
-
-    /**
-     * Tells whether a key resolves to a non-blank value.
-     *
-     * @param key property name
-     * @return {@code true} when the key has a non-blank resolved value
-     */
-    private boolean isSet(String key) {
-        try {
-            return !environment.getProperty(key, "").isBlank();
-        } catch (IllegalArgumentException unresolvedPlaceholder) {
-            return false;
         }
     }
 
