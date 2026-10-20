@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Production profile (SPRING_PROFILES_ACTIVE=prod). Overrides application.yml.
+#
+# Rule: nothing environment-specific may fall back to a development value
+# here. Every deployment-owned key is a `${VAR}` with NO default, so a missing
+# variable stops the gateway at startup instead of pointing it at localhost.
+# ProdConfigurationGuard also rejects a variable that is set but EMPTY, which
+# a placeholder alone cannot catch (`JWKS_URI=` resolves to "").
+#
+# The development defaults stay in application.yml; this file only replaces
+# the ones that must never reach production. ASCII only, as in application.yml.
+# ---------------------------------------------------------------------------
+spring:
+  data:
+    redis:
+      # No localhost fallback: a gateway without its Redis rejects every
+      # authenticated request (DEC-01 is fail-closed), so it must not start.
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      # Optional. Empty means "no password": Spring Data turns a blank value
+      # into RedisPassword.none() and Lettuce then sends no AUTH at all
+      # (ProdProfileOpenApiIT proves it against a Redis without a password).
+      password: ${REDIS_PASSWORD:}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL}
+
+gateway:
+  routing:
+    # Explicit in production. The base default (users-service only) would
+    # make every other service answer 404 route-not-found without any warning.
+    allowlist: ${GATEWAY_ALLOWLIST}
+  session:
+    legacy-fallback:
+      # Off in production: it costs one extra Redis GET per missing session
+      # and only covers sessions minted before users 2.1.0. The variable turns
+      # it back on for an environment that still holds such sessions.
+      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:false}
+  variants:
+    # Same default as development. The deployed environment enables variants
+    # (and GATEWAY_VARIANTS_HINTS=*) on purpose, so the guard sets no rule here.
+    enabled: ${GATEWAY_VARIANTS_ENABLED:false}
+
+# The documentation screen is a development tool: in production the spec and
+# the UI answer 404. Fixed values, no variable, and ProdConfigurationGuard
+# refuses to start if an override switches them back on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
