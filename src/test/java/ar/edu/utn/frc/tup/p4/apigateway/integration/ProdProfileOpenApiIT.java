@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
 import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.core.env.Environment;
 import org.springframework.data.redis.connection.RedisPassword;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -12,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * outranks the host's environment variables, so the result does not depend on
  * the machine. {@code REDIS_PASSWORD} is pinned empty on purpose: it is the
  * production default, and this context talks to a Redis without a password.
+ * Variant routing is on with the {@code *} hint, as in the deployed environment,
+ * so the same single context also pins that every route, variant lanes
+ * included, resolves through the load balancer.
  */
 @ActiveProfiles("prod")
 class ProdProfileOpenApiIT extends AbstractGatewayTest {
@@ -41,11 +47,17 @@ class ProdProfileOpenApiIT extends AbstractGatewayTest {
     @Autowired
     Environment environment;
 
+    @Autowired
+    RouteLocator routeLocator;
+
     @DynamicPropertySource
     static void prodVariables(DynamicPropertyRegistry r) {
         // Required by the prod guard; never contacted, Eureka is off in the tests.
         r.add("eureka.client.service-url.defaultZone", () -> "http://discovery-service:8761/eureka/");
         r.add("REDIS_PASSWORD", () -> "");
+        // As the deployed environment runs it, so the variant lanes are in the route table too.
+        r.add("gateway.variants.enabled", () -> "true");
+        r.add("gateway.variants.hints", () -> "*");
     }
 
     @Test
@@ -80,6 +92,23 @@ class ProdProfileOpenApiIT extends AbstractGatewayTest {
         assertThat(environment.getProperty("spring.data.redis.password")).isEmpty();
         assertThat(connectionFactory.getStandaloneConfiguration().getPassword()).isEqualTo(RedisPassword.none());
         assertThat(redis.execute(connection -> connection.ping()).blockFirst()).isEqualTo("PONG");
+    }
+
+    @Test
+    void every_route_resolves_its_destination_through_the_load_balancer() {
+        // The composite table the running gateway uses: allowlist routes with their variant
+        // and assets lanes, assessment transport and the static JWKS route of application.yml.
+        // An http://host:port destination would bypass discovery and only work on one machine.
+        List<Route> routes = routeLocator.getRoutes().collectList().block();
+
+        assertThat(routes).extracting(Route::getId)
+                .contains("allowlist-users-service", "allowlist-users-service-public-assets",
+                        "allowlist-course-service-variant", "jwks", "assessment-git");
+        assertThat(routes).allSatisfy(route -> {
+            assertThat(route.getUri().getScheme()).as("route %s", route.getId()).isEqualTo("lb");
+            assertThat(route.getUri().getHost()).as("route %s", route.getId()).endsWith("-service");
+            assertThat(route.getUri().getPort()).as("route %s carries no port", route.getId()).isEqualTo(-1);
+        });
     }
 
     private void assertNotFound(String path) {

@@ -1,17 +1,19 @@
 package ar.edu.utn.frc.tup.p4.apigateway.config;
 
+import ar.edu.utn.frc.tup.p4.apigateway.support.ProdProfileEnvironment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
-import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.env.MockEnvironment;
 
-import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -24,8 +26,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ProdConfigurationGuardTest {
 
     @Test
-    void without_any_variable_it_refuses_and_names_every_required_key() throws IOException {
-        ProdConfigurationGuard guard = guardOver(prodEnvironment());
+    void without_any_variable_it_refuses_and_names_every_required_key() {
+        ProdConfigurationGuard guard = guardOver(ProdProfileEnvironment.load());
 
         assertThatThrownBy(() -> guard.postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
@@ -40,8 +42,8 @@ class ProdConfigurationGuardTest {
             "eureka.client.service-url.defaultZone, EUREKA_URL",
             "gateway.routing.allowlist, GATEWAY_ALLOWLIST",
     })
-    void a_variable_that_is_set_but_blank_is_refused_and_named(String key, String variable) throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void a_variable_that_is_set_but_blank_is_refused_and_named(String key, String variable) {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         env.setProperty(variable, "  ");
 
         assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
@@ -58,9 +60,8 @@ class ProdConfigurationGuardTest {
             "eureka.client.service-url.defaultZone, EUREKA_URL",
             "gateway.routing.allowlist, GATEWAY_ALLOWLIST",
     })
-    void a_variable_that_is_missing_is_reported_as_unresolved_with_its_name(String key, String variable)
-            throws IOException {
-        MockEnvironment without = withAllVariablesExcept(prodEnvironment(), variable);
+    void a_variable_that_is_missing_is_reported_as_unresolved_with_its_name(String key, String variable) {
+        MockEnvironment without = withAllVariablesExcept(ProdProfileEnvironment.load(), variable);
 
         assertThatThrownBy(() -> guardOver(without).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
@@ -71,8 +72,8 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void a_nested_placeholder_that_cannot_be_resolved_is_named_not_folded_into_missing() throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void a_nested_placeholder_that_cannot_be_resolved_is_named_not_folded_into_missing() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         // DISCOVERY_HOST is not set anywhere.
         env.setProperty("EUREKA_URL", "http://${DISCOVERY_HOST}:8761/eureka/");
 
@@ -84,8 +85,8 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void with_every_variable_set_it_lets_the_gateway_start() throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void with_every_variable_set_it_lets_the_gateway_start() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
 
         assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
     }
@@ -102,8 +103,8 @@ class ProdConfigurationGuardTest {
             // SPRING_WEB_RESOURCES_ADD_MAPPINGS=true would serve the Swagger UI webjar again.
             "spring.web.resources.add-mappings, true",
     })
-    void an_override_that_switches_a_forbidden_switch_on_is_refused(String key, String value) throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void an_override_that_switches_a_forbidden_switch_on_is_refused(String key, String value) {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         // An environment variable such as SPRINGDOC_API_DOCS_ENABLED outranks the profile file,
         // and Spring binds every one of these spellings as true.
         env.getPropertySources().addFirst(new MapPropertySource("override", Map.of(key, value)));
@@ -123,8 +124,8 @@ class ProdConfigurationGuardTest {
             "springdoc.swagger-ui.enabled, FALSE",
             "spring.web.resources.add-mappings, false",
     })
-    void a_forbidden_switch_spelled_off_is_accepted(String key, String value) throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void a_forbidden_switch_spelled_off_is_accepted(String key, String value) {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         env.getPropertySources().addFirst(new MapPropertySource("override", Map.of(key, value)));
 
         assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
@@ -142,8 +143,8 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void a_switch_that_is_not_a_boolean_is_reported() throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void a_switch_that_is_not_a_boolean_is_reported() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         env.getPropertySources().addFirst(new MapPropertySource(
                 "override", Map.of("springdoc.api-docs.enabled", "maybe")));
 
@@ -153,8 +154,8 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void every_problem_is_reported_in_one_failure() throws IOException {
-        MockEnvironment env = prodEnvironment();
+    void every_problem_is_reported_in_one_failure() {
+        MockEnvironment env = ProdProfileEnvironment.load();
         env.getPropertySources().addFirst(new MapPropertySource(
                 "override", Map.of("springdoc.api-docs.enabled", "true")));
 
@@ -164,13 +165,42 @@ class ProdConfigurationGuardTest {
     }
 
     @Test
-    void variant_routing_enabled_for_every_hint_is_accepted() throws IOException {
-        MockEnvironment env = withAllVariables(prodEnvironment());
+    void variant_routing_enabled_for_every_hint_is_accepted() {
+        MockEnvironment env = withAllVariables(ProdProfileEnvironment.load());
         // The deployed environment runs exactly this on purpose.
         env.setProperty("GATEWAY_VARIANTS_ENABLED", "true");
         env.setProperty("GATEWAY_VARIANTS_HINTS", "*");
 
         assertThatCode(() -> guardOver(env).postProcessBeanFactory(null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void every_placeholder_without_default_in_the_prod_file_is_a_required_key() {
+        // Drift detector: a `${VAR}` with no default in application-prod.yml says "the deployment
+        // must supply this", but only REQUIRED_KEYS is checked for blank values. A key added to
+        // the file and forgotten here would start with `VAR=` set but empty.
+        Pattern placeholderWithoutDefault = Pattern.compile("\\$\\{[^:}]+}");
+        List<String> found = new ArrayList<>();
+        List<String> uncovered = new ArrayList<>();
+        for (EnumerablePropertySource<?> document : ProdProfileEnvironment.prodFile()) {
+            for (String key : document.getPropertyNames()) {
+                String raw = String.valueOf(document.getProperty(key));
+                if (!placeholderWithoutDefault.matcher(raw).matches()) {
+                    continue;
+                }
+                found.add(key);
+                if (!ProdConfigurationGuard.REQUIRED_KEYS.contains(key)) {
+                    uncovered.add(key + " = " + raw);
+                }
+            }
+        }
+
+        assertThat(found).as("the detector must see the file's placeholders")
+                .contains("spring.data.redis.host", "eureka.client.service-url.defaultZone", "gateway.routing.allowlist");
+        assertThat(uncovered)
+                .as("Add these keys to ProdConfigurationGuard.REQUIRED_KEYS, or give them a default"
+                        + " in application-prod.yml if they are optional")
+                .isEmpty();
     }
 
     private static ProdConfigurationGuard guardOver(MockEnvironment env) {
@@ -194,20 +224,6 @@ class ProdConfigurationGuardTest {
             if (!variable[0].equals(skipped)) {
                 env.setProperty(variable[0], variable[1]);
             }
-        }
-        return env;
-    }
-
-    /** Prod profile over the base file; MockEnvironment reads no system variables. */
-    private static MockEnvironment prodEnvironment() throws IOException {
-        MockEnvironment env = new MockEnvironment();
-        env.setActiveProfiles("prod");
-        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
-        for (PropertySource<?> source : loader.load("prod", new ClassPathResource("application-prod.yml"))) {
-            env.getPropertySources().addFirst(source);
-        }
-        for (PropertySource<?> source : loader.load("base", new ClassPathResource("application.yml"))) {
-            env.getPropertySources().addLast(source);
         }
         return env;
     }

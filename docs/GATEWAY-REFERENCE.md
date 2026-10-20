@@ -756,7 +756,7 @@ Data turns it into `RedisPassword.none()` and Lettuce sends no `AUTH`
 | `gateway.variants.enabled` | `false` (`GATEWAY_VARIANTS_ENABLED`) | Same default as development. The deployed environment enables variants with `GATEWAY_VARIANTS_HINTS=*` on purpose, and the profile allows it. |
 
 Routes need no prod setting: every destination is `lb://<service-id>`, resolved
-through discovery (`RouteDestinationsIT` pins it).
+through discovery (`ProdProfileOpenApiIT` pins it, variant lanes included).
 
 ### What fails at startup
 
