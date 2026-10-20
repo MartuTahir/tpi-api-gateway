@@ -109,7 +109,9 @@ class ResilienceIT extends AbstractGatewayTest {
                 .expectHeader().exists("Retry-After")
                 .expectBody().jsonPath("$.type").value(v ->
                         org.assertj.core.api.Assertions.assertThat((String) v)
-                                .endsWith("/service-unavailable"));
+                                .endsWith("/service-unavailable"))
+                .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
+                .jsonPath("$.params.retryAfterSeconds").exists();
     }
 
     @Test
@@ -203,7 +205,8 @@ class ResilienceIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isNotFound()
                 .expectBody().jsonPath("$.type").value(v ->
                         org.assertj.core.api.Assertions.assertThat((String) v)
-                                .endsWith("/route-not-found"));
+                                .endsWith("/route-not-found"))
+                .jsonPath("$.code").isEqualTo("ROUTE_NOT_FOUND");
     }
 
     @Test

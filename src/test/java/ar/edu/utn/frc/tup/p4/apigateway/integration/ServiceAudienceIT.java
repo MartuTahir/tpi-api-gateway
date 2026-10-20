@@ -35,7 +35,8 @@ class ServiceAudienceIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/invalid-audience"));
+                                .endsWith("/invalid-audience"))
+                .jsonPath("$.code").isEqualTo("GATEWAY_INVALID_AUDIENCE");
     }
 
     @Test

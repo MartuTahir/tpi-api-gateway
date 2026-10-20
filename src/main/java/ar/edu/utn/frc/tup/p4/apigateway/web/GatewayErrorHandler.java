@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
@@ -26,13 +26,22 @@ import reactor.core.publisher.Mono;
 // @Order(-2) places it before DefaultErrorWebExceptionHandler, which is at -1.
 @Component
 @Order(GatewayOrders.ERROR_HANDLER)
-// A stateless bean: nothing to initialise, so the constructor PMD asks for
-// cannot be written - an empty one trips UnnecessaryConstructor instead.
-@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class GatewayErrorHandler implements WebExceptionHandler {
 
     /** Class logger. */
     private static final Logger LOG = LoggerFactory.getLogger(GatewayErrorHandler.class);
+
+    /** Writes every rejection this handler produces. */
+    private final ProblemWriter problems;
+
+    /**
+     * Creates the handler with the writer of its responses.
+     *
+     * @param problemWriter writer of the problem responses
+     */
+    public GatewayErrorHandler(ProblemWriter problemWriter) {
+        this.problems = problemWriter;
+    }
 
     /**
      * Maps an escaped exception to the RFC 9457 contract. Overrides MUST keep
@@ -44,7 +53,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
         if (ex instanceof ResponseStatusException rse) {
-            return GatewayProblemHandler.handle(exchange, rse);
+            return GatewayProblemHandler.handle(problems, exchange, rse);
         }
 
         // The client hung up: a browser navigating away mid-request, a dropped
@@ -69,8 +78,8 @@ public class GatewayErrorHandler implements WebExceptionHandler {
         LOG.error("UNEXPECTED_ERROR {} {}", exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value(), ex);
 
-        return ProblemDetails.write(exchange, HttpStatus.INTERNAL_SERVER_ERROR,
-                ErrorTypes.UNEXPECTED_ERROR, HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
+        return problems.write(exchange, GatewayErrorCode.INTERNAL_ERROR,
+                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
                 "The request could not be processed.");
     }
 }

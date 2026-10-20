@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -10,7 +10,6 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -27,8 +26,6 @@ import java.util.Locale;
  * post-routing, and that is why it can compare `aud` against the already
  * resolved serviceId.
  */
-// Stateless bean with no dependencies to inject.
-@SuppressWarnings("PMD.AtLeastOneConstructor")
 @Component
 public class ServiceAudienceFilter implements GlobalFilter, Ordered {
 
@@ -37,6 +34,18 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
 
     /** Logger for service-token audience rejections. */
     private static final Logger LOG = LoggerFactory.getLogger(ServiceAudienceFilter.class);
+
+    /** Writes the audience rejections. */
+    private final ProblemWriter problems;
+
+    /**
+     * Creates the filter with the writer of its rejections.
+     *
+     * @param problemWriter writer of the 401 and 403 problem responses
+     */
+    public ServiceAudienceFilter(ProblemWriter problemWriter) {
+        this.problems = problemWriter;
+    }
 
     /**
      * Validates a service or assessment token against the resolved destination.
@@ -114,13 +123,13 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
     }
 
     private Mono<Void> reject(ServerWebExchange exchange, String detail) {
-        return ProblemDetails.write(exchange, HttpStatus.FORBIDDEN,
-                ErrorTypes.INVALID_AUDIENCE, "Invalid audience", detail);
+        return problems.write(exchange, GatewayErrorCode.GATEWAY_INVALID_AUDIENCE,
+                "Invalid audience", detail);
     }
 
     private Mono<Void> rejectAssessment(ServerWebExchange exchange, String detail) {
-        return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                ErrorTypes.NOT_AUTHENTICATED, "No autenticado", detail);
+        return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                "No autenticado", detail);
     }
 
     /**

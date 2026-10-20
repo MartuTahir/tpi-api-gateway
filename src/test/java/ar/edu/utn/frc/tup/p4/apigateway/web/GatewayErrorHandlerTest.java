@@ -15,11 +15,13 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GatewayErrorHandlerTest {
 
-    private final GatewayErrorHandler handler = new GatewayErrorHandler();
+    private final GatewayErrorHandler handler = new GatewayErrorHandler(new ProblemWriter(Clock.systemUTC()));
 
     private ListAppender<ILoggingEvent> captured;
 
@@ -56,7 +58,10 @@ class GatewayErrorHandlerTest {
         assertThat(ex.getResponse().getHeaders().getContentType())
                 .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(body).contains("\"status\":500")
-                .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"");
+                .contains("\"type\":\"https://tpi.utn.frc/errors/unexpected-error\"")
+                .contains("\"code\":\"INTERNAL_ERROR\"")
+                .contains("\"params\":{}")
+                .contains("\"errors\":[]");
     }
 
     @Test

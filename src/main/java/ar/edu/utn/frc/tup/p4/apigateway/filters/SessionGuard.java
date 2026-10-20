@@ -1,11 +1,10 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.security.SessionValidator;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
@@ -38,15 +37,21 @@ public class SessionGuard implements WebFilter, Ordered {
     /** Decides which routes need no token at all. */
     private final PublicRouteMatcher publicRoutes;
 
+    /** Writes the 401 and 503 rejections. */
+    private final ProblemWriter problems;
+
     /**
      * Creates the guard with the session validator and the public route matcher.
      *
      * @param sessionValidator the validator that checks the sid against Redis
      * @param routeMatcher the matcher that reports which routes are public
+     * @param problemWriter writer of the rejection responses
      */
-    public SessionGuard(SessionValidator sessionValidator, PublicRouteMatcher routeMatcher) {
+    public SessionGuard(SessionValidator sessionValidator, PublicRouteMatcher routeMatcher,
+                        ProblemWriter problemWriter) {
         this.validator = sessionValidator;
         this.publicRoutes = routeMatcher;
+        this.problems = problemWriter;
     }
 
     /**
@@ -87,7 +92,7 @@ public class SessionGuard implements WebFilter, Ordered {
                 .map(Jwt.class::cast)
                 .flatMap(validator::verify)
                 // The defaultIfEmpty goes HERE, on the Decision, and NOT as a
-                // switchIfEmpty at the end of the chain. ProblemDetails methods
+                // switchIfEmpty at the end of the chain. ProblemWriter methods
                 // return Mono<Void>, which ALWAYS completes empty: a
                 // switchIfEmpty after them fires even when the 401 was already
                 // written, and the rejected request keeps travelling to its
@@ -98,15 +103,13 @@ public class SessionGuard implements WebFilter, Ordered {
                 .defaultIfEmpty(SessionValidator.Decision.VALID)
                 .flatMap(decision -> switch (decision) {
                     case VALID -> chain.filter(exchange);
-                    case CLOSED -> ProblemDetails.write(exchange,
-                            HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_CLOSED,
-                            "Session closed",
+                    case CLOSED -> problems.write(exchange,
+                            GatewayErrorCode.USERS_SESSION_CLOSED, "Session closed",
                             "The session is no longer active. Sign in again.");
                     // DEC-01: fail-closed, but 503 and not 401. Retrying DOES
                     // help here, unlike an closed session.
-                    case UNVERIFIABLE -> ProblemDetails.withRetryAfter(exchange,
-                            HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.SERVICE_UNAVAILABLE,
-                            "Could not verify the session",
+                    case UNVERIFIABLE -> problems.withRetryAfter(exchange,
+                            GatewayErrorCode.SERVICE_UNAVAILABLE, "Could not verify the session",
                             "Try again in a few seconds.", RETRY_AFTER);
                 });
     }

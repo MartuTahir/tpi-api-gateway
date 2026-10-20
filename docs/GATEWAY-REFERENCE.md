@@ -356,9 +356,11 @@ enabled and you never have to handle account states.
 
 ## 7. Error contract
 
-Every rejection the gateway writes goes through `ProblemDetails` — RFC 9457
+Every rejection the gateway writes goes through `ProblemWriter` — RFC 9457
 `application/problem+json`, one shape for the whole platform. A filter writing
-its own body is a bug.
+its own body is a bug. The stable `code` of each rejection, its `params` and
+the codes shared with users-service are catalogued in
+[`ERROR-CODES.md`](ERROR-CODES.md); `code` is what clients should switch on.
 
 ```jsonc
 {
@@ -367,7 +369,11 @@ its own body is a bug.
   "status": 401,
   "detail": "The session is no longer active. Sign in again.",
   "instance": "/api/users/me",      // the path the CLIENT asked for
-  "request_id": "..."               // when present
+  "request_id": "...",              // when present
+  "code": "USERS_SESSION_CLOSED",   // stable code, see ERROR-CODES.md
+  "params": {},                     // camelCase keys, e.g. retryAfterSeconds
+  "errors": [],
+  "timestamp": "2026-10-19T12:34:56Z"
 }
 ```
 

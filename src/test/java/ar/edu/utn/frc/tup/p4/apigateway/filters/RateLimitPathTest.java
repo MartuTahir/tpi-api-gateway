@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.ratelimit.RateLimitKeyResolver;
 import ar.edu.utn.frc.tup.p4.apigateway.ratelimit.TokenBucket;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.server.PathContainer;
@@ -12,6 +13,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.time.Clock;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +45,7 @@ class RateLimitPathTest {
         var properties = new RateLimitProperties(true, List.of(
                 new RateLimitProperties.ExpensiveRoute(ENDPOINT, "IP", 10, 10),
                 new RateLimitProperties.ExpensiveRoute("/api/users/**", "IP", 100, 100)), List.of());
-        new RateLimitFilter(properties, resolver, bucket).filter(exchange, ignored -> Mono.empty()).block();
+        new RateLimitFilter(properties, resolver, bucket, new ProblemWriter(Clock.systemUTC())).filter(exchange, ignored -> Mono.empty()).block();
         int capacity = strict ? 10 : 100;
         verify(bucket).consume((strict ? ENDPOINT : "/api/users/**") + "|client", capacity, capacity);
 
