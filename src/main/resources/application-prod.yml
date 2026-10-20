@@ -41,10 +41,13 @@ gateway:
     allowlist: ${GATEWAY_ALLOWLIST}
   session:
     legacy-fallback:
-      # Off in production: it costs one extra Redis GET per missing session
-      # and only covers sessions minted before users 2.1.0. The variable turns
-      # it back on for an environment that still holds such sessions.
-      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:false}
+      # ON, same as development. users-service 2.0.0 (what the server runs
+      # today) writes ONLY the legacy session:{userId} key; per-session keys
+      # start in 2.1.0. Turning this off earlier rejects every session with
+      # 401 session-closed. Set the variable to false only after users-service
+      # >= 2.1.0 has been deployed in that environment for longer than one
+      # access-token TTL.
+      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
   variants:
     # Same default as development. The deployed environment enables variants
     # (and GATEWAY_VARIANTS_HINTS=*) on purpose, so the guard sets no rule here.

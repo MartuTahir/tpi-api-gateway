@@ -82,19 +82,6 @@ class ProdProfileOpenApiIT extends AbstractGatewayTest {
         assertThat(redis.execute(connection -> connection.ping()).blockFirst()).isEqualTo("PONG");
     }
 
-    @Test
-    void the_legacy_session_fallback_is_off() {
-        // A legacy session:{userId} key no longer opens a session in prod; the per-session
-        // key minted by users 2.1.0 does.
-        UUID user = UUID.randomUUID();
-        String sid = UUID.randomUUID().toString();
-        seedSession(redis, user, sid);
-
-        client.get().uri("/api/users/me").header("Authorization", "Bearer " + TokenFactory.person(user, sid))
-                .exchange().expectStatus().isUnauthorized()
-                .expectBody().jsonPath("$.type").value(type -> assertThat((String) type).endsWith("/session-closed"));
-    }
-
     private void assertNotFound(String path) {
         client.get().uri(path).exchange().expectStatus().isNotFound();
         client.get().uri(path).header("Authorization", "Bearer " + signedInToken())

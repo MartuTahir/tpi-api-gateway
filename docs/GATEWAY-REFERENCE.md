@@ -746,13 +746,13 @@ Optional, with the same defaults as development: `REDIS_PORT` (`6379`) and
 Data turns it into `RedisPassword.none()` and Lettuce sends no `AUTH`
 (`ProdProfileOpenApiIT` proves it against a Redis without a password).
 
-### What is switched off
+### What it switches off, and what it keeps
 
 | Setting | Prod value | Notes |
 |---|---|---|
 | `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false`, fixed | `OPENAPI_ENABLED` is ignored. `/api/docs/v3/api-docs`, `/api/docs/ui` and `/api/docs/swagger-ui/**` answer 404. |
 | `spring.web.resources.add-mappings` | `false` | Spring Boot maps `/webjars/**` by itself, whatever springdoc says: without this a signed-in user still got the Swagger UI webjar with a 200. The gateway serves no static content of its own. |
-| `gateway.session.legacy-fallback.enabled` | `false` (`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`) | Only `session:{userId}:{sid}` opens a session. Set the variable to `true` only for an environment that still holds sessions minted before users 2.1.0. |
+| `gateway.session.legacy-fallback.enabled` | `true` (`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`) | Same as development, on purpose: users-service 2.0.0, which the server runs, writes only the legacy `session:{userId}` key, so turning it off there answers 401 `session-closed` to every session. Set the variable to `false` only after users-service >= 2.1.0 has been deployed in that environment for longer than one access-token TTL. |
 | `gateway.variants.enabled` | `false` (`GATEWAY_VARIANTS_ENABLED`) | Same default as development. The deployed environment enables variants with `GATEWAY_VARIANTS_HINTS=*` on purpose, and the profile allows it. |
 
 Routes need no prod setting: every destination is `lb://<service-id>`, resolved

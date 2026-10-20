@@ -75,12 +75,13 @@ class ProdProfilePropertiesTest {
     }
 
     @Test
-    void the_legacy_session_fallback_is_off_by_default_and_the_variable_can_restore_it() throws IOException {
+    void the_legacy_session_fallback_stays_on_until_the_variable_turns_it_off() throws IOException {
+        // users-service 2.0.0, which the server runs, writes only the legacy session:{userId} key.
         MockEnvironment env = prodEnvironment();
-        assertThat(env.getProperty("gateway.session.legacy-fallback.enabled")).isEqualTo("false");
-
-        env.setProperty("GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED", "true");
         assertThat(env.getProperty("gateway.session.legacy-fallback.enabled")).isEqualTo("true");
+
+        env.setProperty("GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED", "false");
+        assertThat(env.getProperty("gateway.session.legacy-fallback.enabled")).isEqualTo("false");
     }
 
     @Test
