@@ -19,8 +19,8 @@ import java.util.List;
  * <p>{@code application-prod.yml} declares the deployment-owned keys as
  * {@code ${VAR}} with no default, but that alone does not stop the gateway: a
  * variable set to an empty string resolves to {@code ""}. The check also
- * refuses an override that switches the API docs back on, since production
- * must answer 404 there. Switches are read the way Spring binds them, so
+ * refuses an override that switches the API docs or the static webjar
+ * mappings back on, since production must answer 404 there. Switches are read the way Spring binds them, so
  * {@code TRUE}, {@code 1}, {@code yes} and {@code on} count as on. It fails
  * during context refresh, before the application beans are created, reports
  * every problem at once and never prints a value.
@@ -42,10 +42,15 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
             "eureka.client.service-url.defaultZone",
             "gateway.routing.allowlist");
 
-    /** Switches that must stay off in production: the documentation answers 404. */
+    /**
+     * Switches that must stay off in production: the documentation answers 404,
+     * and without the last one Spring Boot still serves the Swagger UI webjar
+     * under {@code /webjars/**}.
+     */
     static final List<String> FORBIDDEN_SWITCHES = List.of(
             "springdoc.api-docs.enabled",
-            "springdoc.swagger-ui.enabled");
+            "springdoc.swagger-ui.enabled",
+            "spring.web.resources.add-mappings");
 
     /** Environment the keys are resolved against; set by Spring before the check runs. */
     private Environment environment;
@@ -86,7 +91,7 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
             }
         }
         if (!switchedOn.isEmpty()) {
-            problems.add("The prod profile serves no API docs, but these are enabled: "
+            problems.add("The prod profile must keep these switched off: "
                     + String.join(", ", switchedOn) + ". Remove the override.");
         }
         if (!problems.isEmpty()) {

@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Unit test over the real {@code application-prod.yml} and
  * {@code application.yml}, no Spring context: the guard must name every
- * blank or unresolved deployment key, refuse the API docs and leave variant
+ * blank or unresolved deployment key, refuse the development switches and leave variant
  * routing alone.
  */
 class ProdConfigurationGuardTest {
@@ -65,7 +65,7 @@ class ProdConfigurationGuardTest {
         assertThatThrownBy(() -> guardOver(without).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(key)
-                .hasMessageNotContaining("API docs");
+                .hasMessageNotContaining("switched off");
     }
 
     @Test
@@ -84,6 +84,8 @@ class ProdConfigurationGuardTest {
             "springdoc.api-docs.enabled, on",
             "springdoc.swagger-ui.enabled, true",
             "springdoc.swagger-ui.enabled, on",
+            // SPRING_WEB_RESOURCES_ADD_MAPPINGS=true would serve the Swagger UI webjar again.
+            "spring.web.resources.add-mappings, true",
     })
     void an_override_that_switches_a_forbidden_switch_on_is_refused(String key, String value) throws IOException {
         MockEnvironment env = withAllVariables(prodEnvironment());
@@ -93,7 +95,7 @@ class ProdConfigurationGuardTest {
 
         assertThatThrownBy(() -> guardOver(env).postProcessBeanFactory(null))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("The prod profile serves no API docs, but these are enabled: " + key
+                .hasMessage("The prod profile must keep these switched off: " + key
                         + ". Remove the override.");
     }
 
@@ -104,6 +106,7 @@ class ProdConfigurationGuardTest {
             "springdoc.api-docs.enabled, no",
             "springdoc.api-docs.enabled, off",
             "springdoc.swagger-ui.enabled, FALSE",
+            "spring.web.resources.add-mappings, false",
     })
     void a_forbidden_switch_spelled_off_is_accepted(String key, String value) throws IOException {
         MockEnvironment env = withAllVariables(prodEnvironment());
