@@ -431,6 +431,8 @@ Everything below is read at startup. Nothing is hot-reloadable.
 
 ### Required
 
+The prod profile requires more; see [section 11](#11-production-profile).
+
 | Variable | Notes |
 |---|---|
 | `JWKS_URI` | **No default, on purpose.** Missing → the service does not start and names the placeholder. A default would boot the gateway pointing at the wrong JWKS and answer 401 to everything. |
@@ -720,3 +722,69 @@ switch `legacy-fallback.enabled=true`; Git/SSE concurrency, header, idle,
 connect, total duration and retry settings; and invitation strict `10/10` and
 relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
 introduce no extra environment variables.
+
+---
+
+## 11. Production profile
+
+`SPRING_PROFILES_ACTIVE=prod` loads `src/main/resources/application-prod.yml`
+on top of `application.yml`. It exists so that the gateway **never starts in
+production with a development value**: no `localhost`, no public API docs, no
+silent default allowlist. Development (no profile) does not change.
+
+### Required variables
+
+| Variable | Property | Why it has no default |
+|---|---|---|
+| `REDIS_HOST` | `spring.data.redis.host` | Without its Redis the gateway rejects every authenticated request (fail-closed); a `localhost` fallback would hide that until the first login. |
+| `JWKS_URI` | `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` | Already had no default; `JWKS_URI=` (set but empty) resolved to `""` and still started. |
+| `EUREKA_URL` | `eureka.client.service-url.defaultZone` | The development default points at `localhost:8761`. |
+| `GATEWAY_ALLOWLIST` | `gateway.routing.allowlist` | The base default is `users-service` only: every other service would answer 404 `route-not-found` without any warning. |
+
+Optional, with the same defaults as development: `REDIS_PORT` (`6379`) and
+`REDIS_PASSWORD` (empty). An empty `REDIS_PASSWORD` means **no password**: Spring
+Data turns it into `RedisPassword.none()` and Lettuce sends no `AUTH`
+(`ProdProfileOpenApiIT` proves it against a Redis without a password).
+
+### What is switched off
+
+| Setting | Prod value | Notes |
+|---|---|---|
+| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false`, fixed | `OPENAPI_ENABLED` is ignored. `/api/docs/v3/api-docs`, `/api/docs/ui` and `/api/docs/swagger-ui/**` answer 404. |
+| `spring.web.resources.add-mappings` | `false` | Spring Boot maps `/webjars/**` by itself, whatever springdoc says: without this a signed-in user still got the Swagger UI webjar with a 200. The gateway serves no static content of its own. |
+| `gateway.session.legacy-fallback.enabled` | `false` (`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`) | Only `session:{userId}:{sid}` opens a session. Set the variable to `true` only for an environment that still holds sessions minted before users 2.1.0. |
+| `gateway.variants.enabled` | `false` (`GATEWAY_VARIANTS_ENABLED`) | Same default as development. The deployed environment enables variants with `GATEWAY_VARIANTS_HINTS=*` on purpose, and the profile allows it. |
+
+Routes need no prod setting: every destination is `lb://<service-id>`, resolved
+through discovery (`RouteDestinationsIT` pins it).
+
+### What fails at startup
+
+`ProdConfigurationGuard` runs before any bean is created and stops the
+application with one message listing **every** problem, never a value:
+
+```
+The prod profile requires a non-blank value for: spring.data.redis.host, gateway.routing.allowlist. Set the matching environment variables (see application-prod.yml); there are no development defaults.
+```
+
+It refuses a required key that is missing, blank or an unresolved placeholder,
+and an override that switches the API docs back on (for example
+`SPRINGDOC_API_DOCS_ENABLED=true`). It sets no rule on variant routing.
+
+Running the prod profile on a laptop without these variables therefore does
+not start. That is the point: the message says which variable is missing.
+
+### Activating it
+
+Set `SPRING_PROFILES_ACTIVE=prod` in the gateway's container environment, next
+to the required variables above. Two dependencies are outside this repository:
+
+- **Compose activation** belongs to Taiga 9829 (production compose, not yet
+  assigned): `tpi-system-compose` passes `JWKS_URI`, `REDIS_HOST`, `REDIS_PORT`
+  and `EUREKA_URL` to the gateway, but not `SPRING_PROFILES_ACTIVE`, and
+  `GATEWAY_ALLOWLIST` comes from `registry/generated/platform.env`.
+- **The server runs the pinned image `2.0.0`** (`.env.server.example`). Nothing
+  in this profile reaches it until a new image is published (Taiga 9830).
+
+Before switching the profile on in a running environment, start that compose
+once with `SPRING_PROFILES_ACTIVE=prod` and check that the gateway comes up.
