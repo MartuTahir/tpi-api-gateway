@@ -8,7 +8,9 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 ## Production profile
 
 Run the gateway in production with `SPRING_PROFILES_ACTIVE=prod`. The profile
-has no development defaults: it needs `REDIS_HOST`, `JWKS_URI`, `EUREKA_URL` and
-`GATEWAY_ALLOWLIST`, refuses to start when any of them is missing or blank, and
-answers 404 on the API docs. Details in
+has no defaults for deployment settings: it needs `REDIS_HOST`, `JWKS_URI`,
+`EUREKA_URL` and `GATEWAY_ALLOWLIST`, refuses to start when any of them is
+missing or empty (loopback values such as `localhost` are accepted), and answers
+404 on the API docs. It keeps the legacy session fallback on until users-service
+>= 2.1.0 has been deployed for longer than one access-token TTL. Details in
 [docs/GATEWAY-REFERENCE.md, section 11](docs/GATEWAY-REFERENCE.md#11-production-profile).

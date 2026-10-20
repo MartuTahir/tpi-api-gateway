@@ -14,7 +14,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * missing.
  *
  * <p>It does not extend {@code AbstractGatewayTest}: nothing has to be
- * reachable, because the guard stops the context before any bean is created.
+ * reachable, because the guard fails during context refresh, before the
+ * application beans are created.
  * A development fallback would make the context try to connect instead.
  */
 class ProdProfileStartupTest {

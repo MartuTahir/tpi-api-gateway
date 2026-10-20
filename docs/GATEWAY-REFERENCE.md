@@ -729,16 +729,19 @@ introduce no extra environment variables.
 
 `SPRING_PROFILES_ACTIVE=prod` loads `src/main/resources/application-prod.yml`
 on top of `application.yml`. It exists so that the gateway **never starts in
-production with a development value**: no `localhost`, no public API docs, no
-silent default allowlist. Development (no profile) does not change.
+production with a missing or empty deployment setting**, never serves the API
+docs and never falls back to the default allowlist in silence. Loopback values
+such as `localhost` are **not** rejected: a single-host deployment can
+legitimately use them; what the profile removes is the *default* that supplied
+them. Development (no profile) does not change.
 
 ### Required variables
 
 | Variable | Property | Why it has no default |
 |---|---|---|
-| `REDIS_HOST` | `spring.data.redis.host` | Without its Redis the gateway rejects every authenticated request (fail-closed); a `localhost` fallback would hide that until the first login. |
+| `REDIS_HOST` | `spring.data.redis.host` | Without its Redis the gateway rejects every authenticated request (fail-closed); a default would hide a missing variable until the first login. |
 | `JWKS_URI` | `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` | Already had no default; `JWKS_URI=` (set but empty) resolved to `""` and still started. |
-| `EUREKA_URL` | `eureka.client.service-url.defaultZone` | The development default points at `localhost:8761`. |
+| `EUREKA_URL` | `eureka.client.service-url.defaultZone` | The development default (`localhost:8761`) would hide a missing variable. |
 | `GATEWAY_ALLOWLIST` | `gateway.routing.allowlist` | The base default is `users-service` only: every other service would answer 404 `route-not-found` without any warning. |
 
 Optional, with the same defaults as development: `REDIS_PORT` (`6379`) and
@@ -760,16 +763,29 @@ through discovery (`ProdProfileOpenApiIT` pins it, variant lanes included).
 
 ### What fails at startup
 
-`ProdConfigurationGuard` runs before any bean is created and stops the
-application with one message listing **every** problem, never a value:
+`ProdConfigurationGuard` fails during context refresh, before the application
+beans are created, with one message listing **every** problem and never a
+resolved value. A variable that is set but blank:
 
 ```
 The prod profile requires a non-blank value for: spring.data.redis.host, gateway.routing.allowlist. Set the matching environment variables (see application-prod.yml); there are no development defaults.
 ```
 
-It refuses a required key that is missing, blank or an unresolved placeholder,
-and an override that switches the API docs back on (for example
-`SPRINGDOC_API_DOCS_ENABLED=true`). It sets no rule on variant routing.
+A placeholder that cannot be resolved, nested ones included, is reported on its
+own with Spring's message, which names the missing variable:
+
+```
+Could not resolve eureka.client.service-url.defaultZone: Could not resolve placeholder 'DISCOVERY_HOST' in value "http://${DISCOVERY_HOST}:8761/eureka/".
+```
+
+It also refuses an override that switches back on `springdoc.api-docs.enabled`,
+`springdoc.swagger-ui.enabled` or `spring.web.resources.add-mappings` (for
+example `SPRINGDOC_API_DOCS_ENABLED=true`). Switches are read the way Spring
+binds them, so `TRUE`, `1`, `yes` and `on` all count as on. It sets no rule on
+variant routing and does not reject loopback hosts.
+
+`ProdConfigurationGuardTest` also fails when `application-prod.yml` gains a
+`${VAR}` without a default that `REQUIRED_KEYS` does not list.
 
 Running the prod profile on a laptop without these variables therefore does
 not start. That is the point: the message says which variable is missing.
