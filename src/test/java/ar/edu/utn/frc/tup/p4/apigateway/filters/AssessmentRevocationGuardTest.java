@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.repository.AssessmentRepository.Assessme
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -15,6 +16,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -42,7 +44,8 @@ class AssessmentRevocationGuardTest {
     private AssessmentRevocationGuard guard(AssessmentRepository repository, Duration timeout) {
         AssessmentValidator validator = new AssessmentValidator(repository,
                 new AssessmentProperties(timeout, Duration.ofSeconds(5)));
-        return new AssessmentRevocationGuard(validator, new PublicRouteMatcher());
+        return new AssessmentRevocationGuard(validator, new PublicRouteMatcher(),
+                new ProblemWriter(Clock.systemUTC()));
     }
 
     private MockServerWebExchange exchange(CookieOrHeaderBearerConverter.Channel channel) {
@@ -91,7 +94,8 @@ class AssessmentRevocationGuardTest {
 
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(exchange.getResponse().getBodyAsString().block())
-                .contains("/assessment-revoked");
+                .contains("/assessment-revoked")
+                .contains("\"code\":\"GATEWAY_ASSESSMENT_REVOKED\"");
         assertThat(downstreamCalls).hasValue(0);
     }
 
@@ -105,6 +109,8 @@ class AssessmentRevocationGuardTest {
         run(guard(repository, Duration.ofSeconds(2)), exchange, downstreamCalls).block();
 
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(exchange.getResponse().getBodyAsString().block())
+                .contains("\"code\":\"UNAUTHENTICATED\"");
         assertThat(downstreamCalls).hasValue(0);
         verify(repository, never()).findAttempt(ATTEMPT_ID);
     }
@@ -147,6 +153,9 @@ class AssessmentRevocationGuardTest {
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(failedExchange.getResponse().getHeaders().getFirst("Retry-After"))
                 .isEqualTo("5");
+        assertThat(failedExchange.getResponse().getBodyAsString().block())
+                .contains("\"code\":\"SERVICE_UNAVAILABLE\"")
+                .contains("\"retryAfterSeconds\":5");
 
         AssessmentRepository hanging = attemptId -> Mono.never();
         MockServerWebExchange timeoutExchange = exchange(CookieOrHeaderBearerConverter.Channel.HEADER);

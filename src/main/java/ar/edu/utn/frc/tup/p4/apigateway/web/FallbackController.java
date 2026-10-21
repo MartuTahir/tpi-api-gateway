@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,13 +30,18 @@ public class FallbackController {
     /** Resilience settings used to construct fallback responses. */
     private final ResilienceProperties resilience;
 
+    /** Writes the fallback responses. */
+    private final ProblemWriter problems;
+
     /**
      * Creates the fallback controller with its resilience settings.
      *
      * @param resilienceProperties resilience response settings
+     * @param problemWriter writer of the 404 and 503 problem responses
      */
-    public FallbackController(ResilienceProperties resilienceProperties) {
+    public FallbackController(ResilienceProperties resilienceProperties, ProblemWriter problemWriter) {
         this.resilience = resilienceProperties;
+        this.problems = problemWriter;
     }
 
     /**
@@ -83,13 +87,12 @@ public class FallbackController {
             // the common type.
             // The serviceId in the path is NOT copied to the body: it is raw
             // input.
-            return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND,
-                    ErrorTypes.ROUTE_NOT_FOUND, "Route not found",
-                    "The requested route does not exist.");
+            return problems.write(exchange, GatewayErrorCode.ROUTE_NOT_FOUND,
+                    "Route not found", "The requested route does not exist.");
         }
         String destination = realDestination(exchange, serviceId);
-        return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                ErrorTypes.SERVICE_UNAVAILABLE, "Service unavailable",
+        return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                "Service unavailable",
                 "The service '" + destination + "' is not responding. Retry in a few seconds.",
                 resilience.fallbackRetryAfter());
     }

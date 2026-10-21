@@ -200,7 +200,8 @@ class AssessmentGitTransportIT extends AbstractGatewayTest {
                     .exchange().expectStatus().isEqualTo(503)
                     .expectHeader().exists(HttpHeaders.RETRY_AFTER)
                     .expectHeader().contentType("application/problem+json")
-                    .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.SERVICE_OVERLOADED.toString());
+                    .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.SERVICE_OVERLOADED.toString())
+                    .jsonPath("$.code").isEqualTo("GATEWAY_SERVICE_OVERLOADED");
 
             client.get().uri("/api/users/public/ping").exchange().expectStatus().isOk();
         } finally {

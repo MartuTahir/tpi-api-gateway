@@ -38,6 +38,7 @@ class AssessmentTransportNoInstanceIT extends AbstractGatewayTest {
                 .expectStatus().isEqualTo(503)
                 .expectHeader().exists(HttpHeaders.RETRY_AFTER)
                 .expectHeader().contentType("application/problem+json")
-                .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.GATEWAY_UPSTREAM_UNAVAILABLE.toString());
+                .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.GATEWAY_UPSTREAM_UNAVAILABLE.toString())
+                .jsonPath("$.code").isEqualTo("GATEWAY_UPSTREAM_UNAVAILABLE");
     }
 }

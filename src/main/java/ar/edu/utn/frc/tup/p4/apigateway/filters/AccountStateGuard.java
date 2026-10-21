@@ -1,23 +1,21 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AccountGateProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.net.URI;
 import java.util.Map;
 
 /**
@@ -44,17 +42,26 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
      * ServiceAudienceFilter (60).
      */
     private static final int ORDER = 50;
+    /** Root wire key of the account status (snake_case). */
+    private static final String ACCOUNT_STATUS = "account_status";
+    /** Params key of the account status (camelCase, as in users). */
+    private static final String PARAM_ACCOUNT_STATUS = "accountStatus";
 
     /** Account gate properties (exempt prefixes). */
     private final AccountGateProperties gate;
+
+    /** Writes the 401 and 403 rejections. */
+    private final ProblemWriter problems;
 
     /**
      * Creates the guard with the account gate configuration.
      *
      * @param properties account gate properties (exempt prefixes)
+     * @param problemWriter writer of the rejection responses
      */
-    public AccountStateGuard(AccountGateProperties properties) {
+    public AccountStateGuard(AccountGateProperties properties, ProblemWriter problemWriter) {
         this.gate = properties;
+        this.problems = problemWriter;
     }
 
     /**
@@ -85,9 +92,8 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
         if (est == null || pwd == null || onb == null) {
             LOG.warn("JWT_REJECTED reason=claim-missing claim={} sub={}",
                     est == null ? "est" : pwd == null ? "pwd" : "onb", jwt.getSubject());
-            return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                    ErrorTypes.NOT_AUTHENTICATED, "Not authenticated",
-                    "The token is not valid for this route.");
+            return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                    "Not authenticated", "The token is not valid for this route.");
         }
 
         boolean enabled = "ACTIVE".equals(est) && !pwd && !onb;
@@ -103,25 +109,23 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        // The SAME types users-service returns from its fine gates, so the
-        // frontend has a single handling branch.
+        // The SAME codes, types and params users-service returns from its fine
+        // gates, so the frontend has a single handling branch. Only the
+        // pending-account answer carries the status: at the root
+        // (`account_status`) and in params (`accountStatus`), as users does.
         if (!"ACTIVE".equals(est)) {
-            return reject(exchange, ErrorTypes.PENDING_ACCOUNT, "Account pending validation",
-                    "The account is not active.", Map.of("account_status", est));
+            exchange.getAttributes().put(ProblemWriter.ATTR_EXTRAS, Map.of(ACCOUNT_STATUS, est));
+            return problems.write(exchange, GatewayErrorCode.USERS_PENDING_ACCOUNT,
+                    "Account pending validation", "The account is not active.",
+                    Map.of(PARAM_ACCOUNT_STATUS, est));
         }
         if (pwd) {
-            return reject(exchange, ErrorTypes.PASSWORD_CHANGE_REQUIRED,
+            return problems.write(exchange, GatewayErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,
                     "Password change required",
-                    "You must change your password before continuing.", Map.of());
+                    "You must change your password before continuing.");
         }
-        return reject(exchange, ErrorTypes.ONBOARDING_PENDING, "Onboarding pending",
-                "Complete the onboarding before continuing.", Map.of());
-    }
-
-    private Mono<Void> reject(ServerWebExchange exchange, URI type, String title,
-                              String detail, Map<String, Object> extras) {
-        exchange.getAttributes().put(ProblemDetails.ATTR_EXTRAS, extras);
-        return ProblemDetails.write(exchange, HttpStatus.FORBIDDEN, type, title, detail);
+        return problems.write(exchange, GatewayErrorCode.USERS_ONBOARDING_PENDING,
+                "Onboarding pending", "Complete the onboarding before continuing.");
     }
 
     /**

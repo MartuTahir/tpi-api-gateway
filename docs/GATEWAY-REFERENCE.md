@@ -394,9 +394,11 @@ enabled and you never have to handle account states.
 
 ## 7. Error contract
 
-Every rejection the gateway writes goes through `ProblemDetails` — RFC 9457
+Every rejection the gateway writes goes through `ProblemWriter` — RFC 9457
 `application/problem+json`, one shape for the whole platform. A filter writing
-its own body is a bug.
+its own body is a bug. The stable `code` of each rejection, its `params` and
+the codes shared with users-service are catalogued in
+[`ERROR-CODES.md`](ERROR-CODES.md); `code` is what clients should switch on.
 
 ```jsonc
 {
@@ -405,7 +407,11 @@ its own body is a bug.
   "status": 401,
   "detail": "The session is no longer active. Sign in again.",
   "instance": "/api/users/me",      // the path the CLIENT asked for
-  "request_id": "..."               // when present
+  "request_id": "...",              // when present
+  "code": "USERS_SESSION_CLOSED",   // stable code, see ERROR-CODES.md
+  "params": {},                     // camelCase keys, e.g. retryAfterSeconds
+  "errors": [],
+  "timestamp": "2026-10-19T12:34:56Z"
 }
 ```
 
@@ -462,6 +468,8 @@ Four things worth knowing:
 Everything below is read at startup. Nothing is hot-reloadable.
 
 ### Required
+
+The prod profile requires more; see [section 11](#11-production-profile).
 
 | Variable | Notes |
 |---|---|
@@ -777,3 +785,89 @@ New release settings and defaults are listed above: assessment revocation
 connect, total duration and retry settings; and invitation strict `10/10` and
 relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
 introduce no extra environment variables.
+
+---
+
+## 11. Production profile
+
+`SPRING_PROFILES_ACTIVE=prod` loads `src/main/resources/application-prod.yml`
+on top of `application.yml`. It exists so that the gateway **never starts in
+production with a missing or empty deployment setting**, never serves the API
+docs and never falls back to the default allowlist in silence. Loopback values
+such as `localhost` are **not** rejected: a single-host deployment can
+legitimately use them; what the profile removes is the *default* that supplied
+them. Development (no profile) does not change.
+
+### Required variables
+
+| Variable | Property | Why it has no default |
+|---|---|---|
+| `REDIS_HOST` | `spring.data.redis.host` | Without its Redis the gateway rejects every authenticated request (fail-closed); a default would hide a missing variable until the first login. |
+| `JWKS_URI` | `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` | Already had no default; `JWKS_URI=` (set but empty) resolved to `""` and still started. |
+| `EUREKA_URL` | `eureka.client.service-url.defaultZone` | The development default (`localhost:8761`) would hide a missing variable. |
+| `GATEWAY_ALLOWLIST` | `gateway.routing.allowlist` | The base default is `users-service` only: every other service would answer 404 `route-not-found` without any warning. |
+
+Optional, with the same defaults as development: `REDIS_PORT` (`6379`) and
+`REDIS_PASSWORD` (empty). An empty `REDIS_PASSWORD` means **no password**: Spring
+Data turns it into `RedisPassword.none()` and Lettuce sends no `AUTH`
+(`ProdProfileOpenApiIT` proves it against a Redis without a password).
+
+### What it switches off, and what it keeps
+
+| Setting | Prod value | Notes |
+|---|---|---|
+| `springdoc.api-docs.enabled`, `springdoc.swagger-ui.enabled` | `false`, fixed | `OPENAPI_ENABLED` is ignored. `/api/docs/v3/api-docs`, `/api/docs/ui` and `/api/docs/swagger-ui/**` answer 404. |
+| `spring.web.resources.add-mappings` | `false` | Spring Boot maps `/webjars/**` by itself, whatever springdoc says: without this a signed-in user still got the Swagger UI webjar with a 200. The gateway serves no static content of its own. |
+| `gateway.session.legacy-fallback.enabled` | `true` (`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`) | Same as development, on purpose: users-service 2.0.0, which the server runs, writes only the legacy `session:{userId}` key, so turning it off there answers 401 `session-closed` to every session. Set the variable to `false` only after users-service >= 2.1.0 has been deployed in that environment for longer than one access-token TTL. |
+| `gateway.variants.enabled` | `false` (`GATEWAY_VARIANTS_ENABLED`) | Same default as development. The deployed environment enables variants with `GATEWAY_VARIANTS_HINTS=*` on purpose, and the profile allows it. |
+
+Routes need no prod setting: every destination is `lb://<service-id>`, resolved
+through discovery (`ProdProfileOpenApiIT` pins it, variant lanes included).
+
+### What fails at startup
+
+`ProdConfigurationGuard` fails during context refresh, before the application
+beans are created, with one message listing **every** problem and never a
+resolved value. A variable that is set but blank:
+
+```
+The prod profile requires a non-blank value for: spring.data.redis.host, gateway.routing.allowlist. Set the matching environment variables (see application-prod.yml); there are no development defaults.
+```
+
+A placeholder that cannot be resolved, nested ones included, is reported on its
+own and names only the missing variable. Spring's own message is not reused
+because it quotes the whole value, and a Eureka URL may carry credentials:
+
+```
+Could not resolve eureka.client.service-url.defaultZone: placeholder 'DISCOVERY_HOST' has no value.
+```
+
+It also refuses an override that switches back on `springdoc.api-docs.enabled`,
+`springdoc.swagger-ui.enabled` or `spring.web.resources.add-mappings` (for
+example `SPRINGDOC_API_DOCS_ENABLED=true`). The two springdoc switches are read
+the way springdoc reads them: its `@ConditionalOnProperty` has no `havingValue`,
+so every value except a literal `false` (any case) leaves the docs on, and
+`off`, `0`, `no` or an empty value count as on. `spring.web.resources.add-mappings`
+is bound as a boolean, so `TRUE`, `1`, `yes` and `on` count as on there. It sets
+no rule on variant routing and does not reject loopback hosts.
+
+`ProdConfigurationGuardTest` also fails when `application-prod.yml` gains a
+`${VAR}` without a default that `REQUIRED_KEYS` does not list.
+
+Running the prod profile on a laptop without these variables therefore does
+not start. That is the point: the message says which variable is missing.
+
+### Activating it
+
+Set `SPRING_PROFILES_ACTIVE=prod` in the gateway's container environment, next
+to the required variables above. Two dependencies are outside this repository:
+
+- **Compose activation** belongs to Taiga 9829 (production compose, not yet
+  assigned): `tpi-system-compose` passes `JWKS_URI`, `REDIS_HOST`, `REDIS_PORT`
+  and `EUREKA_URL` to the gateway, but not `SPRING_PROFILES_ACTIVE`, and
+  `GATEWAY_ALLOWLIST` comes from `registry/generated/platform.env`.
+- **The server runs the pinned image `2.0.0`** (`.env.server.example`). Nothing
+  in this profile reaches it until a new image is published (Taiga 9830).
+
+Before switching the profile on in a running environment, start that compose
+once with `SPRING_PROFILES_ACTIVE=prod` and check that the gateway comes up.
