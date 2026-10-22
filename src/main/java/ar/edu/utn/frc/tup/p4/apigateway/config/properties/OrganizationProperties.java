@@ -9,14 +9,15 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Coarse per-organization service gate. Entries are keyed by organization id
- * or, when the validated token includes it, organization slug.
+ * Service access matrix with defaults for organizations without an entry.
  *
- * @param enabledServices configured organization-to-service-segment matrix
- * @param tupOrganizationId seeded TUP id, or its bootstrap slug
+ * @param enabledServices explicit organization overrides
+ * @param defaultEnabledServices default segments for unlisted organizations
+ * @param tupOrganizationId seeded TUP id or bootstrap slug
  */
 @ConfigurationProperties(prefix = "gateway.organizations")
 public record OrganizationProperties(Map<String, List<String>> enabledServices,
+                                      List<String> defaultEnabledServices,
                                       String tupOrganizationId) {
 
     /** Slug used as the default map entry for the first organization. */
@@ -25,12 +26,12 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
     public static final String ALL_SERVICES = "*";
 
     /**
-     * Normalizes configuration keys and service segments for case-insensitive
-     * matching, and supplies the closed-by-default map when configuration is
-     * absent.
+     * Normalizes organization keys and service segments.
+     * A null default enables every allowlisted service.
      *
-     * @param enabledServices configured organization-to-segment map
-     * @param tupOrganizationId seeded TUP id, or its bootstrap slug
+     * @param enabledServices explicit organization overrides
+     * @param defaultEnabledServices default segments for unlisted organizations
+     * @param tupOrganizationId seeded TUP id or bootstrap slug
      */
     @SuppressWarnings("PMD.UnusedAssignment")
     public OrganizationProperties {
@@ -38,11 +39,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
         if (enabledServices != null) {
             enabledServices.forEach((organization, segments) -> {
                 if (organization != null && segments != null) {
-                    normalized.put(organization.trim(), segments.stream()
-                            .filter(segment -> segment != null && !segment.isBlank())
-                            .map(segment -> segment.trim().toLowerCase(Locale.ROOT))
-                            .distinct()
-                            .toList());
+                    normalized.put(organization.trim(), normalizeSegments(segments));
                 }
             });
         }
@@ -50,8 +47,18 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
             normalized.put(TUP_SLUG, List.of(ALL_SERVICES));
         }
         enabledServices = Collections.unmodifiableMap(normalized);
+        defaultEnabledServices = defaultEnabledServices == null
+                ? List.of(ALL_SERVICES) : normalizeSegments(defaultEnabledServices);
         tupOrganizationId = tupOrganizationId == null || tupOrganizationId.isBlank()
                 ? TUP_SLUG : tupOrganizationId.trim();
+    }
+
+    private static List<String> normalizeSegments(List<String> segments) {
+        return segments.stream()
+                .filter(segment -> segment != null && !segment.isBlank())
+                .map(segment -> segment.trim().toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
     }
 
     /**
@@ -60,7 +67,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
      * @param organizationId signed `org_id` claim
      * @param organizationSlug optional signed slug claim
      * @param serviceSegment public path segment resolved from the matched route
-     * @return whether the organization explicitly enables this segment
+     * @return whether the organization enables this segment
      */
     public boolean serviceEnabled(String organizationId, String organizationSlug,
                                   String serviceSegment) {
@@ -75,7 +82,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
             enabled = enabledServices.get(organizationSlug);
         }
         if (enabled == null) {
-            return false;
+            enabled = defaultEnabledServices;
         }
         return enabled.contains(ALL_SERVICES)
                 || enabled.contains(serviceSegment.toLowerCase(Locale.ROOT));

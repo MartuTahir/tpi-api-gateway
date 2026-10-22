@@ -5,6 +5,15 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 "Tecnicatura Universitaria en Programación" de la 
 "Universidad Tecnológica Nacional - Facultad Regional Córdoba".
 
+## Organization service access
+
+An active organization without an explicit `gateway.organizations.enabled-services`
+entry inherits the default enabled service segments, which includes every
+allowlisted service by default. An explicit matrix entry overrides that default;
+an empty list keeps an organization closed. Redis organization status remains
+required for access. See the [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-service-matrix)
+for configuration details.
+
 ## Production profile
 
 Run the gateway in production with `SPRING_PROFILES_ACTIVE=prod`. The profile

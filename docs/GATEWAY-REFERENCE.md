@@ -488,27 +488,38 @@ The prod profile requires more; see [section 11](#11-production-profile).
 `gateway.identity.reserved-headers` lists all eleven stripped headers. The list
 is the anti-spoofing contract.
 
+### Organization service matrix
+
 | Variable | Property | Default |
 |---|---|---|
 | `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `00000000-0000-4000-8000-000000000001` (the fixed TUP organization id) |
-| — | `gateway.organizations.enabled-services` | `tup: ["*"]`; every other organization is closed unless explicitly configured |
+| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `["*"]`; used for organizations without an explicit matrix entry |
+| — | `gateway.organizations.enabled-services` | `tup: ["*"]`; entries override the default for one organization |
 
 The service matrix keys may be organization UUIDs (matching `org_id`) or a
 signed `org_slug` claim if the issuer provides one. The reserved `tup` entry is
 matched to `tup-organization-id`. A value of `"*"` enables every allowlisted
 service segment; otherwise list the public path segments, such as `users` or
-`course`. For example:
+`course`. `default-enabled-services` applies only when neither the UUID nor a
+signed slug has an explicit entry. An explicit empty list disables all service
+segments for that organization. Every request still requires a Redis status of
+`ACTIVE`; `SUSPENDED` returns 401 and a missing or unavailable status returns
+503. For example:
 
 ```yaml
 gateway:
   organizations:
     tup-organization-id: 00000000-0000-4000-8000-000000000001
+    default-enabled-services: ["*"]
     enabled-services:
       tup: ["*"]
       7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
+      restricted-organization: []
 ```
 
-Add each new organization's UUID and approved service segments to the matrix.
+Set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` in Compose to select the
+wildcard default explicitly. For a restricted organization, add its UUID or
+signed slug to `enabled-services` with the allowed path segments.
 
 ### Organization status
 

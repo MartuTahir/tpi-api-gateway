@@ -39,7 +39,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(PipelineOrderIT.FilterSpies.class)
-@org.springframework.test.context.TestPropertySource(properties = "gateway.assessment-transport.git-max-concurrent=1")
+@org.springframework.test.context.TestPropertySource(properties = {
+        "gateway.assessment-transport.git-max-concurrent=1",
+        "gateway.organizations.enabled-services.33333333-3333-4333-8333-333333333333[0]="
+})
 class PipelineOrderIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
@@ -124,7 +127,7 @@ class PipelineOrderIT extends AbstractGatewayTest {
 
     @Test
     void OrganizationServiceGuard_runs_after_audience_and_before_identity_propagation() {
-        String organizationId = UUID.randomUUID().toString();
+        String organizationId = "33333333-3333-4333-8333-333333333333";
         seedOrganizationStatus(redis, organizationId, "ACTIVE");
         String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
                 builder -> builder.claim("org_id", organizationId));

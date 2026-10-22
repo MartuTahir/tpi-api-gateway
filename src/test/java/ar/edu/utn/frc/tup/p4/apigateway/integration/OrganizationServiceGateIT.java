@@ -133,15 +133,19 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         assertNoDestinationRequest();
     }
 
-    @Test
-    void an_unlisted_organization_is_closed_by_default() throws InterruptedException {
-        requestAsPerson("/api/users/me", UUID.randomUUID().toString(), "STUDENT")
-                .expectStatus().isNotFound()
-                .expectHeader().contentType("application/problem+json")
-                .expectBody()
-                .jsonPath("$.type").isEqualTo(ErrorTypes.ROUTE_NOT_FOUND.toString());
+    @ParameterizedTest(name = "an active unlisted organization can use {0}")
+    @MethodSource("defaultEnabledServicePaths")
+    void an_active_unlisted_organization_can_use_every_allowlisted_service(String path)
+            throws InterruptedException {
+        requestAsPerson(path, UUID.randomUUID().toString(), "STUDENT")
+                .expectStatus().isOk();
 
-        assertNoDestinationRequest();
+        assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
+    }
+
+    static Stream<String> defaultEnabledServicePaths() {
+        return Stream.of("/api/users/me", "/api/cursos/resource", "/api/course/resource",
+                "/api/practical-challenge/resource");
     }
 
     @Test
@@ -151,6 +155,18 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
                 .expectStatus().isNotFound()
                 .expectBody().jsonPath("$.type").value(value ->
                         assertThat((String) value).endsWith("/route-not-found"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_platform_account_without_org_id_is_rejected_on_an_organization_route()
+            throws InterruptedException {
+        requestAsPerson("/api/users/organizations/santoro", null, "ADMIN")
+                .expectStatus().isNotFound()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody()
+                .jsonPath("$.type").isEqualTo(ErrorTypes.ROUTE_NOT_FOUND.toString());
 
         assertNoDestinationRequest();
     }
