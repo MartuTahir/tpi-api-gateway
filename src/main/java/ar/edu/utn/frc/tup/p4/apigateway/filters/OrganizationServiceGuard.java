@@ -42,9 +42,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final String PLATFORM_ROUTE = "/api/users/platform/**";
     /** Platform administration endpoints for the registered Notifications segment. */
     private static final String NOTIFICATIONS_ADMIN_ROUTE = "/api/notifications/admin/**";
+    /** Global audit endpoint owned by the platform Backoffice account namespace. */
+    private static final String BACKOFFICE_AUDIT_ROUTE = "/api/backoffice/audit/**";
     /** Account self-service and permission management also support platform accounts. */
     private static final List<String> PLATFORM_ACCOUNT_ROUTES = List.of(
-            NOTIFICATIONS_ADMIN_ROUTE,
+            NOTIFICATIONS_ADMIN_ROUTE, BACKOFFICE_AUDIT_ROUTE,
             "/api/users/me", "/api/users/me/**", "/api/users/auth/**",
             "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/**",
             "/api/users/access/**");
