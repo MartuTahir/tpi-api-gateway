@@ -92,6 +92,8 @@ public class SecurityConfig {
                         // PublicRouteGuard (PublicRouteMatcher): two definitions
                         // of "public" diverge at the edges.
                         .pathMatchers(PublicRouteMatcher.API_PUBLIC_PATTERN).permitAll()
+                        // Notifications validates its provider token before controller access.
+                        .pathMatchers(PublicRouteMatcher.MAIL_BOUNCE_WEBHOOK_PATH).permitAll()
                         .pathMatchers("/.well-known/**").permitAll()
                         .pathMatchers("/actuator/health/**").permitAll()
                         .pathMatchers("/actuator/prometheus").permitAll()

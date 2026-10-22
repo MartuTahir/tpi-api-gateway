@@ -40,8 +40,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final AntPathMatcher PLATFORM_PATHS = new AntPathMatcher();
     /** Platform account routes do not carry an organization claim. */
     private static final String PLATFORM_ROUTE = "/api/users/platform/**";
+    /** Platform administration endpoints for the registered Notifications segment. */
+    private static final String NOTIFICATIONS_ADMIN_ROUTE = "/api/notifications/admin/**";
     /** Account self-service and permission management also support platform accounts. */
     private static final List<String> PLATFORM_ACCOUNT_ROUTES = List.of(
+            NOTIFICATIONS_ADMIN_ROUTE,
             "/api/users/me", "/api/users/me/**", "/api/users/auth/**",
             "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/**",
             "/api/users/access/**");
