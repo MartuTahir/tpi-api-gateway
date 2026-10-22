@@ -149,12 +149,6 @@ gateway:
     ttl: 3s
     max-size: 10000
 
-  # D-O4 - live organization state may be stale only within the same short
-  # window as a session. Redis failures are never cached.
-  organization-state-cache:
-    ttl: ${GATEWAY_ORGANIZATION_STATE_CACHE_TTL:3s}
-    max-size: ${GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE:10000}
-
   assessment:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
     retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}

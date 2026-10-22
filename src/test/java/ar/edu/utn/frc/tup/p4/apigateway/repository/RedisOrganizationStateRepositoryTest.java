@@ -45,6 +45,17 @@ class RedisOrganizationStateRepositoryTest {
     }
 
     @Test
+    void reads_status_changes_from_redis_on_the_next_request() {
+        when(values.get("organization:org-1:status"))
+                .thenReturn(Mono.just("ACTIVE"), Mono.just("SUSPENDED"));
+
+        StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
+                .expectNext(new OrganizationState.Active()).verifyComplete();
+        StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
+                .expectNext(new OrganizationState.Suspended()).verifyComplete();
+    }
+
+    @Test
     void a_missing_status_is_unavailable_not_active() {
         when(values.get("organization:org-1:status")).thenReturn(Mono.empty());
 
