@@ -145,9 +145,12 @@ public abstract class AbstractGatewayTest {
         // Backoffice's global audit route is exercised by the platform-route IT.
         r.add("spring.cloud.discovery.client.simple.instances.backoffice-service[0].uri",
                 () -> destinationUri);
+        // The LLM admin routes are open to platform accounts like the Notifications ones.
+        r.add("spring.cloud.discovery.client.simple.instances.llm-service[0].uri",
+                () -> destinationUri);
         r.add("gateway.routing.allowlist",
                 () -> "users-service,cursos-service,course-service,practical-challenge-service,"
-                        + "notifications-service,backoffice-service");
+                        + "notifications-service,backoffice-service,llm-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
