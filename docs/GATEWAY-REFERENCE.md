@@ -609,6 +609,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_WAIT` | wait in open state | `10s` |
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
+| `GATEWAY_COURSE_TIMEOUT` | time limiter of `course-service` only (`resilience4j.timelimiter.configs.course-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |

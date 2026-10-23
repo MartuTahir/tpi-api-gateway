@@ -130,6 +130,19 @@ spring:
           max-idle:   8
           min-idle:   2
 
+# Per-destination time limit. The breaker factory looks up a named time-limiter
+# config with the breaker id (the serviceId) before the ResilienceConfig default,
+# so an entry here overrides GATEWAY_TIMEOUT for that destination only.
+# course-service: activating a cohort publishes COURSE_COHORT_ACTIVATED and the
+# invitation batch inside the request and takes ~3 s, so the 3 s default
+# answered 503 to an activation that had succeeded. Falls back to GATEWAY_TIMEOUT
+# when that is set (25 s in production), 10 s otherwise.
+resilience4j:
+  timelimiter:
+    configs:
+      course-service:
+        timeout-duration: ${GATEWAY_COURSE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+
 gateway:
   jwt:
     expected-issuer: users-service      # DEC-07 - always validated (DEC-44)
