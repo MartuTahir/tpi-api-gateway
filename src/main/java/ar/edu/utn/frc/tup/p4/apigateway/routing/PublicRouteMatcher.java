@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.routing;
 
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
+import org.springframework.web.server.ServerWebExchange;
 
 /**
  * THE definition of "public route", in one single place.
@@ -40,5 +41,19 @@ public class PublicRouteMatcher {
         return MATCHER.match("/.well-known/**", path)
                 || MATCHER.match("/fallback/**", path)
                 || MATCHER.match(API_PUBLIC_PATTERN, path);
+    }
+
+    /**
+     * Adds exact desktop exemptions using method, raw path and query.
+     *
+     * @param exchange the request to classify
+     * @return {@code true} when the request needs no browser token at the gateway
+     */
+    public boolean isPublic(ServerWebExchange exchange) {
+        if (exchange == null) {
+            return false;
+        }
+        return TeacherGitRouteMatcher.isPublicDesktop(exchange)
+                || isPublic(exchange.getRequest().getPath().value());
     }
 }
