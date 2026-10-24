@@ -91,6 +91,11 @@ and `gateway:teacher-git:exchange:{budget}:global`; the shared hash tag permits
 atomic execution in Redis Cluster. Source addresses come from trusted caller
 resolution, never an arbitrary header or credential value.
 
+Failed Basic credential attempts on the Git transport endpoints are not
+rate-limited by the Gateway. Only bootstrap exchange consumes the shared attempt
+budget above; credential validation and any additional protection for Git Basic
+attempts belong to Practical Challenge.
+
 ## Deployment acceptance
 
 Deploy a compatible Practical Challenge version (PR245 contract), configure its
