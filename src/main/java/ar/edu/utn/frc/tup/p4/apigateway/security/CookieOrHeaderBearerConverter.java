@@ -101,7 +101,7 @@ public class CookieOrHeaderBearerConverter implements ServerAuthenticationConver
         //
         // It asks PublicRouteMatcher, the same one SecurityConfig and
         // SessionGuard use, so "public" keeps meaning one single thing.
-        if (publicRoutes.isPublic(exchange.getRequest().getPath().value())) {
+        if (publicRoutes.isPublic(exchange)) {
             return Mono.empty();
         }
 

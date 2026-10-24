@@ -808,3 +808,11 @@ to the required variables above. Two dependencies are outside this repository:
 
 Before switching the profile on in a running environment, start that compose
 once with `SPRING_PROFILES_ACTIVE=prod` and check that the gateway comes up.
+
+## Teacher local Git
+
+Teacher desktop Git and one-use bootstrap exchange have exact method/path/query
+routes that delegate credential verification to Practical Challenge. Browser
+credential management remains session-authenticated. See
+[Teacher local Git](TEACHER-LOCAL-GIT.md) for the route matrix, streaming limits,
+shared Redis attempt budget and deployment acceptance checks.

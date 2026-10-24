@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.BulkheadProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.TeacherGitRoutes;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
@@ -102,7 +103,7 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (isAssessmentTransport(exchange)) {
+        if (isSpecialTransport(exchange)) {
             return chain.filter(exchange);
         }
         if (!props.enabled()) {
@@ -134,9 +135,10 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
                 });
     }
 
-    private boolean isAssessmentTransport(ServerWebExchange exchange) {
+    private boolean isSpecialTransport(ServerWebExchange exchange) {
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-        return route != null && route.getMetadata().containsKey(AssessmentTransportRoutes.METADATA_KEY);
+        return route != null && (route.getMetadata().containsKey(AssessmentTransportRoutes.METADATA_KEY)
+                || TeacherGitRoutes.GIT.equals(TeacherGitRoutes.profile(exchange)));
     }
 
     /**

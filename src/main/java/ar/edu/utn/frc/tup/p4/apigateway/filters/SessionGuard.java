@@ -80,7 +80,7 @@ public class SessionGuard implements WebFilter, Ordered {
         // and this skip never fired -- the exact bug the paragraph above says it
         // prevents. Both paths use the same matcher, so "public" keeps meaning
         // one single thing.
-        if (publicRoutes.isPublic(exchange.getRequest().getPath().value())) {
+        if (publicRoutes.isPublic(exchange)) {
             return chain.filter(exchange);
         }
 
