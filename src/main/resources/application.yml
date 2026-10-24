@@ -142,6 +142,11 @@ resilience4j:
     configs:
       course-service:
         timeout-duration: ${GATEWAY_COURSE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # practical-challenge-service: saving a challenge template commits to the
+      # Git provider inside the request and takes ~9 s, so the 3 s default
+      # answered 503 to a save that had succeeded and the editor then hit 409.
+      practical-challenge-service:
+        timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:${GATEWAY_TIMEOUT:30s}}
 
 gateway:
   jwt:
