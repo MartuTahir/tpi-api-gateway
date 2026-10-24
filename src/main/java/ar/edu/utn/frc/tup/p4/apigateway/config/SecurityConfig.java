@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.JwtProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.TeacherGitRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.IssuerValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
@@ -19,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 
 import java.util.List;
 
@@ -88,6 +90,15 @@ public class SecurityConfig {
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .authorizeExchange(ex -> ex
+                        // The two exact desktop teacher-Git families are the
+                        // only method/path/query exemptions. They need no
+                        // browser token at the gateway; practical-challenge
+                        // validates the bootstrap or the Basic credential on
+                        // every request. Authorization management is NOT here.
+                        .matchers(exchange -> TeacherGitRouteMatcher.isPublicDesktop(exchange)
+                                ? ServerWebExchangeMatcher.MatchResult.match()
+                                : ServerWebExchangeMatcher.MatchResult.notMatch())
+                        .permitAll()
                         // The /api/*/public/** pattern is THE SAME one used by
                         // PublicRouteGuard (PublicRouteMatcher): two definitions
                         // of "public" diverge at the edges.

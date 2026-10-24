@@ -65,7 +65,7 @@ public class AssessmentRevocationGuard implements WebFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        if (publicRoutes.isPublic(exchange.getRequest().getPath().value())) {
+        if (publicRoutes.isPublic(exchange)) {
             return chain.filter(exchange);
         }
 

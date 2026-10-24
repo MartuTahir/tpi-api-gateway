@@ -48,7 +48,7 @@ public class PublicRouteGuard implements GlobalFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        boolean isPublic = matcher.isPublic(exchange.getRequest().getPath().value());
+        boolean isPublic = matcher.isPublic(exchange);
         exchange.getAttributes().put(ATTR_IS_PUBLIC, isPublic);
         return chain.filter(exchange);
     }
