@@ -611,6 +611,9 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
 | `GATEWAY_COURSE_TIMEOUT` | time limiter of `course-service` only (`resilience4j.timelimiter.configs.course-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
+| `GATEWAY_WS_ROUTE_ENABLED` | `gateway.resilience.ws-route-enabled` | `false` |
+| `GATEWAY_WS_TIMEOUT` | `gateway.resilience.ws-timeout`, chat WebSocket breaker time limiter | `1h` |
+| `GATEWAY_WS_MAX_CONCURRENT` | `gateway.bulkhead.ws-max-concurrent-calls`, chat WebSocket bulkhead lane | `200` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
 
@@ -683,6 +686,22 @@ are passed through.
 The assets route intentionally bypasses the variant lane. Public,
 content-addressed asset bytes are variant-independent, so a valid
 `X-Tpi-Variant` header is stripped and the request uses the stable lane.
+
+The chat WebSocket is opt-in with `GATEWAY_WS_ROUTE_ENABLED` (default
+`false`). With the flag on and `notifications-service` in the allowlist,
+`AllowlistRouteLocator` adds `allowlist-notifications-service-chat-ws` (order
+`-3`, before the assets `-2`, variant `-1` and stable `0` routes) for exactly
+`Path=/api/notifications/chat/ws`, `uri=lb://notifications-service`. It keeps
+every global filter (session guards, identity propagation, rate limit and
+bulkhead), but uses its own breaker `notifications-service.ws` with
+`GATEWAY_WS_TIMEOUT` (default `1h`) instead of the 3 s `GATEWAY_TIMEOUT`, and
+its own bulkhead lane `notifications-service.ws` with
+`GATEWAY_WS_MAX_CONCURRENT` (default `200`) instead of the shared
+`BULKHEAD_MAX_CONCURRENT`. A WebSocket's `chain.filter` publisher completes
+only when the socket closes, so the 3 s time limiter would otherwise cut every
+chat connection. With the flag off no route, breaker or bulkhead key is
+generated, so the route table is unchanged. The `/stream` SSE endpoints and the
+`Retry` default filter are untouched.
 
 Actual execution order: retry → circuit breaker (route filters, order 1) →
 rate limit (`GlobalFilter` @ 80) → bulkhead (@ 90) → backend. SCG sorts route

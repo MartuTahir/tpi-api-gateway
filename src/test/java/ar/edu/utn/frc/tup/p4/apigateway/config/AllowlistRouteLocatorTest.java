@@ -95,8 +95,8 @@ class AllowlistRouteLocatorTest {
     @Test
     void the_resilience_properties_constructor_uses_the_configured_route_deadlines() {
         ResilienceProperties resilience = new ResilienceProperties(20, 50, java.time.Duration.ofSeconds(10), 3,
-                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(5),
-                java.time.Duration.ofSeconds(10));
+                java.time.Duration.ofSeconds(3), java.time.Duration.ofSeconds(30), java.time.Duration.ofHours(1), false,
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10));
         AllowlistRouteLocator configured = new AllowlistRouteLocator(props,
                 new ar.edu.utn.frc.tup.p4.apigateway.config.properties.VariantProperties(false), resilience);
 

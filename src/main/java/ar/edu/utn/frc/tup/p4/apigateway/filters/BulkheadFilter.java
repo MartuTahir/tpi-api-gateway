@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.AllowlistRouteLocator;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.BulkheadProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
@@ -119,15 +120,16 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
         }
         String destination = route.getUri().getHost().toLowerCase(Locale.ROOT);
         String bulkheadKey = bulkheadKey(route, destination);
+        int maxConcurrentCalls = maxConcurrentCallsFor(route, props);
 
         return chain.filter(exchange)
-                .transformDeferred(BulkheadOperator.of(bulkheadFor(bulkheadKey)))
+                .transformDeferred(BulkheadOperator.of(bulkheadFor(bulkheadKey, maxConcurrentCalls)))
                 // Same 503 + Retry-After as the breaker's fallback: for the
                 // client, "the destination cannot serve you now" is the same
                 // situation, whichever layer it comes from.
                 .onErrorResume(BulkheadFullException.class, e -> {
                     LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
-                            bulkheadKey, props.maxConcurrentCalls());
+                            bulkheadKey, maxConcurrentCalls);
                     return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
                             "Service unavailable",
                             "The service '" + destination + "' is saturated. Retry in a few seconds.",
@@ -142,7 +144,8 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     }
 
     /**
-     * Returns the bulkhead key: destination, plus a lane suffix on the variant lane.
+     * Returns the bulkhead key: destination, plus a lane suffix on the variant
+     * or chat WebSocket lane.
      * @param route the resolved route
      * @param destination lower-case destination host
      * @return the bulkhead key of this route
@@ -153,14 +156,37 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     }
 
     /**
+     * Returns the concurrency limit of the route lane: the chat WebSocket lane
+     * has its own limit, every other route keeps the per-destination limit.
+     *
+     * @param route the resolved route
+     * @param props bulkhead thresholds from configuration
+     * @return the maximum concurrent calls for this route
+     */
+    static int maxConcurrentCallsFor(Route route, BulkheadProperties props) {
+        return isWebSocketLane(route) ? props.wsMaxConcurrentCalls() : props.maxConcurrentCalls();
+    }
+
+    /**
+     * Tells whether the route is the dedicated chat WebSocket lane.
+     *
+     * @param route the resolved route
+     * @return {@code true} when the route metadata marks the WebSocket lane
+     */
+    private static boolean isWebSocketLane(Route route) {
+        return AllowlistRouteLocator.WS_LANE.equals(route.getMetadata().get(VariantLanes.METADATA_KEY));
+    }
+
+    /**
      * Returns the bulkhead for the key, creating it on first use.
      *
      * @param bulkheadKey the routed destination lane
+     * @param maxConcurrentCalls the lane concurrency limit
      * @return the bulkhead for that key
      */
-    private Bulkhead bulkheadFor(String bulkheadKey) {
+    private Bulkhead bulkheadFor(String bulkheadKey, int maxConcurrentCalls) {
         return byDestination.get(bulkheadKey, id -> Bulkhead.of(id, BulkheadConfig.custom()
-                .maxConcurrentCalls(props.maxConcurrentCalls())
+                .maxConcurrentCalls(maxConcurrentCalls)
                 .maxWaitDuration(props.maxWait() == null ? Duration.ZERO : props.maxWait())
                 .build()));
     }

@@ -229,6 +229,9 @@ gateway:
   bulkhead:
     enabled: ${BULKHEAD_ENABLED:true}
     max-concurrent-calls: ${BULKHEAD_MAX_CONCURRENT:64}
+    # Dedicated lane for the chat WebSocket: sockets live for hours, so they
+    # must not hold the per-destination permits that the REST calls need.
+    ws-max-concurrent-calls: ${GATEWAY_WS_MAX_CONCURRENT:200}
     # 0 = reject on the spot. Queueing for a permit is exactly what the bulkhead
     # exists to avoid: the waiting request still occupies memory and a connection.
     max-wait: 0ms
@@ -242,6 +245,12 @@ gateway:
     breaker-half-open-calls: ${GATEWAY_BREAKER_HALF_OPEN:3}
     time-limiter-timeout: ${GATEWAY_TIMEOUT:3s}
     assets-timeout: ${GATEWAY_ASSETS_TIMEOUT:30s}
+    # Dedicated chat WebSocket route (issue #75). Off by default: with the flag
+    # off the generated routes, breakers and bulkhead keys are unchanged. A
+    # WebSocket's publisher completes only when the socket closes, so the
+    # default 3 s time limiter would cut every chat connection.
+    ws-route-enabled: ${GATEWAY_WS_ROUTE_ENABLED:false}
+    ws-timeout: ${GATEWAY_WS_TIMEOUT:1h}
     bulkhead-retry-after: ${GATEWAY_BULKHEAD_RETRY_AFTER:5s}
     fallback-retry-after: ${GATEWAY_FALLBACK_RETRY_AFTER:10s}
 
