@@ -36,11 +36,7 @@ public class ResilienceConfig {
     Customizer<ReactiveResilience4JCircuitBreakerFactory> defaults(ResilienceProperties props,
                                                                    VariantProperties variants) {
         return factory -> factory.configureDefault(id -> {
-            Duration timeout = id.endsWith(AllowlistRouteLocator.VARIANT_BREAKER_SUFFIX)
-                    ? variants.laneTimeout()
-                    : AllowlistRouteLocator.USERS_ASSETS_BREAKER.equals(id)
-                            ? props.assetsTimeout()
-                            : props.timeLimiterTimeout();
+            Duration timeout = timeLimitFor(id, props, variants);
             return new Resilience4JConfigBuilder(id)
                     .circuitBreakerConfig(CircuitBreakerConfig.custom()
                             .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
@@ -59,5 +55,28 @@ public class ResilienceConfig {
                             .build())
                     .build();
         });
+    }
+
+    /**
+     * Returns the time limit of a breaker: the chat WebSocket lane gets its
+     * own long deadline, the variant and assets lanes keep theirs, and every
+     * other breaker keeps the default.
+     *
+     * @param id circuit-breaker id
+     * @param props resilience thresholds from configuration
+     * @param variants variant routing settings, for the lane time limit
+     * @return the time limit for that breaker
+     */
+    static Duration timeLimitFor(String id, ResilienceProperties props, VariantProperties variants) {
+        if (props.wsRouteEnabled() && id.endsWith(AllowlistRouteLocator.WS_BREAKER_SUFFIX)) {
+            return props.wsTimeout();
+        }
+        if (id.endsWith(AllowlistRouteLocator.VARIANT_BREAKER_SUFFIX)) {
+            return variants.laneTimeout();
+        }
+        if (AllowlistRouteLocator.USERS_ASSETS_BREAKER.equals(id)) {
+            return props.assetsTimeout();
+        }
+        return props.timeLimiterTimeout();
     }
 }
