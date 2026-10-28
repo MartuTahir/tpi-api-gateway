@@ -50,9 +50,9 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
         String key = organization.trim();
         try {
             UUID.fromString(key);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException ignored) {
             throw new IllegalStateException("gateway.organizations.enabled-services keys must be "
-                    + "organization UUIDs: '" + key + "'", e);
+                    + "organization UUIDs: '" + key + "'");
         }
         return key.toLowerCase(Locale.ROOT);
     }
