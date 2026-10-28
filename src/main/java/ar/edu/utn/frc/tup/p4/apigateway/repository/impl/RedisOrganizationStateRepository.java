@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.O
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Mono;
@@ -33,6 +34,7 @@ public class RedisOrganizationStateRepository implements OrganizationStateReposi
      * @param redisTemplate reactive string Redis client
      * @param cacheProperties cache TTL and maximum size
      */
+    @Autowired
     public RedisOrganizationStateRepository(ReactiveStringRedisTemplate redisTemplate,
                                             OrganizationStateCacheProperties cacheProperties) {
         this(redisTemplate, cacheProperties, Ticker.systemTicker());
