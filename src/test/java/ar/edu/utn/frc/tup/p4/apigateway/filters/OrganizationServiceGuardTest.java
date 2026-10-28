@@ -81,7 +81,7 @@ class OrganizationServiceGuardTest {
                 new GatewayRoutingProperties(List.of("practical-challenge-service"), "-service", "/api"), states);
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
-                Route.async().id("special-transport")
+                Route.async().id("special-transport").predicate(ignored -> true)
                         .uri(URI.create("lb://practical-challenge-service")).build());
         exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, Jwt.withTokenValue("token")
                 .header("alg", "none").subject("person-1")
