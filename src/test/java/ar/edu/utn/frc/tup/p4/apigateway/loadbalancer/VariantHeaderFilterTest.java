@@ -21,6 +21,13 @@ class VariantHeaderFilterTest {
     }
 
     @Test
+    void removes_the_platform_access_cookie_too() {
+        assertThat(VariantHeaderFilter.withoutAccessCookie("fu_pat=abc; fu_at=def; theme=dark"))
+                .isEqualTo("theme=dark");
+        assertThat(VariantHeaderFilter.withoutAccessCookie("fu_prt=r; fu_pat=abc")).isEqualTo("fu_prt=r");
+    }
+
+    @Test
     void drops_the_cookie_header_when_nothing_is_left() {
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.COOKIE, "fu_at=abc");

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +53,11 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
 
         ServerWebExchange mutated = exchange.mutate().request(r -> {
             // STEP 1 - always strip. Anti-spoofing.
-            r.headers(h -> IdentityHeaders.RESERVED.forEach(h::remove));
+            r.headers(h -> {
+                IdentityHeaders.RESERVED.forEach(h::remove);
+                // Only the gateway needs the session namespace (to pick the access cookie).
+                h.remove(CookieOrHeaderBearerConverter.NAMESPACE_HEADER);
+            });
 
             // STEP 2 - inject only values derived from a validated identity.
             if (jwt == null) {
