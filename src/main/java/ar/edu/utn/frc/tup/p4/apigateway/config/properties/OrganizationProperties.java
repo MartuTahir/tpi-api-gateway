@@ -29,7 +29,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
      *
      * @param enabledServices organization id (UUID) to enabled service segments
      * @param defaultEnabledServices default segments for unlisted organizations
-     * @throws IllegalStateException when an organization key is not a UUID
+     * @throws IllegalStateException when an organization key is not a canonical UUID
      */
     @SuppressWarnings("PMD.UnusedAssignment")
     public OrganizationProperties {
@@ -46,15 +46,23 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
                 ? List.of() : normalizeSegments(defaultEnabledServices);
     }
 
+    /**
+     * Accepts only the canonical 8-4-4-4-12 form: {@link UUID#fromString} also parses short
+     * forms such as {@code 1-1-1-1-1}, which would pass startup and never match a signed id.
+     */
     private static String requireUuid(String organization) {
-        String key = organization.trim();
+        String key = organization.trim().toLowerCase(Locale.ROOT);
+        String canonical;
         try {
-            UUID.fromString(key);
+            canonical = UUID.fromString(key).toString();
         } catch (IllegalArgumentException ignored) {
-            throw new IllegalStateException("gateway.organizations.enabled-services keys must be "
-                    + "organization UUIDs: '" + key + "'");
+            canonical = null;
         }
-        return key.toLowerCase(Locale.ROOT);
+        if (!key.equals(canonical)) {
+            throw new IllegalStateException("gateway.organizations.enabled-services keys must be "
+                    + "organization UUIDs in canonical form: '" + organization.trim() + "'");
+        }
+        return canonical;
     }
 
     private static List<String> normalizeSegments(List<String> segments) {

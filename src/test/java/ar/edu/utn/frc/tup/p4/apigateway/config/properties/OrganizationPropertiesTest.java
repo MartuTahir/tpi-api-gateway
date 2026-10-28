@@ -27,7 +27,8 @@ class OrganizationPropertiesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"tup", "colegio-norte", "not-a-uuid"})
+    @ValueSource(strings = {"tup", "colegio-norte", "not-a-uuid", "1-1-1-1-1",
+        "7d4553b2-4d85-4eec-88cc-c73c203e912"})
     void a_key_that_is_not_an_organization_uuid_fails_at_startup(String key) {
         assertThatThrownBy(() -> new OrganizationProperties(Map.of(key, List.of("*")), null))
                 .isInstanceOf(IllegalStateException.class)
