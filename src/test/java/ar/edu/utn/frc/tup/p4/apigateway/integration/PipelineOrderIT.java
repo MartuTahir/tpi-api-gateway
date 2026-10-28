@@ -39,7 +39,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(PipelineOrderIT.FilterSpies.class)
-@org.springframework.test.context.TestPropertySource(properties = "gateway.assessment-transport.git-max-concurrent=1")
+@org.springframework.test.context.TestPropertySource(properties = {
+        "gateway.assessment-transport.git-max-concurrent=1",
+        "gateway.organizations.enabled-services.33333333-3333-4333-8333-333333333333[0]="
+})
 class PipelineOrderIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
@@ -120,6 +123,36 @@ class PipelineOrderIT extends AbstractGatewayTest {
 
         List<String> steps = FilterSequence.steps();
         assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("order-7"));
+    }
+
+    @Test
+    void OrganizationServiceGuard_runs_after_audience_and_before_identity_propagation() {
+        String organizationId = "33333333-3333-4333-8333-333333333333";
+        seedOrganizationStatus(redis, organizationId, "ACTIVE");
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", organizationId));
+        client.get().uri("/api/users/profile/x")
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isNotFound();
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps).contains("order-6", "organization-gate-before");
+        assertThat(steps).doesNotContain("organization-gate-after", "order-7");
+        assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("organization-gate-before"));
+    }
+
+    @Test
+    void InternalAuthzRouteGuard_runs_after_audience_validation() {
+        client.get().uri("/api/users/internal/authz/users/123/permissions")
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "course-service", "users-service", "users.authz.read"))
+                .exchange().expectStatus().isOk();
+
+        List<String> steps = FilterSequence.steps();
+        assertThat(steps).contains("order-6", "internal-authz-after-scope", "organization-gate-before");
+        assertThat(steps.indexOf("order-6")).isLessThan(steps.indexOf("internal-authz-after-scope"));
+        assertThat(steps.indexOf("internal-authz-after-scope"))
+                .isLessThan(steps.indexOf("organization-gate-before"));
     }
 
     @Test
@@ -208,6 +241,33 @@ class PipelineOrderIT extends AbstractGatewayTest {
         @Bean GlobalFilter spy6() { return spy(6); }
         @Bean GlobalFilter spy7() { return spy(7); }
         @Bean GlobalFilter spy8() { return spy(8); }
+
+        @Bean
+        GlobalFilter organizationGateBeforeSpy() {
+            return ordered(64, (exchange, chain) -> {
+                FilterSequence.register("organization-gate-before");
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter internalAuthzScopeAfterSpy() {
+            return ordered(62, (exchange, chain) -> {
+                if (exchange.getRequest().getPath().value()
+                        .startsWith("/api/users/internal/authz/")) {
+                    FilterSequence.register("internal-authz-after-scope");
+                }
+                return chain.filter(exchange);
+            });
+        }
+
+        @Bean
+        GlobalFilter organizationGateAfterSpy() {
+            return ordered(66, (exchange, chain) -> {
+                FilterSequence.register("organization-gate-after");
+                return chain.filter(exchange);
+            });
+        }
 
         @Bean
         GlobalFilter callerAddressSpy() {

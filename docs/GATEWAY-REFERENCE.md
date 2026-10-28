@@ -12,7 +12,7 @@ short, factual version.
 ```
 browser ──▶ nginx :3000 ──▶ api-gateway :8080 ──▶ lb://{service-id}
                 (same origin)      │                  (Eureka)
-                                   ├──▶ Redis        (sessions and assessment keys, read only)
+                                   ├──▶ Redis        (sessions, organizations, and assessment keys, read only)
                                    └──▶ users-service JWKS (signature keys)
 ```
 
@@ -37,7 +37,7 @@ Two different orderings are in play, and they are not interchangeable:
 | # | Component | Kind / order | What it does |
 |---|---|---|---|
 | 1 | `SecurityConfig` chain | `WebFilter` @ -100 | Extracts the raw JWT, decodes it, validates signature + `exp` + `iss`. Public patterns are `permitAll`. |
-| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis (legacy `session:{userId}` accepted while it matches the `sid`). Skips public routes by asking `PublicRouteMatcher` itself. |
+| 2 | `SessionGuard` | `WebFilter` @ 0 | Concurrent sessions: the token's `sid` must have its own key `session:{userId}:{sid}` in Redis. Skips public routes by asking `PublicRouteMatcher` itself. |
 | 2a | `AssessmentTransportLifecycleFilter` | `GlobalFilter` @ -2 | Special Git/SSE response idle deadline, upstream reachability problem, and permit release after the response body finishes. |
 | 3 | `AssessmentRevocationGuard` | `WebFilter` @ 5 | For `type=assessment`, validates shape/channel then reads `assessment:<aid>` once. Present means active; absent means revoked; read failure is 503. |
 | 4 | `CorrelationIdFilter` | `GlobalFilter` @ 10 | `X-Request-Id` and `traceparent`, preserved or generated. |
@@ -46,12 +46,14 @@ Two different orderings are in play, and they are not interchangeable:
 | 7 | `PrivateRouteGuard` | `GlobalFilter` @ 40 | Token shape and channel for private routes; checks assessment shape before publishing the JWT. |
 | 8 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`) for people. |
 | 9 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | Checks service and assessment audiences against the resolved destination. |
-| 10 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips reserved identity headers and injects derived values. |
-| 11 | `CallerAddressFilter` | `GlobalFilter` @ 75 | Caches the trusted caller address for practical-challenge routes. |
-| 12 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on configured expensive routes. |
-| 13 | `AssessmentTransportAdmissionFilter` | `GlobalFilter` @ 89 | Independent, zero-wait Git/SSE semaphores; saturation is `service-overloaded`. |
-| 14 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per ordinary destination; special transports bypass this profile. |
-| 15 | `Retry` → `CircuitBreaker` | route filters @ 1 | Generic routes use GET-only default Retry outside the per-route breaker. Special Java transport routes have neither filter. |
+| 10 | `InternalAuthzRouteGuard` | `GlobalFilter` @ 61 | Requires a service token with `users.authz.read` for `/api/users/internal/authz/**`. |
+| 11 | `OrganizationServiceGuard` | `GlobalFilter` @ 65 | Rejects missing person organization context, checks Redis status, then applies the D-O2 service matrix. |
+| 12 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips reserved identity headers and injects derived values. |
+| 13 | `CallerAddressFilter` | `GlobalFilter` @ 75 | Caches the trusted caller address for practical-challenge routes. |
+| 14 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on configured expensive routes. |
+| 15 | `AssessmentTransportAdmissionFilter` | `GlobalFilter` @ 89 | Independent, zero-wait Git/SSE semaphores; saturation is `service-overloaded`. |
+| 16 | `BulkheadFilter` | `GlobalFilter` @ 90 | One semaphore per ordinary destination; special transports bypass this profile. |
+| 17 | `Retry` → `CircuitBreaker` | route filters @ 1 | Generic routes use GET-only default Retry outside the per-route breaker. Special Java transport routes have neither filter. |
 
 Facts that are part of the contract, not implementation detail:
 
@@ -63,9 +65,11 @@ Facts that are part of the contract, not implementation detail:
   `PublicRouteGuard`'s attribute and consults `PublicRouteMatcher` directly —
   both paths share one definition of "public".
 - **The route is already resolved when the `GlobalFilter` chain starts**, so
-  step 8 and step 12 can read the destination.
-- **Step 8 runs before step 9**, always. Injecting identity headers from a token
-  whose `aud` has not been checked would break anti-spoofing.
+  the audience, organization, caller-address, and rate-limit filters can read
+  the destination.
+- **`ServiceAudienceFilter` runs before `IdentityPropagationFilter`**, always.
+  Injecting identity headers from a token whose `aud` has not been checked
+  would break anti-spoofing.
 - `PipelineOrderIT` pins all of the above. It verifies the order the filters
   *actually* run in, not the one they declare.
 - On special routes the lifecycle filter is outside `NettyWriteResponseFilter`;
@@ -101,6 +105,23 @@ rebuilds a service id from a path segment.
   — routing infrastructure through the gateway is a loop.
 - **The path is not rewritten.** The destination receives the full URL, prefix
   included.
+- `OrganizationServiceGuard` applies the D-O2 service matrix to private matched
+  routes when the validated token has an `org_id`. Person tokens without an
+  organization are limited to `/api/users/me` and `/api/users/platform/**`;
+  organization routes return 404. A platform person may omit `org_id` on those
+  platform paths. The guard checks only the public service segment and never
+  reads a resource id or request body. An unlisted organization or disabled
+  segment gets the generic `404 route-not-found` problem.
+- Organization status comes from `organization:{uuid}:status` in Redis. The
+  gateway expects the Users-side status publisher to write `ACTIVE` when
+  creating or reactivating an organization and `SUSPENDED` when suspending it.
+  A suspended organization returns 401 `session-closed`; missing, unknown, or
+  unreadable status returns 503 with `Retry-After`. Resolved values are cached
+  for the configured TTL (3 seconds by default); Redis failures are not cached.
+- `GET /api/users/internal/authz/users/{id}/permissions` passes through without
+  path rewriting only for a service token with audience `users-service` and
+  scope `users.authz.read`. Person sessions and service tokens in cookies are
+  rejected; Users remains responsible for the permission calculation.
 - A service on the allowlist with **no UP instances returns 503 + `Retry-After`**,
   never 404. The route exists even when the instance does not.
 - There is no `/actuator/gateway/routes` endpoint (it is not registered in this
@@ -229,17 +250,18 @@ in the dropdown does **not** expose the API; that is still the allowlist.
 
 ## 5. Headers the gateway injects
 
-### The eight reserved headers
+### The eleven stripped headers
 
 `X-Principal-Type`, `X-User-Id`, `X-User-Roles`, `X-Session-Id`, `X-Service-Id`,
-`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`.
+`X-Service-Scopes`, `X-Attempt-Id`, `X-Assessment-Scopes`,
+`X-Organization-Id`, `X-Delegated-User`, `on_behalf_of`.
 
 `IdentityPropagationFilter` does two things, in this order, and the order is the
 contract:
 
-1. **Strips all eight**, wherever they came from, on **every** request — public
+1. **Strips all eleven**, wherever they came from, on **every** request — public
    routes included.
-2. **Injects** the set derived only from the validated `Jwt`. Never a value
+2. **Injects** values derived only from the validated `Jwt`. Never a value
    copied from the incoming request.
 
 | Header | Person token (`type: user`) | Service token (`type: service`) | Assessment token (`type: assessment`) |
@@ -252,21 +274,33 @@ contract:
 | `X-Service-Scopes` | — | roles first (`MS`), then scopes, comma-separated | — |
 | `X-Attempt-Id` | — | — | the canonical `aid` UUID |
 | `X-Assessment-Scopes` | — | — | assessment scopes, comma-separated |
+| `X-Organization-Id` | the `org_id` claim, when present | — | — |
+| `X-Delegated-User` | — | the signed `on_behalf_of` claim, when present | — |
 
 Format (`DEC-05`): comma with no space, no empty values, no duplicates, no
 trailing comma, stable order.
 
-On an anonymous request (a public route with no token) the eight are stripped and
+On an anonymous request (a public route with no token) the eleven are stripped and
 **none** is injected. A destination that sees no `X-Principal-Type` did not
 receive an identity — treat it as anonymous, or reject with
 `401 not-authenticated` if the route needs one.
+
+`X-Delegated-User` and raw `on_behalf_of` are never accepted from an incoming
+request. The gateway strips both on every route, including public routes, then
+creates `X-Delegated-User` only for a private request with a validated service
+token whose signed `on_behalf_of` claim names the actor. It never forwards that
+claim as a raw header. A public route does not propagate the claim, even if a
+service token is supplied. This identifies the actor for the destination; it
+does not grant that actor's permissions. The destination still checks its
+service scope and the actor's permission when the action is attributed to that
+person. Support access grants remain owned by Users.
 
 ### Trace headers
 
 | Header | Behaviour |
 |---|---|
 | `X-Request-Id` | Preserved if it matches `[A-Za-z0-9._:-]{1,128}`, otherwise regenerated as a UUID. Echoed back in the **response**. |
-| `traceparent` | Preserved if it is strict W3C (`00-{32 hex}-{16 hex}-0[01]`), otherwise generated. **Not** stripped — overwriting it would split the trace at the edge. |
+| `traceparent` | Preserved if it is strict W3C (`00-{32 hex}-{16 hex}-0[01]`) and both IDs are non-zero, otherwise generated. **Not** stripped — overwriting a valid value would split the trace at the edge. |
 
 Both are untrusted input: anything malformed is discarded and regenerated, which
 is what stops log-line injection. The `traceId` that travels downstream is the
@@ -279,8 +313,11 @@ service and assessment tokens use the header.
 
 ### `on_behalf_of`
 
-Stays in the gateway's log (`ON_BEHALF_OF service=… actor=… path=…`). **No
-header is created for it.** That log line is the only record.
+The gateway keeps the audit log (`ON_BEHALF_OF service=… actor=… path=…`) and,
+for private service-token requests, copies the signed claim into
+`X-Delegated-User`. Both incoming `X-Delegated-User` and raw `on_behalf_of`
+headers are stripped in every capitalization and are never forwarded. Public
+routes strip both headers and do not create `X-Delegated-User`.
 
 ---
 
@@ -299,10 +336,11 @@ Keys come from the JWKS of users-service (`JWKS_URI`), RS256.
 | `type` | `user` |
 | `sub` | non-blank |
 | `roles` | non-empty |
-| `sid` | required — checked against `session:{sub}:{sid}` in Redis, with configurable legacy fallback |
+| `sid` | required — checked against `session:{sub}:{sid}` in Redis |
 | `est` | required — `ACTIVE`, or the request is gated |
 | `pwd` | required boolean — `true` gates the request |
 | `onb` | required boolean — `true` gates the request |
+| `org_id` | required for organization routes; omitted only by platform accounts, which may use `/api/users/me` and `/api/users/platform/**` |
 
 `est`, `pwd` and `onb` are mandatory (`DEC-44`): a missing one is a 401, and the
 log names which one.
@@ -316,7 +354,7 @@ in a cookie it is rejected (`service-via-cookie`).
 | `sub` | non-blank — the client id |
 | `roles` | must contain `MS` |
 | `aud` | must contain the resolved destination service id, or 403 `invalid-audience` |
-| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes` |
+| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes`; `/api/users/internal/authz/**` requires `users.authz.read` |
 
 **Assessment token** — uses the same RS256 keys and JWKS as the other principals
 and must arrive in `Authorization: Bearer`. A cookie-only assessment token is
@@ -385,19 +423,19 @@ are single words and keep their spec names.
 
 | `type` | HTTP | Raised by | Meaning |
 |---|---|---|---|
-| `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` | No valid identity, or a malformed token. |
-| `session-closed` | 401 | `SessionGuard` | No session in Redis for that `sid`: logout, closed remotely from another device, or a password change. A login on another device no longer closes it. |
+| `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` / `OrganizationServiceGuard` | No valid identity, a malformed token, or a blank `org_id` claim on an organization route. |
+| `session-closed` | 401 | `SessionGuard` / `OrganizationServiceGuard` | No session in Redis for that `sid`, or the token belongs to a suspended organization. |
 | `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
 | `invalid-audience` | 403 | `ServiceAudienceFilter` | Service token used against another destination. |
-| `access-denied` | 403 | error handler | |
-| `route-not-found` | 404 | error handler / fallback | Path outside the allowlist, or a direct call to `/fallback/**`. |
+| `access-denied` | 403 | `InternalAuthzRouteGuard` / error handler | The caller is not a service token with `users.authz.read` on the internal permissions route. |
+| `route-not-found` | 404 | error handler / fallback / `OrganizationServiceGuard` | Path outside the allowlist, a direct call to `/fallback/**`, a platform person token without `org_id` on an organization route, or a disabled organization service. |
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
-| `service-unavailable` | 503 | `SessionGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-unavailable` | 503 | `SessionGuard` / `OrganizationServiceGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. |
 | `service-overloaded` | 503 | assessment transport admission | The dedicated Git or SSE lane is full. Carries `Retry-After`; distinct from an unreachable service. |
 | `gateway-upstream-unavailable` | 503 | assessment transport lifecycle | The gateway could not reach practical-challenge before response headers. Carries `Retry-After`; upstream HTTP errors are passed through. |
 
@@ -447,8 +485,62 @@ The prod profile requires more; see [section 11](#11-production-profile).
 | — | `gateway.jwt.expected-issuer` | `users-service` |
 | `GATEWAY_ACCOUNT_EXEMPT` | `gateway.account-gate.exempt-prefixes` | `/api/users/**` |
 
-`gateway.identity.reserved-headers` lists all eight stripped headers. The list
+`gateway.identity.reserved-headers` lists all eleven stripped headers. The list
 is the anti-spoofing contract.
+
+### Organization service matrix
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `00000000-0000-4000-8000-000000000001` (the fixed TUP organization id) |
+| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `[]`; organizations without an explicit matrix entry are closed |
+| — | `gateway.organizations.enabled-services` | `tup: ["*"]`; entries override the default for one organization |
+
+The service matrix keys may be organization UUIDs (matching `org_id`) or a
+signed `org_slug` claim if the issuer provides one. The reserved `tup` entry is
+matched to `tup-organization-id`. A value of `"*"` enables every allowlisted
+service segment; otherwise list the public path segments, such as `users` or
+`course`. `default-enabled-services` applies only when neither the UUID nor a
+signed slug has an explicit entry; its default is empty, so unlisted
+organizations receive no services. An explicit empty list disables all service
+segments for that organization. TUP remains explicitly open through its `tup`
+registry entry. Every request still requires a Redis status of
+`ACTIVE`; `SUSPENDED` returns 401 and a missing or unavailable status returns
+503. For example:
+
+```yaml
+gateway:
+  organizations:
+    tup-organization-id: 00000000-0000-4000-8000-000000000001
+    default-enabled-services: []
+    enabled-services:
+      tup: ["*"]
+      7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
+      restricted-organization: []
+```
+
+Only set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` when an environment
+deliberately chooses to open every unlisted organization. For a permitted
+organization, add its UUID or signed slug to `enabled-services` with the allowed
+path segments.
+
+### Organization status
+
+| Variable | Property | Default |
+|---|---|---|
+| `GATEWAY_ORGANIZATION_STATE_CACHE_TTL` | `gateway.organization-state-cache.ttl` | `3s` |
+| `GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE` | `gateway.organization-state-cache.max-size` | `10000` |
+
+The gateway expects the Users-side status publisher to write
+`organization:{uuid}:status` as `ACTIVE` or `SUSPENDED`, with no expiry. It
+reads the key only and caches resolved values in a size-bounded Caffeine cache
+for the configured TTL. Redis errors, missing keys, and unknown values are not
+cached. An unavailable status fails closed with 503 and `Retry-After: 5`.
+
+The internal permissions route is `GET
+/api/users/internal/authz/users/{id}/permissions`, routed to Users with its full
+path intact. Only a service token with `users.authz.read` and `aud=users-service`
+can reach it through the gateway.
 
 ### Session
 
@@ -457,7 +549,6 @@ is the anti-spoofing contract.
 | `REDIS_HOST` / `REDIS_PORT` | `spring.data.redis.*` | `localhost` / `6379` |
 | — | `spring.data.redis.timeout` | `500ms` |
 | — | `gateway.session-cache.ttl` | `3s` |
-| `GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED` | `gateway.session.legacy-fallback.enabled` | `true` |
 | — | `gateway.session-cache.max-size` | `10000` |
 
 The Redis timeout is not cosmetic: with Lettuce's 60s default, a Redis that goes
@@ -486,6 +577,7 @@ three-second session cache.
 | `RATE_LIMIT_REGISTRATION_CAPACITY` / `RATE_LIMIT_REGISTRATION_REFILL` | `10` / `10` per minute, keyed by IP, on `/api/users/public/registration/**` |
 | `RATE_LIMIT_INVITATIONS_STRICT_CAPACITY` / `RATE_LIMIT_INVITATIONS_STRICT_REFILL` | `10` / `10` per minute, keyed by IP, separately on invitation `register`, `resend-otp`, `avatar-upload` and `verify-otp` |
 | `RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY` / `RATE_LIMIT_INVITATIONS_RELAXED_REFILL` | `30` / `30` per minute, keyed by IP, separately on invitation `peek` and `redeem` |
+| `RATE_LIMIT_MAIL_BOUNCE_CAPACITY` / `RATE_LIMIT_MAIL_BOUNCE_REFILL` | `600` / `600` per minute, keyed by IP, on `/api/notifications/mailing/bounces` |
 | `GATEWAY_TRUSTED_PROXIES` | `172.16.0.0/12,127.0.0.1/32` |
 
 Only the routes listed in `expensive-routes` are limited; everything else is a
@@ -521,6 +613,10 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_WAIT` | wait in open state | `10s` |
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
+| `GATEWAY_COURSE_TIMEOUT` | time limiter of `course-service` only (`resilience4j.timelimiter.configs.course-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
+| `GATEWAY_PRACTICAL_TIMEOUT` | time limiter of `practical-challenge-service` only (`resilience4j.timelimiter.configs.practical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `30s` |
+| `GATEWAY_THEORETICAL_TIMEOUT` | time limiter of `theoretical-challenge-service` only (`resilience4j.timelimiter.configs.theoretical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
+| `GATEWAY_ENGINE_TIMEOUT` | time limiter of `engine-challenge-service` only (`resilience4j.timelimiter.configs.engine-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_WS_ROUTE_ENABLED` | `gateway.resilience.ws-route-enabled` | `false` |
 | `GATEWAY_WS_TIMEOUT` | `gateway.resilience.ws-timeout`, chat WebSocket breaker time limiter | `1h` |
@@ -673,11 +769,10 @@ build it by string concatenation (`RedisSessionRepository` here,
 one side alone makes every request answer `401 session-closed`. Change it in
 both repositories in the same release.
 
-**The legacy key is a temporary fallback.** For tokens issued before the
-per-session layout the gateway also accepts `session:{userId}` when its value
-equals the token's `sid`. It costs a second `GET` for every request whose
-session is absent. Remove it once users-service#108 is deployed and one access
-token lifetime has passed: after that no token can depend on it.
+**There is no legacy session fallback.** The gateway only accepts
+`session:{userId}:{sid}`. A user-only `session:{userId}` key never validates a
+token; organization-less platform sessions remain valid when Users writes the
+new per-session key.
 
 **Session state is cached for 3 seconds.** A revoked token survives that long
 (a session closed remotely from the active-sessions screen can still pass each
@@ -705,17 +800,6 @@ regardless of its value; Redis TTL is the issuer's expiry backstop and the JWT
 `service-unavailable` with `Retry-After`. The gateway only reads these keys and
 never writes or deletes them.
 
-### Legacy session migration
-
-`gateway.session.legacy-fallback.enabled` defaults to `true`
-(`GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED`). It accepts matching legacy
-`session:{userId}` keys only when the per-session key is absent, for sessions
-minted before users 2.1.0. Disable and remove this fallback one access-token TTL
-after users 2.1.0 deployment; the migration window is bounded by the old access
-token lifetime, separately from the 3 s session-state cache. Users 2.1.0 deletes
-matching legacy keys on logout and remote close, and deletes the legacy key on
-bulk revocation. Disabling the flag avoids a second GET for absent sessions.
-
 ### Release 2.1.0 contract and deployment notes
 
 `session-superseded` and `Decision.SUPERSEDED` have been removed. A second login
@@ -728,16 +812,14 @@ Assessment principals receive only `X-Principal-Type`, `X-Attempt-Id` and
 downstream service resolves the student from `X-Attempt-Id`. Trace, correlation
 and transport headers still follow their normal rules.
 
-Deploy this gateway first, or in the same `up` with users-service recreated
-after it, because Users 2.1.0 (already published) creates only
-`session:{userId}:{sid}` keys. This gateway can also read the legacy layout
-during migration. Rolling back only the gateway later breaks sessions created
-by the new Users build. Before assessment emission is enabled, give the gateway
-read access to the Redis where Users writes `assessment:<aid>`.
+Deploy this gateway with Users 2.1.0 or later, which creates
+`session:{userId}:{sid}` keys. The gateway does not read the legacy layout.
+Rolling back only the gateway later breaks sessions created by the new Users
+build. Before assessment emission is enabled, give the gateway read access to
+the Redis where Users writes `assessment:<aid>`.
 
 New release settings and defaults are listed above: assessment revocation
-`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; the migration
-switch `legacy-fallback.enabled=true`; Git/SSE concurrency, header, idle,
+`read-timeout=2s` and `retry-after=5s`; `assets-timeout=30s`; Git/SSE concurrency, header, idle,
 connect, total duration and retry settings; and invitation strict `10/10` and
 relaxed `30/30` capacity/refill tiers. Staff endpoints reuse those tiers and
 introduce no extra environment variables.

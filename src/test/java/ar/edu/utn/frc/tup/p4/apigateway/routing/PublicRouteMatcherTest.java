@@ -17,10 +17,13 @@ class PublicRouteMatcherTest {
             "/api/users/public,                    true",
             "/api/users/public/,                   true",
             "/api/cursos/public/loquesea,          true",
+            "/api/notifications/mailing/bounces,  true",
             // edges that are NOT public
             "/api/users/publicx,                   false",
             "/api/users/Public/auth,               false",
             "/api/users/me,                        false",
+            "/api/notifications/mailing/bounces/other, false",
+            "/api/notifications/admin/notification-categories, false",
             "/api/users,                           false",
             "/api,                                 false",
             "/,                                    false",

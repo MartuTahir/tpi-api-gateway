@@ -82,7 +82,7 @@ class SessionInvalidationIT extends AbstractGatewayTest {
     void an_ABSENT_key_gives_401_SESSION_CLOSED_not_503() {
         // DEC-01: tell the cause apart. Absent is a logout, not an outage.
         UUID u = UUID.randomUUID();
-        clearSession(redis, u);
+        clearSession(redis, u, "sid-A");
 
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(u, "sid-A"))

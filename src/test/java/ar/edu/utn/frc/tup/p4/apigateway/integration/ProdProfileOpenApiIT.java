@@ -121,7 +121,7 @@ class ProdProfileOpenApiIT extends AbstractGatewayTest {
     private String signedInToken() {
         UUID user = UUID.randomUUID();
         String sid = UUID.randomUUID().toString();
-        redis.opsForValue().set(sessionKey(user) + ":" + sid, sid).block();
+        seedSession(redis, user, sid);
         return TokenFactory.person(user, sid);
     }
 }

@@ -24,6 +24,8 @@ public class PublicRouteMatcher {
 
     /** The §5 convention: /api/{name}/public/**. SecurityConfig uses it too. */
     public static final String API_PUBLIC_PATTERN = "/api/*/public/**";
+    /** Notifications webhook authenticated by its own token in Notifications. */
+    public static final String MAIL_BOUNCE_WEBHOOK_PATH = "/api/notifications/mailing/bounces";
 
     /** Ant path matcher instance for evaluating route patterns. */
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
@@ -40,6 +42,7 @@ public class PublicRouteMatcher {
         }
         return MATCHER.match("/.well-known/**", path)
                 || MATCHER.match("/fallback/**", path)
+                || MATCHER.match(MAIL_BOUNCE_WEBHOOK_PATH, path)
                 || MATCHER.match(API_PUBLIC_PATTERN, path);
     }
 

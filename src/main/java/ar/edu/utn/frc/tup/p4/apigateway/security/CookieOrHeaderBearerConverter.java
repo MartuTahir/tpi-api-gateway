@@ -33,8 +33,17 @@ public class CookieOrHeaderBearerConverter implements ServerAuthenticationConver
     // this change stays ENTIRELY encapsulated in Step 1 (verified against
     // SPEC-api-gateway.md S9 before writing this).
 
-    /** Name of the cookie that carries the access token. */
+    /** Name of the cookie that carries the organization access token. */
     public static final String ACCESS_COOKIE = "fu_at";
+
+    /** Name of the cookie that carries the platform access token. */
+    public static final String PLATFORM_ACCESS_COOKIE = "fu_pat";
+
+    /** Request header the platform pages send to select {@link #PLATFORM_ACCESS_COOKIE}. */
+    public static final String NAMESPACE_HEADER = "X-Session-Namespace";
+
+    /** Value of {@link #NAMESPACE_HEADER} that selects the platform session. */
+    public static final String PLATFORM_NAMESPACE = "platform";
 
     /** Marks, for whoever needs it later, through which channel the raw token arrived. */
     public static final String ATTR_CHANNEL = "gateway.auth.channel";
@@ -111,7 +120,14 @@ public class CookieOrHeaderBearerConverter implements ServerAuthenticationConver
     }
 
     private Mono<Authentication> fromCookie(ServerWebExchange exchange) {
-        HttpCookie cookie = exchange.getRequest().getCookies().getFirst(ACCESS_COOKIE);
+        // The browser attaches both access cookies to every call, so the request says
+        // which session it belongs to. Each namespace reads only its own cookie: a
+        // platform page never authenticates with an organization token or the reverse.
+        String namespace = exchange.getRequest().getHeaders().getFirst(NAMESPACE_HEADER);
+        String cookieName = PLATFORM_NAMESPACE.equalsIgnoreCase(namespace == null ? null : namespace.trim())
+                ? PLATFORM_ACCESS_COOKIE
+                : ACCESS_COOKIE;
+        HttpCookie cookie = exchange.getRequest().getCookies().getFirst(cookieName);
         if (cookie == null || cookie.getValue().isBlank()) {
             return Mono.empty();
         }

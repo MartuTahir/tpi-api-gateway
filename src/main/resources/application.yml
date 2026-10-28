@@ -130,6 +130,32 @@ spring:
           max-idle:   8
           min-idle:   2
 
+# Per-destination time limit. The breaker factory looks up a named time-limiter
+# config with the breaker id (the serviceId) before the ResilienceConfig default,
+# so an entry here overrides GATEWAY_TIMEOUT for that destination only.
+# course-service: activating a cohort publishes COURSE_COHORT_ACTIVATED and the
+# invitation batch inside the request and takes ~3 s, so the 3 s default
+# answered 503 to an activation that had succeeded. Falls back to GATEWAY_TIMEOUT
+# when that is set (25 s in production), 10 s otherwise.
+resilience4j:
+  timelimiter:
+    configs:
+      course-service:
+        timeout-duration: ${GATEWAY_COURSE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # practical-challenge-service: saving a challenge template commits to the
+      # Git provider inside the request and takes ~9 s, so the 3 s default
+      # answered 503 to a save that had succeeded and the editor then hit 409.
+      practical-challenge-service:
+        timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:${GATEWAY_TIMEOUT:30s}}
+      # Theoretical checks permissions through Users and may also check course
+      # membership, so the inherited 3 s limit can cut a successful response.
+      theoretical-challenge-service:
+        timeout-duration: ${GATEWAY_THEORETICAL_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # Engine's first request can fetch its service token and Roadmap data
+      # before responding; allow that cold path to finish.
+      engine-challenge-service:
+        timeout-duration: ${GATEWAY_ENGINE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+
 gateway:
   jwt:
     expected-issuer: users-service      # DEC-07 - always validated (DEC-44)
@@ -148,6 +174,10 @@ gateway:
   session-cache:                        # DEC-25
     ttl: 3s
     max-size: 10000
+
+  organization-state-cache:
+    ttl: ${GATEWAY_ORGANIZATION_STATE_CACHE_TTL:3s}
+    max-size: ${GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE:10000}
 
   assessment:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
@@ -174,6 +204,9 @@ gateway:
     reserved-headers:
       - X-Principal-Type
       - X-User-Id
+      - X-Organization-Id
+      - X-Delegated-User
+      - on_behalf_of
       - X-Service-Id
       - X-User-Roles
       - X-Session-Id
@@ -185,13 +218,19 @@ gateway:
   # exempt belongs to users-service: if a new micro brings its own onboarding,
   # its prefix is added here (comma-separated through env) instead of touching
   # code.
-  # Migration only: disable one access-token TTL after users 2.1.0 deployment.
-  session:
-    legacy-fallback:
-      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
-
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
+
+  # D-O2 - coarse route-level service matrix. Active organizations without an
+  # explicit entry are closed by default; TUP keeps its explicit all-services
+  # entry.
+  # Set GATEWAY_TUP_ORGANIZATION_ID to the UUID inserted by the Users seed.
+  organizations:
+    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:00000000-0000-4000-8000-000000000001}
+    default-enabled-services: []
+    enabled-services:
+      tup:
+        - "*"
 
   # DEC-42 - maximum concurrency per destination. See BulkheadFilter: the
   # breaker measures failures and the bulkhead measures occupancy, and a slow
@@ -321,6 +360,12 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:600}
         refill-per-minute: ${RATE_LIMIT_ATTENDANCE_SCAN_REFILL:300}
+      # Notifications validates its own provider token; this public webhook
+      # also gets a per-IP flood limit at the Gateway.
+      - path: /api/notifications/mailing/bounces
+        key: IP
+        capacity: ${RATE_LIMIT_MAIL_BOUNCE_CAPACITY:600}
+        refill-per-minute: ${RATE_LIMIT_MAIL_BOUNCE_REFILL:600}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the

@@ -19,12 +19,16 @@ import java.util.UUID;
 })
 class AccountGateExemptIT extends AbstractGatewayTest {
 
+    private static final String TUP_ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
+
     @Autowired ReactiveStringRedisTemplate redis;
 
     private String pending(UUID u) {
         seedSession(redis, u, "sid-1");
+        seedOrganizationStatus(redis, TUP_ORGANIZATION_ID, "ACTIVE");
         return TokenFactory.person(u, "sid-1",
-                b -> b.claim("est", "PENDING_COURSE").claim("pwd", false).claim("onb", false));
+                b -> b.claim("est", "PENDING_COURSE").claim("pwd", false).claim("onb", false)
+                        .claim("org_id", TUP_ORGANIZATION_ID));
     }
 
     @Test

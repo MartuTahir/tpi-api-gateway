@@ -13,6 +13,8 @@
 > Donde §14 marca una inconsistencia **sin** decisión asociada, **no la resuelvas**: implementá lo que dice este documento y dejá el `TODO` con la referencia a §14.
 > Donde §14 marca una inconsistencia con un `DEC-xx`, esa es una **decisión ya tomada por el equipo** para cerrar un hueco de los manifiestos: implementala tal cual y dejá en el código el comentario `// DEC-xx`, para que se sepa que no salió de un manifiesto y hay que reflejarla de vuelta en la documentación.
 
+> **Current implementation amendment (2026-10-16).** The organization contract in `docs/multitenancy/joint-agreement.md` §10 supersedes historical examples in this specification that accept the user-only session key or forward the raw `on_behalf_of` claim. The gateway now accepts only `session:{userId}:{sid}`; organization-person tokens carry `org_id`, while platform-person tokens may omit it and remain valid with a current per-session key. The raw inbound `on_behalf_of` header is reserved and stripped in every capitalization; only a signed service-token claim may produce `X-Delegated-User`, and the raw claim is never forwarded as a header.
+
 ---
 
 ## Índice
@@ -825,7 +827,7 @@ inferred from annotations alone.
 1. **Firma RS256** contra la clave pública del JWKS, buscada por `kid` (§8.4). Algoritmo permitido: **solo `RS256`** — rechazar cualquier otro, incluido `none`.
 2. **`iss`** — debe ser exactamente `users-service` (**DEC-07**). Se valida **siempre** (**DEC-44**, §9.1.0), con un `JwtClaimValidator<String>` y **no** con `issuer-uri` (§7).
 3. **`exp`** (`JwtTimestampValidator`, con el skew por defecto).
-4. **(v5) `sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent key (and a legacy fallback mismatch) returns 401 `session-closed`. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
+4. **`sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent per-session key returns 401 `session-closed`. There is no user-only key fallback. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
 
 Service and assessment audience equality is checked after route resolution in
 `ServiceAudienceFilter` (§9.7, **DEC-04**). Assessment token shape requires a
@@ -935,8 +937,8 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 | Situación | Significado | Respuesta del Gateway |
 |---|---|---|
-| `session:{userId}:{sid}` existe (o, solo para tokens previos al despliegue, `session:{userId}` coincide con el `sid`) | sesión vigente | continúa el pipeline |
-| ninguna de las dos existe | **logout previo**, **cierre remoto** desde otro dispositivo o cambio de contraseña — `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
+| `session:{userId}:{sid}` exists | active session | continue the pipeline |
+| the per-session key is absent | previous logout, remote close, or password change | **401** · `type: session-closed` |
 | Redis **no responde**: timeout, connection refused, pool agotado | falla de infraestructura | **503** + **`Retry-After`** · `type: session-store-unavailable` |
 
 **Reglas de implementación:**
@@ -1941,12 +1943,11 @@ evicts the first. `Decision.SUPERSEDED` and the `session-superseded` problem typ
 are removed. Closed sessions return `session-closed`, requiring a frontend
 check for clients that branched on the previous type.
 
-`gateway.session.legacy-fallback.enabled=true` bridges sessions minted before
-Users 2.1.0. Disable and remove it one access-token TTL after that deployment.
-Users 2.1.0 deletes matching legacy keys on logout and remote close, and removes
-the legacy key on bulk revocation. Deploy the gateway first, or recreate Users
-after it in the same deployment; rolling back only the gateway breaks sessions
-created by the new Users build.
+The gateway accepts only `session:{userId}:{sid}`. It does not bridge user-only
+session keys. Platform-person tokens may omit `org_id`, but their current
+per-session key is still required. Deploy this gateway with Users 2.1.0 or
+later, which writes the per-session format; rolling back only the gateway breaks
+sessions created by the new Users build.
 
 The assets route uses its own `users-service-assets` breaker, with
 `gateway.resilience.assets-timeout=30s`; ordinary Users/JWKS retain the 3 s

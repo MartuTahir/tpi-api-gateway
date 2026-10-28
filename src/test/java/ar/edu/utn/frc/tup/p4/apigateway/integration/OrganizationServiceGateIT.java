@@ -1,0 +1,261 @@
+package ar.edu.utn.frc.tup.p4.apigateway.integration;
+
+import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
+import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.reactive.server.WebTestClient;
+
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+@org.springframework.test.context.TestPropertySource(properties = {
+        "gateway.organizations.tup-organization-id=11111111-1111-1111-1111-111111111111",
+        "gateway.organizations.enabled-services.11111111-1111-1111-1111-111111111111[0]=*",
+        "gateway.organizations.enabled-services.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa[0]=users"
+})
+class OrganizationServiceGateIT extends AbstractGatewayTest {
+
+    private static final String TUP_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String CONFIGURED_ORG_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    private static final String ASSESSMENT_PATH = "/api/practical-challenge/assessment/ingest";
+    private static final String ASSESSMENT_SERVICE = "practical-challenge-service";
+
+    @Autowired ReactiveStringRedisTemplate redis;
+
+    @DynamicPropertySource
+    public static void properties(DynamicPropertyRegistry registry) {
+        AbstractGatewayTest.properties(registry);
+        AbstractGatewayTest.practicalChallengeProperties(registry);
+    }
+
+    @ParameterizedTest(name = "TUP can use allowlisted segment {0}")
+    @MethodSource("allowlistedSegments")
+    void TUP_can_use_every_allowlisted_service_segment(String path) throws InterruptedException {
+        requestAsPerson(path, TUP_ID, "STUDENT")
+                .expectStatus().isOk();
+
+        assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
+    }
+
+    static Stream<String> allowlistedSegments() {
+        return Stream.of(
+                "/api/users/me",
+                "/api/cursos/resource",
+                "/api/practical-challenge/resource");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("configuredOrganizationPaths")
+    void a_configured_organization_is_checked_against_the_exact_service_path(
+            String description, String path, int status, String downstreamPath) throws InterruptedException {
+        requestAsPerson(path, CONFIGURED_ORG_ID, "STUDENT")
+                .expectStatus().isEqualTo(status);
+
+        if (downstreamPath == null) {
+            assertNoDestinationRequest();
+        } else {
+            assertThat(lastRequestToDestination().getPath()).isEqualTo(downstreamPath);
+        }
+    }
+
+    static Stream<Arguments> configuredOrganizationPaths() {
+        return Stream.of(
+                arguments("users nested path", "/api/users/me", 200, "/api/users/me"),
+                arguments("users root path", "/api/users", 200, "/api/users"),
+                arguments("users trailing slash", "/api/users/", 200, "/api/users/"),
+                arguments("cursos disabled", "/api/cursos/resource", 404, null),
+                arguments("cursos trailing slash disabled", "/api/cursos/", 404, null),
+                arguments("assessment service disabled", "/api/practical-challenge/resource", 404, null),
+                arguments("similar users prefix", "/api/users-extra/resource", 404, null),
+                arguments("encoded segment", "/api/%75sers/me", 404, null),
+                arguments("encoded slash", "/api/cursos%2fresource", 400, null),
+                arguments("encoded dot traversal from users", "/api/users/%2e%2e/cursos/resource", 400, null),
+                arguments("dot traversal from users", "/api/users/../cursos/resource", 400, null),
+                arguments("encoded dot traversal into users", "/api/cursos/%2e%2e/users/resource", 400, null));
+    }
+
+    @ParameterizedTest(name = "{0} principal reaches {1}")
+    @MethodSource("allowedPrincipalTypes")
+    void supported_principal_types_reach_their_allowlisted_service(
+            String principalType, String path) throws InterruptedException {
+        switch (principalType) {
+            case "person" -> requestAsPerson(path, TUP_ID, "STUDENT").expectStatus().isOk();
+            case "platform" -> requestAsPerson(path, null, "ADMIN").expectStatus().isOk();
+            case "service" -> client.get().uri(gatewayUri(path))
+                    .header("Authorization", "Bearer " + TokenFactory.service(
+                            "cursos-service", "users-service", "users.profile.read"))
+                    .exchange().expectStatus().isOk();
+            case "assessment" -> requestAsAssessment(path).expectStatus().isOk();
+            default -> throw new IllegalArgumentException("Unknown principal type: " + principalType);
+        }
+
+        assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
+    }
+
+    static Stream<Arguments> allowedPrincipalTypes() {
+        return Stream.of(
+                arguments("person", "/api/users/me"),
+                arguments("platform", "/api/users/me"),
+                arguments("service", "/api/users/me"),
+                arguments("assessment", ASSESSMENT_PATH));
+    }
+
+    @Test
+    void a_public_route_is_available_without_identity() throws InterruptedException {
+        client.post().uri(gatewayUri("/api/users/public/auth/login"))
+                .exchange().expectStatus().isOk();
+
+        assertThat(lastRequestToDestination().getPath()).isEqualTo("/api/users/public/auth/login");
+    }
+
+    @Test
+    void a_public_looking_prefix_remains_private_and_does_not_reach_the_destination()
+            throws InterruptedException {
+        client.post().uri(gatewayUri("/api/users/publicity/auth/login"))
+                .exchange().expectStatus().isUnauthorized();
+
+        assertNoDestinationRequest();
+    }
+
+    @ParameterizedTest(name = "an active unlisted organization is denied at {0}")
+    @MethodSource("defaultEnabledServicePaths")
+    void an_active_unlisted_organization_cannot_use_any_allowlisted_service(String path)
+            throws InterruptedException {
+        requestAsPerson(path, UUID.randomUUID().toString(), "STUDENT")
+                .expectStatus().isNotFound();
+
+        assertNoDestinationRequest();
+    }
+
+    static Stream<String> defaultEnabledServicePaths() {
+        return Stream.of("/api/users/me", "/api/cursos/resource", "/api/course/resource",
+                "/api/practical-challenge/resource");
+    }
+
+    @Test
+    void a_person_token_without_organization_is_rejected_on_an_organization_route()
+            throws InterruptedException {
+        requestAsPerson("/api/users/profile/x", null, "STUDENT")
+                .expectStatus().isNotFound()
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/route-not-found"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_platform_account_without_org_id_is_rejected_on_an_organization_route()
+            throws InterruptedException {
+        requestAsPerson("/api/users/organizations/santoro", null, "ADMIN")
+                .expectStatus().isNotFound()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody()
+                .jsonPath("$.type").isEqualTo(ErrorTypes.ROUTE_NOT_FOUND.toString());
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_platform_account_without_org_id_uses_the_new_session_key_and_remains_valid()
+            throws InterruptedException {
+        requestAsPerson("/api/users/me", null, "ADMIN").expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo("/api/users/me");
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    @Test
+    void a_platform_account_without_org_id_can_use_the_platform_namespace()
+            throws InterruptedException {
+        requestAsPerson("/api/users/platform/organizations", null, "ADMIN")
+                .expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo("/api/users/platform/organizations");
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    @ParameterizedTest
+    @MethodSource("platformAccountPaths")
+    void platform_accounts_reach_self_service_without_an_invented_organization(String path)
+            throws InterruptedException {
+        requestAsPerson(path, null, "ADMIN").expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo(path);
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    static Stream<String> platformAccountPaths() {
+        return Stream.of("/api/users/me/capabilities", "/api/users/me/onboarding",
+                "/api/users/auth/password/change", "/api/users/auth/logout", "/api/users/auth/sessions",
+                "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/example",
+                "/api/users/access/example");
+    }
+
+    @Test
+    void a_legacy_person_token_without_org_id_is_rejected_even_if_its_old_key_exists()
+            throws InterruptedException {
+        UUID userId = UUID.randomUUID();
+        redis.opsForValue().set("session:" + userId, "sid-1").block();
+
+        client.get().uri(gatewayUri("/api/users/me"))
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(userId, "sid-1"))
+                .exchange().expectStatus().isUnauthorized();
+
+        assertNoDestinationRequest();
+    }
+
+    private WebTestClient.ResponseSpec requestAsPerson(String path, String organizationId, String role) {
+        UUID userId = UUID.randomUUID();
+        String sid = "sid-1";
+        seedSession(redis, userId, sid);
+        if (organizationId != null) {
+            seedOrganizationStatus(redis, organizationId, "ACTIVE");
+        }
+        String token = TokenFactory.person(userId, sid, builder -> {
+            builder.claim("roles", List.of(role));
+            if (organizationId != null) {
+                builder.claim("org_id", organizationId);
+            }
+        });
+        return client.get().uri(gatewayUri(path))
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token)
+                .exchange();
+    }
+
+    private WebTestClient.ResponseSpec requestAsAssessment(String path) {
+        UUID attemptId = UUID.randomUUID();
+        redis.opsForValue().set("assessment:" + attemptId, "active").block();
+        String token = TokenFactory.assessment(UUID.randomUUID(), attemptId,
+                ASSESSMENT_SERVICE, "assessment.ingest");
+        return client.get().uri(gatewayUri(path))
+                .header("Authorization", "Bearer " + token)
+                .exchange();
+    }
+
+    private URI gatewayUri(String path) {
+        return URI.create("http://localhost:" + port + path);
+    }
+
+    private void assertNoDestinationRequest() throws InterruptedException {
+        assertThat(DESTINATION.takeRequest(250, TimeUnit.MILLISECONDS)).isNull();
+    }
+}

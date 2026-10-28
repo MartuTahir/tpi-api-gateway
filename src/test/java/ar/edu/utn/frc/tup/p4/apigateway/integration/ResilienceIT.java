@@ -16,6 +16,7 @@ import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.test.context.TestPropertySource;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -30,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 class ResilienceIT extends AbstractGatewayTest {
 
+    private static final String TUP_ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
+
     @Autowired ReactiveStringRedisTemplate redis;
     @Autowired CircuitBreakerRegistry circuitBreakerRegistry;
     @Autowired TimeLimiterRegistry timeLimiterRegistry;
@@ -38,7 +41,9 @@ class ResilienceIT extends AbstractGatewayTest {
     private String token() {
         UUID u = UUID.randomUUID();
         seedSession(redis, u, "sid-1");
-        return TokenFactory.person(u, "sid-1");
+        seedOrganizationStatus(redis, TUP_ORGANIZATION_ID, "ACTIVE");
+        return TokenFactory.person(u, "sid-1",
+                builder -> builder.claim("org_id", TUP_ORGANIZATION_ID));
     }
 
     /**
@@ -58,6 +63,8 @@ class ResilienceIT extends AbstractGatewayTest {
         circuitBreakerRegistry.circuitBreaker("users-service").reset();
         circuitBreakerRegistry.circuitBreaker("users-service-assets").reset();
         circuitBreakerRegistry.circuitBreaker("cursos-service").reset();
+        circuitBreakerRegistry.circuitBreaker("theoretical-challenge-service").reset();
+        circuitBreakerRegistry.circuitBreaker("engine-challenge-service").reset();
     }
 
     @Test
@@ -193,6 +200,28 @@ class ResilienceIT extends AbstractGatewayTest {
                         org.assertj.core.api.Assertions.assertThat((String) v).endsWith("/service-unavailable"));
         assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getMetrics().getNumberOfFailedCalls())
                 .isGreaterThan(0);
+    }
+
+    @Test
+    void theoretical_and_engine_routes_allow_a_four_second_response_with_ten_second_limits() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200).setBody("ok")
+                        .setHeadersDelay(4, TimeUnit.SECONDS);
+            }
+        });
+
+        client.get().uri("/api/theoretical-challenge/public/ping")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isOk();
+        assertThat(timeLimiterRegistry.timeLimiter("theoretical-challenge-service")
+                .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(10));
+
+        client.get().uri("/api/engine-challenge/public/ping")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isOk();
+        assertThat(timeLimiterRegistry.timeLimiter("engine-challenge-service")
+                .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

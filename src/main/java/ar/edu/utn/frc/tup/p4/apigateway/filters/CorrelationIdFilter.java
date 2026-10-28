@@ -44,9 +44,8 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
     //
     // Both incoming ids are UNTRUSTED input: they go into the response
     // headers, the MDC (logs) and downstream. Anything that is not shaped
-    // like an id is discarded and regenerated - accepting it verbatim allows
-    // log-line injection and breaks trace correlation with a malformed
-    // traceparent.
+    // like an id is discarded and regenerated. A zero trace or span id is
+    // invalid W3C context even though its hex shape is otherwise valid.
 
     /** Position of this filter in the gateway pipeline. */
     public static final int ORDER = 10;
@@ -103,9 +102,9 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         String requestId = validOrGenerated(
                 exchange.getRequest().getHeaders().getFirst(IdentityHeaders.REQUEST_ID),
                 REQUEST_ID_PATTERN, () -> UUID.randomUUID().toString());
-        String traceparent = validOrGenerated(
-                exchange.getRequest().getHeaders().getFirst("traceparent"),
-                TRACEPARENT_PATTERN, CorrelationIdFilter::newTraceparent);
+        String incomingTraceparent = exchange.getRequest().getHeaders().getFirst("traceparent");
+        String traceparent = validTraceparent(incomingTraceparent)
+                ? incomingTraceparent : newTraceparent();
 
         ServerWebExchange mutated = exchange.mutate()
                 .request(r -> r.header(IdentityHeaders.REQUEST_ID, requestId)
@@ -154,10 +153,23 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
     private static String newTraceparent() {
         byte[] trace = new byte[TRACE_ID_HEX_LENGTH / 2];
         byte[] span = new byte[SPAN_ID_HEX_LENGTH / 2];
-        RANDOM.nextBytes(trace);
-        RANDOM.nextBytes(span);
+        do {
+            RANDOM.nextBytes(trace);
+        } while (allZero(trace));
+        do {
+            RANDOM.nextBytes(span);
+        } while (allZero(span));
         HexFormat hex = HexFormat.of();
         return "00-" + hex.formatHex(trace) + "-" + hex.formatHex(span) + "-01";
+    }
+
+    private static boolean allZero(byte[] value) {
+        for (byte b : value) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String validOrGenerated(String incoming, java.util.regex.Pattern pattern,
@@ -171,6 +183,15 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
             return generator.get();
         }
         return incoming;
+    }
+
+    private static boolean validTraceparent(String incoming) {
+        if (incoming == null || !TRACEPARENT_PATTERN.matcher(incoming).matches()) {
+            return false;
+        }
+        String[] parts = incoming.split("-");
+        return !parts[TRACE_ID_INDEX].chars().allMatch(c -> c == '0')
+                && !parts[SPAN_ID_INDEX].chars().allMatch(c -> c == '0');
     }
 
     /**

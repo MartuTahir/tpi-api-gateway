@@ -85,6 +85,38 @@ class CorrelationIdFilterTest {
     }
 
     @Test
+    void a_traceparent_with_an_all_zero_trace_id_is_REGENERATED_and_request_id_is_preserved() {
+        String requestId = "client-request-123";
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me")
+                .header("traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01")
+                .header(IdentityHeaders.REQUEST_ID, requestId)
+                .build());
+        AtomicReference<ServerWebExchange> seen = new AtomicReference<>();
+
+        StepVerifier.create(filter.filter(exchange, e -> {
+            seen.set(e);
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertThat(seen.get().getRequest().getHeaders().getFirst("traceparent"))
+                .matches("00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-0[01]");
+        assertThat(seen.get().getRequest().getHeaders().getFirst(IdentityHeaders.REQUEST_ID))
+                .isEqualTo(requestId);
+        assertThat(exchange.getResponse().getHeaders().getFirst(IdentityHeaders.REQUEST_ID))
+                .isEqualTo(requestId);
+    }
+
+    @Test
+    void a_traceparent_with_an_all_zero_span_id_is_REGENERATED() {
+        var mutated = run(MockServerHttpRequest.get("/api/users/me")
+                .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")
+                .build());
+
+        assertThat(mutated.getRequest().getHeaders().getFirst("traceparent"))
+                .matches("00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-0[01]");
+    }
+
+    @Test
     void a_traceparent_with_a_future_version_is_REGENERATED() {
         // Only version 00 is parsed downstream (traceId/spanId by position).
         // Accepting an unknown version preserves a trail we cannot read.

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.support;
 
+import ar.edu.utn.frc.tup.p4.apigateway.repository.impl.RedisOrganizationStateRepository;
 import com.redis.testcontainers.RedisContainer;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import okhttp3.mockwebserver.Dispatcher;
@@ -137,8 +138,24 @@ public abstract class AbstractGatewayTest {
         // The course service, whose public attendance route has its own rate limit.
         r.add("spring.cloud.discovery.client.simple.instances.course-service[0].uri",
                 () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.theoretical-challenge-service[0].uri",
+                () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.engine-challenge-service[0].uri",
+                () -> destinationUri);
+        // Notifications shares the destination so its registered path segment
+        // and Gateway allowlist behavior are exercised by integration tests.
+        r.add("spring.cloud.discovery.client.simple.instances.notifications-service[0].uri",
+                () -> destinationUri);
+        // Backoffice's global audit route is exercised by the platform-route IT.
+        r.add("spring.cloud.discovery.client.simple.instances.backoffice-service[0].uri",
+                () -> destinationUri);
+        // The LLM admin routes are open to platform accounts like the Notifications ones.
+        r.add("spring.cloud.discovery.client.simple.instances.llm-service[0].uri",
+                () -> destinationUri);
         r.add("gateway.routing.allowlist",
-                () -> "users-service,cursos-service,course-service,practical-challenge-service");
+                () -> "users-service,cursos-service,course-service,theoretical-challenge-service,"
+                        + "engine-challenge-service,practical-challenge-service,"
+                        + "notifications-service,backoffice-service,llm-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
@@ -192,18 +209,24 @@ public abstract class AbstractGatewayTest {
     // are not testing.
     // -----------------------------------------------------------------------
 
-    /** The exact key that users-service writes. */
-    protected static String sessionKey(Object userId) {
-        return "session:" + userId;
+    /** The exact per-session key that users-service writes. */
+    protected static String sessionKey(Object userId, String sid) {
+        return "session:" + userId + ":" + sid;
     }
 
     /** Makes `userId`'s session CURRENT with that `sid`. */
     protected void seedSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
-        redis.opsForValue().set(sessionKey(userId), sid).block();
+        redis.opsForValue().set(sessionKey(userId, sid), "active").block();
     }
 
-    /** Deletes the session: that is what a logout does, and the 401 that follows is DEC-22. */
-    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId) {
-        redis.delete(sessionKey(userId)).block();
+    /** Deletes one session: that is what a logout does, and the 401 that follows is DEC-22. */
+    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
+        redis.delete(sessionKey(userId, sid)).block();
+    }
+
+    /** Seeds the exact live status key shared with Users. */
+    protected void seedOrganizationStatus(ReactiveStringRedisTemplate redis, String organizationId,
+                                          String status) {
+        redis.opsForValue().set(RedisOrganizationStateRepository.key(organizationId), status).block();
     }
 }

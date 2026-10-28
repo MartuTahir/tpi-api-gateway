@@ -58,13 +58,13 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 
 | `code` | `type` (`https://tpi.utn.frc/errors/…`) | HTTP | `params` | Raised by | Shared with users-service |
 |---|---|---|---|---|---|
-| `UNAUTHENTICATED` | `not-authenticated` | 401 | — | Security chain, `PrivateRouteGuard`, `AccountStateGuard`, `ServiceAudienceFilter` (malformed assessment audience), `AssessmentRevocationGuard` | yes |
-| `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission | yes |
-| `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane | yes |
+| `UNAUTHENTICATED` | `not-authenticated` | 401 | — | Security chain, `PrivateRouteGuard`, `AccountStateGuard`, `ServiceAudienceFilter` (malformed assessment audience), `AssessmentRevocationGuard`, `OrganizationServiceGuard` (blank organization claim) | yes |
+| `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission, `InternalAuthzRouteGuard` | yes |
+| `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane, `OrganizationServiceGuard` (platform session on an organization route or disabled organization service) | yes |
 | `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
-| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional) | `SessionGuard`, `AssessmentRevocationGuard`, `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
+| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional) | `SessionGuard`, `AssessmentRevocationGuard`, `OrganizationServiceGuard` (Redis status unavailable), `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
 | `INTERNAL_ERROR` | `unexpected-error` | 500 (any other 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
-| `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard` | yes |
+| `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard`, `OrganizationServiceGuard` (suspended organization) | yes |
 | `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `accountStatus` | `AccountStateGuard` | yes |
 | `USERS_PASSWORD_CHANGE_REQUIRED` | `password-change-required` | 403 | — | `AccountStateGuard` | yes |
 | `USERS_ONBOARDING_PENDING` | `onboarding-pending` | 403 | — | `AccountStateGuard` | yes |
