@@ -12,7 +12,7 @@ import java.util.TreeMap;
  * Service access matrix with a closed default for organizations without an entry.
  *
  * @param enabledServices explicit organization overrides
- * @param defaultEnabledServices default segments for unlisted organizations; empty means closed
+ * @param defaultEnabledServices default segments; empty closes unlisted organizations
  * @param tupOrganizationId seeded TUP id or bootstrap slug
  */
 @ConfigurationProperties(prefix = "gateway.organizations")
