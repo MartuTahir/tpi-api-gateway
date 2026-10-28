@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit;
 public abstract class AbstractGatewayTest {
 
     /** TUP organization id every gateway context is configured with; the application has no default. */
-    public static final String TUP_ORGANIZATION_ID = "11111111-1111-1111-1111-111111111111";
+    public static final String TEST_ORGANIZATION_ID = "11111111-1111-1111-1111-111111111111";
 
     protected static final RedisContainer REDIS;
     protected static final MockWebServer JWKS;
@@ -108,7 +108,7 @@ public abstract class AbstractGatewayTest {
 
     @DynamicPropertySource
     public static void properties(DynamicPropertyRegistry r) {
-        r.add("gateway.organizations.tup-organization-id", () -> TUP_ORGANIZATION_ID);
+        r.add("gateway.organizations.enabled-services." + TEST_ORGANIZATION_ID + "[0]", () -> "*");
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
 

@@ -8,8 +8,9 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 ## Organization service access
 
 An active organization without an explicit `gateway.organizations.enabled-services`
-entry has no service access by default. TUP remains explicitly open to every
-allowlisted service, and other organizations need an explicit matrix entry. An
+entry has no service access by default. The matrix is keyed by organization UUID
+only; the gateway knows no organization in particular, so every organization,
+TUP included, needs an explicit entry. An
 empty list keeps an organization closed. Redis organization status remains
 required for access. See the [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-service-matrix)
 for configuration details.

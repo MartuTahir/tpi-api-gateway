@@ -8,19 +8,14 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(properties = {
-        "gateway.organizations.tup-organization-id=11111111-1111-1111-1111-111111111111",
-        "gateway.organizations.enabled-services.tup[0]=*"
-})
 class IdentityPropagationIT extends AbstractGatewayTest {
 
-    private static final UUID TUP_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID TEST_ORG_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @Autowired ReactiveStringRedisTemplate redis;
 
@@ -37,12 +32,12 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         UUID real = UUID.randomUUID();
         UUID attacker = UUID.randomUUID();
         seedSession(redis, real, "sid-1");
-        seedOrganizationStatus(redis, TUP_ID.toString(), "ACTIVE");
+        seedOrganizationStatus(redis, TEST_ORG_ID.toString(), "ACTIVE");
 
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
                         TokenFactory.person(real, "sid-1", builder -> builder.claim(
-                                "org_id", TUP_ID.toString())))
+                                "org_id", TEST_ORG_ID.toString())))
                 .headers(headers -> {
                     headers.add(IdentityHeaders.USER_ID, attacker.toString());
                     headers.add("x-uSeR-iD", "duplicate-user-id");
@@ -63,9 +58,9 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isEqualTo(real.toString());
         assertThat(received.getHeaders().values(IdentityHeaders.USER_ID)).containsExactly(real.toString());
-        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TUP_ID.toString());
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TEST_ORG_ID.toString());
         assertThat(received.getHeaders().values(IdentityHeaders.ORGANIZATION_ID))
-                .containsExactly(TUP_ID.toString());
+                .containsExactly(TEST_ORG_ID.toString());
         assertThat(received.getHeader(IdentityHeaders.DELEGATED_USER)).isNull();
         assertThat(received.getHeaders().values(IdentityHeaders.DELEGATED_USER)).isEmpty();
         assertThat(received.getHeader("on_behalf_of")).isNull();

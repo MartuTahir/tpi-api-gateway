@@ -39,9 +39,9 @@ class ResilienceIT extends AbstractGatewayTest {
     private String token() {
         UUID u = UUID.randomUUID();
         seedSession(redis, u, "sid-1");
-        seedOrganizationStatus(redis, TUP_ORGANIZATION_ID, "ACTIVE");
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         return TokenFactory.person(u, "sid-1",
-                builder -> builder.claim("org_id", TUP_ORGANIZATION_ID));
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
     }
 
     /**
