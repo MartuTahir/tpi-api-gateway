@@ -138,6 +138,10 @@ public abstract class AbstractGatewayTest {
         // The course service, whose public attendance route has its own rate limit.
         r.add("spring.cloud.discovery.client.simple.instances.course-service[0].uri",
                 () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.theoretical-challenge-service[0].uri",
+                () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.engine-challenge-service[0].uri",
+                () -> destinationUri);
         // Notifications shares the destination so its registered path segment
         // and Gateway allowlist behavior are exercised by integration tests.
         r.add("spring.cloud.discovery.client.simple.instances.notifications-service[0].uri",
@@ -149,7 +153,8 @@ public abstract class AbstractGatewayTest {
         r.add("spring.cloud.discovery.client.simple.instances.llm-service[0].uri",
                 () -> destinationUri);
         r.add("gateway.routing.allowlist",
-                () -> "users-service,cursos-service,course-service,practical-challenge-service,"
+                () -> "users-service,cursos-service,course-service,theoretical-challenge-service,"
+                        + "engine-challenge-service,practical-challenge-service,"
                         + "notifications-service,backoffice-service,llm-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.

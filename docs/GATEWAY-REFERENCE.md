@@ -610,6 +610,9 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
 | `GATEWAY_COURSE_TIMEOUT` | time limiter of `course-service` only (`resilience4j.timelimiter.configs.course-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
+| `GATEWAY_PRACTICAL_TIMEOUT` | time limiter of `practical-challenge-service` only (`resilience4j.timelimiter.configs.practical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `30s` |
+| `GATEWAY_THEORETICAL_TIMEOUT` | time limiter of `theoretical-challenge-service` only (`resilience4j.timelimiter.configs.theoretical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
+| `GATEWAY_ENGINE_TIMEOUT` | time limiter of `engine-challenge-service` only (`resilience4j.timelimiter.configs.engine-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
 | `GATEWAY_WS_ROUTE_ENABLED` | `gateway.resilience.ws-route-enabled` | `false` |
 | `GATEWAY_WS_TIMEOUT` | `gateway.resilience.ws-timeout`, chat WebSocket breaker time limiter | `1h` |

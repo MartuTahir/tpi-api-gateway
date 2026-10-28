@@ -147,6 +147,14 @@ resilience4j:
       # answered 503 to a save that had succeeded and the editor then hit 409.
       practical-challenge-service:
         timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:${GATEWAY_TIMEOUT:30s}}
+      # Theoretical checks permissions through Users and may also check course
+      # membership, so the inherited 3 s limit can cut a successful response.
+      theoretical-challenge-service:
+        timeout-duration: ${GATEWAY_THEORETICAL_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # Engine's first request can fetch its service token and Roadmap data
+      # before responding; allow that cold path to finish.
+      engine-challenge-service:
+        timeout-duration: ${GATEWAY_ENGINE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
 
 gateway:
   jwt:
