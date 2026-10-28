@@ -10,12 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OrganizationPropertiesTest {
 
     @Test
-    void enables_every_segment_for_TUP_and_unlisted_organizations_by_default() {
+    void enables_every_segment_for_TUP_and_closes_unlisted_organizations_by_default() {
         OrganizationProperties properties = new OrganizationProperties(null, null, "tup-id");
 
         assertThat(properties.serviceEnabled("tup-id", null, "users")).isTrue();
         assertThat(properties.serviceEnabled("tup-id", null, "practical-challenge")).isTrue();
-        assertThat(properties.serviceEnabled("another-org", null, "users")).isTrue();
+        assertThat(properties.serviceEnabled("another-org", null, "users")).isFalse();
     }
 
     @Test
@@ -35,10 +35,11 @@ class OrganizationPropertiesTest {
     @Test
     void supports_a_signed_slug_alias_when_the_token_has_one() {
         OrganizationProperties properties = new OrganizationProperties(
-                Map.of("colegio-norte", List.of("course")), List.of("*"), "tup-id");
+                Map.of("colegio-norte", List.of("course")), List.of(), "tup-id");
 
         assertThat(properties.serviceEnabled("org-uuid", "colegio-norte", "course")).isTrue();
         assertThat(properties.serviceEnabled("org-uuid", "colegio-norte", "users")).isFalse();
+        assertThat(properties.serviceEnabled("another-org", null, "course")).isFalse();
     }
 
     @Test

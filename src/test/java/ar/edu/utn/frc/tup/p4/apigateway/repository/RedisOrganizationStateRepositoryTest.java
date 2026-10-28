@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.repository;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.OrganizationStateCacheProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.impl.RedisOrganizationStateRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +9,8 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.ReactiveValueOperations;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -21,7 +24,8 @@ class RedisOrganizationStateRepositoryTest {
 
     private final ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
     private final ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-    private final RedisOrganizationStateRepository repository = new RedisOrganizationStateRepository(redis);
+    private final RedisOrganizationStateRepository repository = new RedisOrganizationStateRepository(
+            redis, new OrganizationStateCacheProperties(Duration.ofSeconds(3), 10_000));
 
     @BeforeEach
     void wire() {
@@ -45,14 +49,14 @@ class RedisOrganizationStateRepositoryTest {
     }
 
     @Test
-    void reads_status_changes_from_redis_on_the_next_request() {
+    void reuses_a_resolved_status_during_the_cache_window() {
         when(values.get("organization:org-1:status"))
                 .thenReturn(Mono.just("ACTIVE"), Mono.just("SUSPENDED"));
 
         StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
                 .expectNext(new OrganizationState.Active()).verifyComplete();
         StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
-                .expectNext(new OrganizationState.Suspended()).verifyComplete();
+                .expectNext(new OrganizationState.Active()).verifyComplete();
     }
 
     @Test

@@ -175,6 +175,10 @@ gateway:
     ttl: 3s
     max-size: 10000
 
+  organization-state-cache:
+    ttl: ${GATEWAY_ORGANIZATION_STATE_CACHE_TTL:3s}
+    max-size: ${GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE:10000}
+
   assessment:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
     retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}
@@ -218,13 +222,12 @@ gateway:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 
   # D-O2 - coarse route-level service matrix. Active organizations without an
-  # explicit entry use the default enabled segments; TUP keeps its explicit
-  # all-services entry.
+  # explicit entry are closed by default; TUP keeps its explicit all-services
+  # entry.
   # Set GATEWAY_TUP_ORGANIZATION_ID to the UUID inserted by the Users seed.
   organizations:
     tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:00000000-0000-4000-8000-000000000001}
-    default-enabled-services:
-      - "*"
+    default-enabled-services: []
     enabled-services:
       tup:
         - "*"
@@ -357,6 +360,12 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:600}
         refill-per-minute: ${RATE_LIMIT_ATTENDANCE_SCAN_REFILL:300}
+      # Notifications validates its own provider token; this public webhook
+      # also gets a per-IP flood limit at the Gateway.
+      - path: /api/notifications/mailing/bounces
+        key: IP
+        capacity: ${RATE_LIMIT_MAIL_BOUNCE_CAPACITY:600}
+        refill-per-minute: ${RATE_LIMIT_MAIL_BOUNCE_REFILL:600}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the

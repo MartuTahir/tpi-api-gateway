@@ -108,7 +108,7 @@ rebuilds a service id from a path segment.
 - `OrganizationServiceGuard` applies the D-O2 service matrix to private matched
   routes when the validated token has an `org_id`. Person tokens without an
   organization are limited to `/api/users/me` and `/api/users/platform/**`;
-  organization routes return 401. A platform person may omit `org_id` on those
+  organization routes return 404. A platform person may omit `org_id` on those
   platform paths. The guard checks only the public service segment and never
   reads a resource id or request body. An unlisted organization or disabled
   segment gets the generic `404 route-not-found` problem.
@@ -423,7 +423,7 @@ are single words and keep their spec names.
 
 | `type` | HTTP | Raised by | Meaning |
 |---|---|---|---|
-| `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` / `OrganizationServiceGuard` | No valid identity, a malformed token, or missing organization context on an organization route. |
+| `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` / `OrganizationServiceGuard` | No valid identity, a malformed token, or a blank `org_id` claim on an organization route. |
 | `session-closed` | 401 | `SessionGuard` / `OrganizationServiceGuard` | No session in Redis for that `sid`, or the token belongs to a suspended organization. |
 | `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
@@ -431,7 +431,7 @@ are single words and keep their spec names.
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
 | `invalid-audience` | 403 | `ServiceAudienceFilter` | Service token used against another destination. |
 | `access-denied` | 403 | `InternalAuthzRouteGuard` / error handler | The caller is not a service token with `users.authz.read` on the internal permissions route. |
-| `route-not-found` | 404 | error handler / fallback | Path outside the allowlist, or a direct call to `/fallback/**`. |
+| `route-not-found` | 404 | error handler / fallback / `OrganizationServiceGuard` | Path outside the allowlist, a direct call to `/fallback/**`, a platform person token without `org_id` on an organization route, or a disabled organization service. |
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
@@ -493,7 +493,7 @@ is the anti-spoofing contract.
 | Variable | Property | Default |
 |---|---|---|
 | `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `00000000-0000-4000-8000-000000000001` (the fixed TUP organization id) |
-| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `["*"]`; used for organizations without an explicit matrix entry |
+| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `[]`; organizations without an explicit matrix entry are closed |
 | — | `gateway.organizations.enabled-services` | `tup: ["*"]`; entries override the default for one organization |
 
 The service matrix keys may be organization UUIDs (matching `org_id`) or a
@@ -501,8 +501,10 @@ signed `org_slug` claim if the issuer provides one. The reserved `tup` entry is
 matched to `tup-organization-id`. A value of `"*"` enables every allowlisted
 service segment; otherwise list the public path segments, such as `users` or
 `course`. `default-enabled-services` applies only when neither the UUID nor a
-signed slug has an explicit entry. An explicit empty list disables all service
-segments for that organization. Every request still requires a Redis status of
+signed slug has an explicit entry; its default is empty, so unlisted
+organizations receive no services. An explicit empty list disables all service
+segments for that organization. TUP remains explicitly open through its `tup`
+registry entry. Every request still requires a Redis status of
 `ACTIVE`; `SUSPENDED` returns 401 and a missing or unavailable status returns
 503. For example:
 
@@ -510,16 +512,17 @@ segments for that organization. Every request still requires a Redis status of
 gateway:
   organizations:
     tup-organization-id: 00000000-0000-4000-8000-000000000001
-    default-enabled-services: ["*"]
+    default-enabled-services: []
     enabled-services:
       tup: ["*"]
       7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
       restricted-organization: []
 ```
 
-Set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` in Compose to select the
-wildcard default explicitly. For a restricted organization, add its UUID or
-signed slug to `enabled-services` with the allowed path segments.
+Only set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` when an environment
+deliberately chooses to open every unlisted organization. For a permitted
+organization, add its UUID or signed slug to `enabled-services` with the allowed
+path segments.
 
 ### Organization status
 
@@ -530,9 +533,9 @@ signed slug to `enabled-services` with the allowed path segments.
 
 The gateway expects the Users-side status publisher to write
 `organization:{uuid}:status` as `ACTIVE` or `SUSPENDED`, with no expiry. It
-reads the key only, caches resolved values for the configured TTL, and does not
-cache Redis errors, missing keys, or unknown values. An unavailable status
-fails closed with 503 and `Retry-After: 5`.
+reads the key only and caches resolved values in a size-bounded Caffeine cache
+for the configured TTL. Redis errors, missing keys, and unknown values are not
+cached. An unavailable status fails closed with 503 and `Retry-After: 5`.
 
 The internal permissions route is `GET
 /api/users/internal/authz/users/{id}/permissions`, routed to Users with its full
@@ -574,6 +577,7 @@ three-second session cache.
 | `RATE_LIMIT_REGISTRATION_CAPACITY` / `RATE_LIMIT_REGISTRATION_REFILL` | `10` / `10` per minute, keyed by IP, on `/api/users/public/registration/**` |
 | `RATE_LIMIT_INVITATIONS_STRICT_CAPACITY` / `RATE_LIMIT_INVITATIONS_STRICT_REFILL` | `10` / `10` per minute, keyed by IP, separately on invitation `register`, `resend-otp`, `avatar-upload` and `verify-otp` |
 | `RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY` / `RATE_LIMIT_INVITATIONS_RELAXED_REFILL` | `30` / `30` per minute, keyed by IP, separately on invitation `peek` and `redeem` |
+| `RATE_LIMIT_MAIL_BOUNCE_CAPACITY` / `RATE_LIMIT_MAIL_BOUNCE_REFILL` | `600` / `600` per minute, keyed by IP, on `/api/notifications/mailing/bounces` |
 | `GATEWAY_TRUSTED_PROXIES` | `172.16.0.0/12,127.0.0.1/32` |
 
 Only the routes listed in `expensive-routes` are limited; everything else is a

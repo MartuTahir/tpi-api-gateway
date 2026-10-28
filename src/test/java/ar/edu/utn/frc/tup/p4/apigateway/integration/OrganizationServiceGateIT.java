@@ -133,14 +133,14 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         assertNoDestinationRequest();
     }
 
-    @ParameterizedTest(name = "an active unlisted organization can use {0}")
+    @ParameterizedTest(name = "an active unlisted organization is denied at {0}")
     @MethodSource("defaultEnabledServicePaths")
-    void an_active_unlisted_organization_can_use_every_allowlisted_service(String path)
+    void an_active_unlisted_organization_cannot_use_any_allowlisted_service(String path)
             throws InterruptedException {
         requestAsPerson(path, UUID.randomUUID().toString(), "STUDENT")
-                .expectStatus().isOk();
+                .expectStatus().isNotFound();
 
-        assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
+        assertNoDestinationRequest();
     }
 
     static Stream<String> defaultEnabledServicePaths() {

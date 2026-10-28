@@ -9,10 +9,10 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Service access matrix with defaults for organizations without an entry.
+ * Service access matrix with a closed default for organizations without an entry.
  *
  * @param enabledServices explicit organization overrides
- * @param defaultEnabledServices default segments for unlisted organizations
+ * @param defaultEnabledServices default segments for unlisted organizations; empty means closed
  * @param tupOrganizationId seeded TUP id or bootstrap slug
  */
 @ConfigurationProperties(prefix = "gateway.organizations")
@@ -27,7 +27,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
 
     /**
      * Normalizes organization keys and service segments.
-     * A null default enables every allowlisted service.
+     * A null default leaves unlisted organizations closed.
      *
      * @param enabledServices explicit organization overrides
      * @param defaultEnabledServices default segments for unlisted organizations
@@ -48,7 +48,7 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
         }
         enabledServices = Collections.unmodifiableMap(normalized);
         defaultEnabledServices = defaultEnabledServices == null
-                ? List.of(ALL_SERVICES) : normalizeSegments(defaultEnabledServices);
+                ? List.of() : normalizeSegments(defaultEnabledServices);
         tupOrganizationId = tupOrganizationId == null || tupOrganizationId.isBlank()
                 ? TUP_SLUG : tupOrganizationId.trim();
     }
