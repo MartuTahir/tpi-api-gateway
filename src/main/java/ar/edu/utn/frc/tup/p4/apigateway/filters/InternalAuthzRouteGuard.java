@@ -8,9 +8,11 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -24,8 +26,8 @@ public final class InternalAuthzRouteGuard implements GlobalFilter, Ordered {
     private static final String ROUTE_PATTERN = "/api/users/internal/authz/**";
     /** Scope Users requires for effective permissions reads. */
     private static final String REQUIRED_SCOPE = "users.authz.read";
-    /** Path matcher for the private Users endpoint. */
-    private static final AntPathMatcher MATCHER = new AntPathMatcher();
+    /** Uses the same decoded segment semantics as Gateway route predicates. */
+    private static final PathPattern ROUTE = PathPatternParser.defaultInstance.parse(ROUTE_PATTERN);
     /** Runs after audience validation and before organization routing checks. */
     private static final int ORDER = 61;
 
@@ -38,8 +40,8 @@ public final class InternalAuthzRouteGuard implements GlobalFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String path = exchange.getRequest().getPath().value();
-        if (!MATCHER.match(ROUTE_PATTERN, path)) {
+        PathContainer path = exchange.getRequest().getPath().pathWithinApplication();
+        if (!ROUTE.matches(path)) {
             return chain.filter(exchange);
         }
 

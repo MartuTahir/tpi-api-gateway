@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 
+import java.net.URI;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +43,19 @@ class InternalAuthzRouteIT extends AbstractGatewayTest {
                         "course-service", "users-service", "users.profile.read"))
                 .exchange().expectStatus().isForbidden()
                 .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/access-denied"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void an_encoded_authz_segment_cannot_bypass_the_required_scope() throws InterruptedException {
+        String encodedPath = PATH.replace("/authz/", "/%61uthz/");
+        client.get().uri(URI.create("http://localhost:" + port + encodedPath))
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "course-service", "users-service", "users.profile.read"))
+                .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(value ->
                         assertThat((String) value).endsWith("/access-denied"));
 
