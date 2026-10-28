@@ -28,6 +28,8 @@ import static org.mockito.Mockito.when;
 /** A person without an organization only reaches the platform namespaces. */
 class OrganizationServiceGuardTest {
 
+    private static final String ORG_ID = "33333333-3333-4333-8333-333333333333";
+
     private final OrganizationServiceGuard guard = new OrganizationServiceGuard(
             mock(OrganizationProperties.class), mock(GatewayRoutingProperties.class),
             mock(OrganizationStateRepository.class));
@@ -74,9 +76,9 @@ class OrganizationServiceGuardTest {
     })
     void special_transport_routes_use_the_public_segment_from_their_path(String path) {
         OrganizationProperties organizations = new OrganizationProperties(
-                Map.of("org-1", List.of("practical-challenge")), List.of(), "tup-id");
+                Map.of(ORG_ID, List.of("practical-challenge")), List.of());
         OrganizationStateRepository states = mock(OrganizationStateRepository.class);
-        when(states.findOrganizationState("org-1")).thenReturn(Mono.just(new OrganizationState.Active()));
+        when(states.findOrganizationState(ORG_ID)).thenReturn(Mono.just(new OrganizationState.Active()));
         OrganizationServiceGuard routeGuard = new OrganizationServiceGuard(organizations,
                 new GatewayRoutingProperties(List.of("practical-challenge-service"), "-service", "/api"), states);
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
@@ -85,7 +87,7 @@ class OrganizationServiceGuardTest {
                         .uri(URI.create("lb://practical-challenge-service")).build());
         exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, Jwt.withTokenValue("token")
                 .header("alg", "none").subject("person-1")
-                .claim("type", "user").claim("org_id", "org-1").build());
+                .claim("type", "user").claim("org_id", ORG_ID).build());
         AtomicBoolean chained = new AtomicBoolean();
 
         StepVerifier.create(routeGuard.filter(exchange, ignored -> {

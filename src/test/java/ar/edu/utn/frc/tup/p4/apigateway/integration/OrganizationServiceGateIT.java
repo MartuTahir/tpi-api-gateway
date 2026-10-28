@@ -25,13 +25,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 @org.springframework.test.context.TestPropertySource(properties = {
-        "gateway.organizations.tup-organization-id=11111111-1111-1111-1111-111111111111",
         "gateway.organizations.enabled-services.11111111-1111-1111-1111-111111111111[0]=*",
         "gateway.organizations.enabled-services.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa[0]=users"
 })
 class OrganizationServiceGateIT extends AbstractGatewayTest {
 
-    private static final String TUP_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String TEST_ORG_ID = "11111111-1111-1111-1111-111111111111";
     private static final String CONFIGURED_ORG_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     private static final String ASSESSMENT_PATH = "/api/practical-challenge/assessment/ingest";
     private static final String ASSESSMENT_SERVICE = "practical-challenge-service";
@@ -47,7 +46,7 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
     @ParameterizedTest(name = "TUP can use allowlisted segment {0}")
     @MethodSource("allowlistedSegments")
     void TUP_can_use_every_allowlisted_service_segment(String path) throws InterruptedException {
-        requestAsPerson(path, TUP_ID, "STUDENT")
+        requestAsPerson(path, TEST_ORG_ID, "STUDENT")
                 .expectStatus().isOk();
 
         assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
@@ -95,7 +94,7 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
     void supported_principal_types_reach_their_allowlisted_service(
             String principalType, String path) throws InterruptedException {
         switch (principalType) {
-            case "person" -> requestAsPerson(path, TUP_ID, "STUDENT").expectStatus().isOk();
+            case "person" -> requestAsPerson(path, TEST_ORG_ID, "STUDENT").expectStatus().isOk();
             case "platform" -> requestAsPerson(path, null, "ADMIN").expectStatus().isOk();
             case "service" -> client.get().uri(gatewayUri(path))
                     .header("Authorization", "Bearer " + TokenFactory.service(

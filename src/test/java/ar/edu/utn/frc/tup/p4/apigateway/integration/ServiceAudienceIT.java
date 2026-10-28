@@ -56,7 +56,7 @@ class ServiceAudienceIT extends AbstractGatewayTest {
         // the filter only looks at type: service (DEC-36).
         UUID u = UUID.randomUUID();
         seedSession(redis, u, "sid-1");
-        String organizationId = "00000000-0000-4000-8000-000000000001";
+        String organizationId = TEST_ORGANIZATION_ID;
         seedOrganizationStatus(redis, organizationId, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(u, "sid-1",

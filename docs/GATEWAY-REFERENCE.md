@@ -492,36 +492,35 @@ is the anti-spoofing contract.
 
 | Variable | Property | Default |
 |---|---|---|
-| `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `00000000-0000-4000-8000-000000000001` (the fixed TUP organization id) |
 | `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `[]`; organizations without an explicit matrix entry are closed |
-| — | `gateway.organizations.enabled-services` | `tup: ["*"]`; entries override the default for one organization |
+| — | `gateway.organizations.enabled-services` | empty; one entry per organization, keyed by organization UUID |
 
-The service matrix keys may be organization UUIDs (matching `org_id`) or a
-signed `org_slug` claim if the issuer provides one. The reserved `tup` entry is
-matched to `tup-organization-id`. A value of `"*"` enables every allowlisted
-service segment; otherwise list the public path segments, such as `users` or
-`course`. `default-enabled-services` applies only when neither the UUID nor a
-signed slug has an explicit entry; its default is empty, so unlisted
-organizations receive no services. An explicit empty list disables all service
-segments for that organization. TUP remains explicitly open through its `tup`
-registry entry. Every request still requires a Redis status of
+The gateway knows no organization in particular: there is no TUP id, no slug
+and no implicit entry. The keys of `enabled-services` are organization UUIDs
+(matching the signed `org_id` claim, compared case-insensitively); any other
+key fails the startup. Compose renders one entry per registry organization,
+TUP included. A value of `"*"` enables every allowlisted service segment;
+otherwise list the public path segments, such as `users` or `course`.
+`default-enabled-services` applies only when the organization id has no
+explicit entry; its default is empty, so unlisted organizations receive no
+services. An explicit empty list disables all service segments for that
+organization. Every request still requires a Redis status of
 `ACTIVE`; `SUSPENDED` returns 401 and a missing or unavailable status returns
 503. For example:
 
 ```yaml
 gateway:
   organizations:
-    tup-organization-id: 00000000-0000-4000-8000-000000000001
     default-enabled-services: []
     enabled-services:
-      tup: ["*"]
+      11111111-1111-4111-8111-111111111111: ["*"]
       7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
-      restricted-organization: []
+      22222222-2222-4222-8222-222222222222: []
 ```
 
 Only set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` when an environment
 deliberately chooses to open every unlisted organization. For a permitted
-organization, add its UUID or signed slug to `enabled-services` with the allowed
+organization, add its UUID to `enabled-services` with the allowed
 path segments.
 
 ### Organization status

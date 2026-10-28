@@ -221,16 +221,11 @@ gateway:
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 
-  # D-O2 - coarse route-level service matrix. Active organizations without an
-  # explicit entry are closed by default; TUP keeps its explicit all-services
-  # entry.
-  # Set GATEWAY_TUP_ORGANIZATION_ID to the UUID inserted by the Users seed.
+  # D-O2 - coarse route-level service matrix, keyed by organization UUID only.
+  # Organizations without an explicit entry are closed by default; compose
+  # renders one entry per organization (enabled-services.<organization id>).
   organizations:
-    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:00000000-0000-4000-8000-000000000001}
     default-enabled-services: []
-    enabled-services:
-      tup:
-        - "*"
 
   # DEC-42 - maximum concurrency per destination. See BulkheadFilter: the
   # breaker measures failures and the bulkhead measures occupancy, and a slow

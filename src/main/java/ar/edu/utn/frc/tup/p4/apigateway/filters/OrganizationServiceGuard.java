@@ -127,9 +127,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         }
 
         String serviceSegment = serviceSegment(exchange);
-        Object slugClaim = jwt.getClaims().get("org_slug");
-        String organizationSlug = slugClaim instanceof String value ? value.trim() : null;
-        if (organizations.serviceEnabled(organizationId, organizationSlug, serviceSegment)) {
+        if (organizations.serviceEnabled(organizationId, serviceSegment)) {
             return chain.filter(exchange);
         }
 

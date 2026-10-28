@@ -20,7 +20,7 @@ class NotificationsGatewayAccessIT extends AbstractGatewayTest {
 
     private static final String ADMIN_CATEGORIES = "/api/notifications/admin/notification-categories";
     private static final String BOUNCE_WEBHOOK = "/api/notifications/mailing/bounces";
-    private static final String TUP_ID = "11111111-1111-1111-1111-111111111111";
+    private static final String TEST_ORG_ID = "11111111-1111-1111-1111-111111111111";
 
     @Autowired
     private ReactiveStringRedisTemplate redis;
@@ -49,19 +49,19 @@ class NotificationsGatewayAccessIT extends AbstractGatewayTest {
         UUID userId = UUID.randomUUID();
         String sid = "sid-notifications-organization";
         seedSession(redis, userId, sid);
-        seedOrganizationStatus(redis, TUP_ID, "ACTIVE");
+        seedOrganizationStatus(redis, TEST_ORG_ID, "ACTIVE");
 
         client.get().uri(ADMIN_CATEGORIES)
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
                         TokenFactory.person(userId, sid, builder -> {
                             builder.claim("roles", List.of("ADMIN"));
-                            builder.claim("org_id", TUP_ID);
+                            builder.claim("org_id", TEST_ORG_ID);
                         }))
                 .exchange().expectStatus().isOk();
 
         RecordedRequest received = lastRequestToDestination();
         assertThat(received.getPath()).isEqualTo(ADMIN_CATEGORIES);
-        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TUP_ID);
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TEST_ORG_ID);
     }
 
     @Test
