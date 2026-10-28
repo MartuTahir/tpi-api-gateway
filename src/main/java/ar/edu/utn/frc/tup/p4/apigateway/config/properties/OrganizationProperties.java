@@ -13,7 +13,7 @@ import java.util.TreeMap;
  *
  * @param enabledServices explicit organization overrides
  * @param defaultEnabledServices defaults for unlisted orgs; empty means closed
- * @param tupOrganizationId seeded TUP id or bootstrap slug
+ * @param tupOrganizationId id of the seeded TUP organization; required, there is no default
  */
 @ConfigurationProperties(prefix = "gateway.organizations")
 public record OrganizationProperties(Map<String, List<String>> enabledServices,
@@ -26,12 +26,12 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
     public static final String ALL_SERVICES = "*";
 
     /**
-     * Normalizes organization keys and service segments.
+     * Normalizes organization keys and service segments and requires the TUP organization id.
      * A null default leaves unlisted organizations closed.
      *
      * @param enabledServices explicit organization overrides
      * @param defaultEnabledServices default segments for unlisted organizations
-     * @param tupOrganizationId seeded TUP id or bootstrap slug
+     * @param tupOrganizationId id of the seeded TUP organization; required, there is no default
      */
     @SuppressWarnings("PMD.UnusedAssignment")
     public OrganizationProperties {
@@ -49,8 +49,11 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
         enabledServices = Collections.unmodifiableMap(normalized);
         defaultEnabledServices = defaultEnabledServices == null
                 ? List.of() : normalizeSegments(defaultEnabledServices);
-        tupOrganizationId = tupOrganizationId == null || tupOrganizationId.isBlank()
-                ? TUP_SLUG : tupOrganizationId.trim();
+        if (tupOrganizationId == null || tupOrganizationId.isBlank()) {
+            throw new IllegalStateException("gateway.organizations.tup-organization-id is required: set "
+                    + "GATEWAY_TUP_ORGANIZATION_ID to the id of the seeded TUP organization");
+        }
+        tupOrganizationId = tupOrganizationId.trim();
     }
 
     private static List<String> normalizeSegments(List<String> segments) {

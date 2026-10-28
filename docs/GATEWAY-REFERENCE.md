@@ -492,7 +492,7 @@ is the anti-spoofing contract.
 
 | Variable | Property | Default |
 |---|---|---|
-| `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | `00000000-0000-4000-8000-000000000001` (the fixed TUP organization id) |
+| `GATEWAY_TUP_ORGANIZATION_ID` | `gateway.organizations.tup-organization-id` | none; required. The gateway fails at startup when it is missing or blank |
 | `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `[]`; organizations without an explicit matrix entry are closed |
 | — | `gateway.organizations.enabled-services` | `tup: ["*"]`; entries override the default for one organization |
 
@@ -511,7 +511,7 @@ registry entry. Every request still requires a Redis status of
 ```yaml
 gateway:
   organizations:
-    tup-organization-id: 00000000-0000-4000-8000-000000000001
+    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID}
     default-enabled-services: []
     enabled-services:
       tup: ["*"]

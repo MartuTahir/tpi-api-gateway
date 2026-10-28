@@ -224,9 +224,10 @@ gateway:
   # D-O2 - coarse route-level service matrix. Active organizations without an
   # explicit entry are closed by default; TUP keeps its explicit all-services
   # entry.
-  # Set GATEWAY_TUP_ORGANIZATION_ID to the UUID inserted by the Users seed.
+  # GATEWAY_TUP_ORGANIZATION_ID is required (the UUID inserted by the Users seed):
+  # it has no default and the gateway refuses to start while it is blank.
   organizations:
-    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:00000000-0000-4000-8000-000000000001}
+    tup-organization-id: ${GATEWAY_TUP_ORGANIZATION_ID:}
     default-enabled-services: []
     enabled-services:
       tup:

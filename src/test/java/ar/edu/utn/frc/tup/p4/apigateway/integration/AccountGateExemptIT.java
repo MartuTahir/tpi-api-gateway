@@ -19,8 +19,6 @@ import java.util.UUID;
 })
 class AccountGateExemptIT extends AbstractGatewayTest {
 
-    private static final String TUP_ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
-
     @Autowired ReactiveStringRedisTemplate redis;
 
     private String pending(UUID u) {

@@ -31,8 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 class ResilienceIT extends AbstractGatewayTest {
 
-    private static final String TUP_ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
-
     @Autowired ReactiveStringRedisTemplate redis;
     @Autowired CircuitBreakerRegistry circuitBreakerRegistry;
     @Autowired TimeLimiterRegistry timeLimiterRegistry;
