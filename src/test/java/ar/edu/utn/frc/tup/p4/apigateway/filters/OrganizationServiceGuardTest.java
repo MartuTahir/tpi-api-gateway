@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperti
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.OrganizationProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -96,5 +98,60 @@ class OrganizationServiceGuardTest {
         })).verifyComplete();
 
         assertThat(chained.get()).isTrue();
+    }
+
+    @Test
+    void active_organization_without_static_entry_uses_default_service_list() {
+        GuardResult result = organizationRequest(
+                new OrganizationProperties(Map.of(), List.of("users")),
+                new OrganizationState.Active());
+
+        assertThat(result.chained()).isTrue();
+    }
+
+    @Test
+    void organization_with_unknown_status_is_rejected_even_when_default_services_are_configured() {
+        GuardResult result = organizationRequest(
+                new OrganizationProperties(Map.of(), List.of("users")),
+                new OrganizationState.Unavailable(new IllegalStateException("Organization status is missing")));
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
+    void suspended_organization_is_rejected_even_when_default_services_are_configured() {
+        GuardResult result = organizationRequest(
+                new OrganizationProperties(Map.of(), List.of("users")),
+                new OrganizationState.Suspended());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    private static GuardResult organizationRequest(OrganizationProperties organizations,
+                                                  OrganizationState state) {
+        OrganizationStateRepository states = mock(OrganizationStateRepository.class);
+        when(states.findOrganizationState(ORG_ID)).thenReturn(Mono.just(state));
+        OrganizationServiceGuard routeGuard = new OrganizationServiceGuard(organizations,
+                new GatewayRoutingProperties(List.of("users-service"), "-service", "/api"), states);
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me"));
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                Route.async().id("users").predicate(ignored -> true)
+                        .uri(URI.create("lb://users-service")).build());
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, Jwt.withTokenValue("token")
+                .header("alg", "none").subject("person-1")
+                .claim("type", "user").claim("org_id", ORG_ID).build());
+        AtomicBoolean chained = new AtomicBoolean();
+
+        StepVerifier.create(routeGuard.filter(exchange, ignored -> {
+            chained.set(true);
+            return Mono.empty();
+        })).verifyComplete();
+
+        return new GuardResult(chained.get(), exchange.getResponse().getStatusCode());
+    }
+
+    private record GuardResult(boolean chained, HttpStatusCode status) {
     }
 }

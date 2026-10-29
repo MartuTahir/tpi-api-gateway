@@ -222,10 +222,23 @@ gateway:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
 
   # D-O2 - coarse route-level service matrix, keyed by organization UUID only.
-  # Organizations without an explicit entry are closed by default; compose
-  # renders one entry per organization (enabled-services.<organization id>).
+  # Organizations without an explicit entry use this bounded default; compose
+  # can still override individual organizations by UUID.
   organizations:
-    default-enabled-services: []
+    default-enabled-services:
+      - users
+      - notifications
+      - course
+      - llm
+      - theoretical-challenge
+      - accounting
+      - sandbox
+      - practical-challenge
+      - engine-challenge
+      - roadmap
+      - backoffice
+      - market
+      - community
 
   # DEC-42 - maximum concurrency per destination. See BulkheadFilter: the
   # breaker measures failures and the bulkhead measures occupancy, and a slow

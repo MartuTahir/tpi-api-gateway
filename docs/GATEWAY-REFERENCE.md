@@ -492,7 +492,7 @@ is the anti-spoofing contract.
 
 | Variable | Property | Default |
 |---|---|---|
-| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | `[]`; organizations without an explicit matrix entry are closed |
+| `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` | `gateway.organizations.default-enabled-services` | Explicit list of registered service segments for active organizations without a matrix entry |
 | — | `gateway.organizations.enabled-services` | empty; one entry per organization, keyed by organization UUID |
 
 The gateway knows no organization in particular: there is no TUP id, no slug
@@ -502,26 +502,28 @@ key fails the startup. Compose renders one entry per registry organization,
 TUP included. A value of `"*"` enables every allowlisted service segment;
 otherwise list the public path segments, such as `users` or `course`.
 `default-enabled-services` applies only when the organization id has no
-explicit entry; its default is empty, so unlisted organizations receive no
-services. An explicit empty list disables all service segments for that
-organization. Every request still requires a Redis status of
+explicit entry. Its configured default is an explicit list of registered
+segments, not a wildcard; future services remain closed until added. An
+explicit empty matrix entry disables all service segments for that organization.
+Every request still requires a Redis status of
 `ACTIVE`; `SUSPENDED` returns 401 and a missing or unavailable status returns
 503. For example:
 
 ```yaml
 gateway:
   organizations:
-    default-enabled-services: []
+    default-enabled-services: [users, notifications, course, llm, theoretical-challenge, accounting, sandbox, practical-challenge, engine-challenge, roadmap, backoffice, market, community]
     enabled-services:
       11111111-1111-4111-8111-111111111111: ["*"]
       7d4553b2-4d85-4eec-88cc-c73c203e912a: [users, course]
       22222222-2222-4222-8222-222222222222: []
 ```
 
-Only set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES=*` when an environment
-deliberately chooses to open every unlisted organization. For a permitted
-organization, add its UUID to `enabled-services` with the allowed
-path segments.
+Set `GATEWAY_ORGANIZATIONS_DEFAULTENABLEDSERVICES` to a deliberate list when an
+environment needs a different default. Use `*` only when that environment
+deliberately chooses to open every allowlisted service to active organizations
+without an explicit entry. For an organization with a different policy, add its
+UUID to `enabled-services` with the allowed path segments.
 
 ### Organization status
 

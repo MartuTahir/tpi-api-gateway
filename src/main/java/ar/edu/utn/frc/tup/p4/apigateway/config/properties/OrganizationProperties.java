@@ -10,7 +10,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Service access matrix keyed by organization id, with a closed default for organizations
+ * Service access matrix keyed by organization id, with a configurable default for organizations
  * without an entry. The gateway knows no organization in particular.
  *
  * @param enabledServices organization id (UUID) to enabled service segments

@@ -8,11 +8,12 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 ## Organization service access
 
 An active organization without an explicit `gateway.organizations.enabled-services`
-entry has no service access by default. The matrix is keyed by organization UUID
-only; the gateway knows no organization in particular, so every organization,
-TUP included, needs an explicit entry. An
-empty list keeps an organization closed. Redis organization status remains
-required for access. See the [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-service-matrix)
+entry uses the configured `gateway.organizations.default-enabled-services` list.
+The default is an explicit list of registered service segments; it does not
+enable future services automatically. An entry in the UUID-keyed matrix overrides
+that list, and an empty entry keeps the organization closed. Redis organization
+status remains required: suspended, missing, and unknown statuses do not grant
+access. See the [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-service-matrix)
 for configuration details.
 
 ## Production profile
