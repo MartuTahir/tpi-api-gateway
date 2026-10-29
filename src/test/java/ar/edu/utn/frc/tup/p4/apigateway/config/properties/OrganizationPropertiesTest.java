@@ -61,11 +61,12 @@ class OrganizationPropertiesTest {
     @Test
     void enables_only_the_configured_segments_and_matches_the_id_case_insensitively() {
         OrganizationProperties properties = new OrganizationProperties(
-                Map.of(ORG_A.toUpperCase(), List.of("users", "course")), List.of("*"));
+                Map.of(ORG_A.toUpperCase(), List.of("users", "course")), List.of("users", "course"));
 
         assertThat(properties.serviceEnabled(ORG_A, "users")).isTrue();
         assertThat(properties.serviceEnabled(ORG_A, "cursos")).isFalse();
         assertThat(properties.serviceEnabled(UNLISTED, "users")).isTrue();
+        assertThat(properties.serviceEnabled(UNLISTED, "llm")).isFalse();
     }
 
     @Test
