@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperti
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.OrganizationProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -31,10 +33,12 @@ import static org.mockito.Mockito.when;
 class OrganizationServiceGuardTest {
 
     private static final String ORG_ID = "33333333-3333-4333-8333-333333333333";
+    private static final String REJECTIONS_METRIC = "gateway.organization.service.guard.rejections";
+    private static final String USERS_SEGMENT = "users";
 
     private final OrganizationServiceGuard guard = new OrganizationServiceGuard(
             mock(OrganizationProperties.class), mock(GatewayRoutingProperties.class),
-            mock(OrganizationStateRepository.class));
+            mock(OrganizationStateRepository.class), new SimpleMeterRegistry());
 
     private boolean passes(String path) {
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
@@ -82,7 +86,8 @@ class OrganizationServiceGuardTest {
         OrganizationStateRepository states = mock(OrganizationStateRepository.class);
         when(states.findOrganizationState(ORG_ID)).thenReturn(Mono.just(new OrganizationState.Active()));
         OrganizationServiceGuard routeGuard = new OrganizationServiceGuard(organizations,
-                new GatewayRoutingProperties(List.of("practical-challenge-service"), "-service", "/api"), states);
+                new GatewayRoutingProperties(List.of("practical-challenge-service"), "-service", "/api"), states,
+                new SimpleMeterRegistry());
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
         exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
                 Route.async().id("special-transport").predicate(ignored -> true)
@@ -107,6 +112,7 @@ class OrganizationServiceGuardTest {
                 new OrganizationState.Active());
 
         assertThat(result.chained()).isTrue();
+        assertThat(result.rejections("service-disabled")).isZero();
     }
 
     @Test
@@ -117,6 +123,9 @@ class OrganizationServiceGuardTest {
 
         assertThat(result.chained()).isFalse();
         assertThat(result.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result.rejections("status-missing")).isEqualTo(1);
+        assertThat(result.responseBody()).contains("No se pudo verificar la organización");
+        assertThat(result.retryAfter()).isEqualTo("5");
     }
 
     @Test
@@ -127,18 +136,52 @@ class OrganizationServiceGuardTest {
 
         assertThat(result.chained()).isFalse();
         assertThat(result.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(result.rejections("suspended")).isEqualTo(1);
+        assertThat(result.responseBody()).contains("Volvé a iniciar sesión cuando la organización se reactive.");
+    }
+
+    @Test
+    void disabled_service_keeps_the_generic_not_found_response_and_records_its_reason() {
+        GuardResult result = organizationRequest(
+                new OrganizationProperties(Map.of(ORG_ID, List.of()), List.of()),
+                new OrganizationState.Active());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(result.rejections("service-disabled")).isEqualTo(1);
+        assertThat(result.responseBody()).contains("\"detail\":\"The requested route does not exist.\"");
+    }
+
+    @Test
+    void unknown_route_keeps_the_generic_not_found_response_and_records_its_reason() {
+        GuardResult result = organizationRequest(
+                new OrganizationProperties(Map.of(ORG_ID, List.of(USERS_SEGMENT)), List.of()),
+                new OrganizationState.Active(), false);
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(result.rejections("route-unknown")).isEqualTo(1);
+        assertThat(result.responseBody()).contains("\"detail\":\"The requested route does not exist.\"");
     }
 
     private static GuardResult organizationRequest(OrganizationProperties organizations,
                                                   OrganizationState state) {
+        return organizationRequest(organizations, state, true);
+    }
+
+    private static GuardResult organizationRequest(OrganizationProperties organizations,
+                                                   OrganizationState state, boolean routeKnown) {
         OrganizationStateRepository states = mock(OrganizationStateRepository.class);
         when(states.findOrganizationState(ORG_ID)).thenReturn(Mono.just(state));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
         OrganizationServiceGuard routeGuard = new OrganizationServiceGuard(organizations,
-                new GatewayRoutingProperties(List.of("users-service"), "-service", "/api"), states);
+                new GatewayRoutingProperties(List.of("users-service"), "-service", "/api"), states, registry);
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me"));
-        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
-                Route.async().id("users").predicate(ignored -> true)
-                        .uri(URI.create("lb://users-service")).build());
+        if (routeKnown) {
+            exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                    Route.async().id("users").predicate(ignored -> true)
+                            .uri(URI.create("lb://users-service")).build());
+        }
         exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, Jwt.withTokenValue("token")
                 .header("alg", "none").subject("person-1")
                 .claim("type", "user").claim("org_id", ORG_ID).build());
@@ -149,9 +192,17 @@ class OrganizationServiceGuardTest {
             return Mono.empty();
         })).verifyComplete();
 
-        return new GuardResult(chained.get(), exchange.getResponse().getStatusCode());
+        String body = chained.get() ? null : exchange.getResponse().getBodyAsString().block();
+        String retryAfter = exchange.getResponse().getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        return new GuardResult(chained.get(), exchange.getResponse().getStatusCode(), body, retryAfter, registry);
     }
 
-    private record GuardResult(boolean chained, HttpStatusCode status) {
+    private record GuardResult(boolean chained, HttpStatusCode status, String responseBody,
+                               String retryAfter, SimpleMeterRegistry registry) {
+
+        private double rejections(String reason) {
+            var counter = registry.find(REJECTIONS_METRIC).tag("reason", reason).counter();
+            return counter == null ? 0 : counter.count();
+        }
     }
 }
