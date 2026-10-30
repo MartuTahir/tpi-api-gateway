@@ -46,10 +46,14 @@ public abstract class AbstractGatewayTest {
     protected static final RedisContainer REDIS;
     protected static final MockWebServer JWKS;
     protected static final MockWebServer DESTINATION;
+    /** Separate private authority endpoint: admission traffic never contaminates destination assertions. */
+    protected static final MockWebServer ADMISSION;
 
     static {
         REDIS = new RedisContainer(DockerImageName.parse("redis:7-alpine"));
         REDIS.start();
+        ADMISSION = new MockWebServer();
+        ADMISSION.setDispatcher(new SessionAdmissionFixture(REDIS.getHost(), REDIS.getMappedPort(6379)));
 
         JWKS = new MockWebServer();
         JWKS.setDispatcher(new Dispatcher() {
@@ -72,6 +76,7 @@ public abstract class AbstractGatewayTest {
         try {
             JWKS.start();
             DESTINATION.start();
+            ADMISSION.start();
         } catch (IOException e) {
             throw new IllegalStateException("Could not start the MockWebServer instances", e);
         }
@@ -108,6 +113,9 @@ public abstract class AbstractGatewayTest {
 
     @DynamicPropertySource
     public static void properties(DynamicPropertyRegistry r) {
+        r.add("gateway.session-admission.base-url", () -> "http://session-authority-fixture");
+        r.add("spring.cloud.discovery.client.simple.instances.session-authority-fixture[0].uri",
+                () -> ADMISSION.url("/").toString());
         r.add("gateway.organizations.enabled-services." + TEST_ORGANIZATION_ID + "[0]", () -> "*");
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));

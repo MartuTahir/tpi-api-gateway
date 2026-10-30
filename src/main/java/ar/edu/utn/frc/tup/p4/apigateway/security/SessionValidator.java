@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.apigateway.repository.SessionRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.SessionRepository.SessionState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
@@ -52,7 +53,7 @@ public class SessionValidator {
      *
      * @param sessionRepository the repository that reads the active sid
      */
-    public SessionValidator(SessionRepository sessionRepository) {
+    public SessionValidator(@Qualifier("authoritySessionRepository") SessionRepository sessionRepository) {
         this.sessions = sessionRepository;
     }
 
@@ -84,7 +85,7 @@ public class SessionValidator {
                 yield Decision.CLOSED;
             }
             case SessionState.Unavailable nd -> {
-                LOG.error("SESSION_UNVERIFIABLE sub={} - Redis is not responding",
+                LOG.error("SESSION_UNVERIFIABLE sub={} - session authority is unavailable",
                         jwt.getSubject(), nd.cause());
                 yield Decision.UNVERIFIABLE;
             }
