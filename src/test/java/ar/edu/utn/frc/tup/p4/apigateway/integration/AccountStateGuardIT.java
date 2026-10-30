@@ -98,9 +98,11 @@ class AccountStateGuardIT extends AbstractGatewayTest {
     @Test
     void a_SERVICE_token_does_not_go_through_this_filter() {
         // An MS does not stand for a person with an account: no status to check.
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " +
-                        TokenFactory.service("cursos-service", "users-service", "users.profile.read"))
+                        TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)))
                 .exchange().expectStatus().isOk();
     }
 }

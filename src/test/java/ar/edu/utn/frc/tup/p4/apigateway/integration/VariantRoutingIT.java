@@ -13,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -36,6 +37,9 @@ class VariantRoutingIT extends VariantGatewayTest {
 
     @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
+
+    @Autowired
+    ReactiveStringRedisTemplate redis;
 
     @DynamicPropertySource
     static void variantsEnabled(DynamicPropertyRegistry r) {
@@ -222,9 +226,11 @@ class VariantRoutingIT extends VariantGatewayTest {
 
     @Test
     void p4_X_Tpi_Variant_reaches_the_destination_intact_and_is_not_reserved() throws Exception {
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " + TokenFactory.service(
-                        "cursos-service", "users-service", "users.profile.read"))
+                        "cursos-service", "users-service", "users.profile.read",
+                        builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)))
                 .header(VARIANT_HEADER, "ramiro")
                 .exchange().expectStatus().isOk();
 

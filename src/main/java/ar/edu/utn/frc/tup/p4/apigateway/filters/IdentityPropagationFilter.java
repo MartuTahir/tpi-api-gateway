@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.util.UUID;
+
 /**
  * Pipeline step 8 - @Order(70). Strips the reserved identity headers,
  * then injects the set derived only from the validated Jwt — never from the
@@ -80,6 +82,10 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                 case SERVICE -> {
                     r.header(IdentityHeaders.SERVICE_ID, principal.subject());
                     r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
+                    String organizationId = validOrganizationId(jwt.getClaims().get("org_id"));
+                    if (organizationId != null) {
+                        r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
+                    }
                     if (principal.onBehalfOf() != null && !principal.onBehalfOf().isBlank()) {
                         // The signed service-token claim is the only accepted
                         // source for this actor header. A client-supplied value
@@ -113,5 +119,16 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
     @Override
     public int getOrder() {
         return ORDER;
+    }
+
+    private String validOrganizationId(Object value) {
+        if (!(value instanceof String text) || !text.equals(text.trim())) {
+            return null;
+        }
+        try {
+            return UUID.fromString(text).toString().equalsIgnoreCase(text) ? text : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 }

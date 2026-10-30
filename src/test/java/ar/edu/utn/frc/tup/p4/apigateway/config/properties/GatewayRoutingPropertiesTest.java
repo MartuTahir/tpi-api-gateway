@@ -1,0 +1,87 @@
+package ar.edu.utn.frc.tup.p4.apigateway.config.properties;
+
+import ar.edu.utn.frc.tup.p4.apigateway.routing.OrganizationRouteClass;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.http.HttpMethod;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class GatewayRoutingPropertiesTest {
+
+    @Test
+    void configured_patterns_declare_each_organization_route_class() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("users-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/users/public/auth/token", HttpMethod.POST, true))
+                .isEqualTo(OrganizationRouteClass.PUBLIC);
+        assertThat(classify(properties, "/api/users/platform/organizations", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/users/internal/authz/users/1/permissions", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/practical-challenge/assessment/ingest", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/users/profile/1", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/actuator/health", HttpMethod.GET, false)).isNull();
+    }
+
+    @Test
+    void public_and_exception_patterns_win_over_the_tenant_wildcard() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("users-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/users/public/auth/login", HttpMethod.POST, true))
+                .isEqualTo(OrganizationRouteClass.PUBLIC);
+        assertThat(classify(properties, "/api/users/internal/authz/users/1/permissions", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/users/me", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+    }
+
+    @Test
+    void global_parameter_reads_are_orgless_but_effective_reads_and_writes_are_tenant_scoped() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("backoffice-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/backoffice/parameters", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/backoffice/parameters/definitions/credit", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/backoffice/parameters/course-defaults/effective",
+                HttpMethod.GET, false)).isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/backoffice/parameters/course-defaults/final-exam",
+                HttpMethod.GET, false)).isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/backoffice/parameters/course-defaults/final-exam",
+                HttpMethod.PUT, false)).isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
+    void route_class_patterns_bind_inside_the_existing_routing_configuration() {
+        GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
+                "gateway.routing.allowlist[0]", "users-service",
+                "gateway.routing.service-id-suffix", "-service",
+                "gateway.routing.path-prefix", "/api",
+                "gateway.routing.organization-route-classes.service-orgless[0].method", "GET",
+                "gateway.routing.organization-route-classes.service-orgless[0].path",
+                "/api/users/internal/authz/**",
+                "gateway.routing.organization-route-classes.service-tenant[0].method", "*",
+                "gateway.routing.organization-route-classes.service-tenant[0].path", "/api/*/**",
+                "gateway.routing.organization-route-classes.platform[0].method", "*",
+                "gateway.routing.organization-route-classes.platform[0].path", "/api/users/platform/**")))
+                .bindOrCreate("gateway.routing", GatewayRoutingProperties.class);
+
+        assertThat(classify(properties, "/api/users/internal/authz/users/1/permissions", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+    }
+
+    private static OrganizationRouteClass classify(GatewayRoutingProperties properties, String path,
+                                                     HttpMethod method, boolean publicRoute) {
+        return properties.organizationRouteClass(path, method, publicRoute);
+    }
+}
