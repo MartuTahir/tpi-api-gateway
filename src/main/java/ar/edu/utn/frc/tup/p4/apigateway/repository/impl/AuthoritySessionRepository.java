@@ -48,7 +48,7 @@ public class AuthoritySessionRepository implements SessionRepository {
                             return response.releaseBody().then(Mono.error(
                                     new IllegalStateException("Unexpected session admission status")));
                         }
-                        return response.bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() { });
+                        return response.<Map<String, Object>>bodyToMono(new ParameterizedTypeReference<>() { });
                     })
                     .switchIfEmpty(Mono.error(new IllegalStateException("Empty session admission response")))
                     .<SessionState>map(result -> {
