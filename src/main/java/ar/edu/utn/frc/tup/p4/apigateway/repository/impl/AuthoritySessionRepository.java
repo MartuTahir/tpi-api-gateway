@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
@@ -43,7 +44,7 @@ public class AuthoritySessionRepository implements SessionRepository {
             }
             return client.get().uri("/internal/session-admission/v1/{user}/{sid}", owner, sid)
                     .exchangeToMono(response -> {
-                        if (response.statusCode().value() != 200) {
+                        if (response.statusCode().value() != HttpStatus.OK.value()) {
                             return response.releaseBody().then(Mono.error(
                                     new IllegalStateException("Unexpected session admission status")));
                         }
