@@ -7,8 +7,9 @@ not the person-admission authority. There is no positive/negative decision cache
 and no fallback to cached Redis acceptance.
 
 Internal request: `GET /internal/session-admission/v1/{userId}/{sid}`.
-Response: `{"version":1,"active":true|false}`. Only version 1 with a non-null
-boolean is accepted. False closes the session; timeout, non-2xx, empty/malformed
+Response: `{"version":1,"active":true|false}`. Only HTTP 200, integer version 1
+and a JSON boolean are accepted; coercible strings/numbers are invalid.
+False closes the session; timeout, every other status, empty/malformed
 or unsupported responses are unverifiable (existing 503 + Retry-After contract).
 No browser JWT, refresh token or cookies are forwarded to this endpoint.
 
@@ -27,7 +28,7 @@ During authority-store failure, deny with 503, never accept a previous success.
 
 The path is outside public `/api/{service}/**` routes; Users must remain private
 and must be upgraded first. See Users `docs/session-revocation-integrity.md`
-for V210, coordinated cutover, poller compatibility and safe rollback. An old
+for V211, coordinated cutover, poller compatibility and safe rollback. An old
 Gateway node still permits old cached authority; remove all such nodes before
 declaring the security cutover complete. SQL capacity/latency is now part of
 person-admission availability.

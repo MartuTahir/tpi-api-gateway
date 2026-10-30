@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.p4.apigateway.repository.SessionRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 
 /** Uncached admission against committed authority and exact SID state. */
@@ -40,20 +42,23 @@ public class AuthoritySessionRepository implements SessionRepository {
                 return Mono.<SessionState>just(new SessionState.Absent());
             }
             return client.get().uri("/internal/session-admission/v1/{user}/{sid}", owner, sid)
-                    .retrieve().bodyToMono(Admission.class)
+                    .exchangeToMono(response -> {
+                        if (response.statusCode().value() != 200) {
+                            return response.releaseBody().then(Mono.error(
+                                    new IllegalStateException("Unexpected session admission status")));
+                        }
+                        return response.bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() { });
+                    })
                     .switchIfEmpty(Mono.error(new IllegalStateException("Empty session admission response")))
                     .<SessionState>map(result -> {
-                        if (result.version() != 1 || result.active() == null) {
+                        if (!Integer.valueOf(1).equals(result.get("version"))
+                                || !(result.get("active") instanceof Boolean)) {
                             throw new IllegalStateException("Unsupported session admission response");
                         }
-                        return result.active() ? new SessionState.Active(sid) : new SessionState.Absent();
+                        return Boolean.TRUE.equals(result.get("active"))
+                                ? new SessionState.Active(sid) : new SessionState.Absent();
                     });
         }).timeout(timeout).onErrorResume(error -> Mono.just(new SessionState.Unavailable(error)));
     }
 
-    /**
-     * @param version protocol version
-     * @param active boxed to distinguish missing JSON from a closed session
-     */
-    public record Admission(int version, Boolean active) { }
 }
