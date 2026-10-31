@@ -88,6 +88,8 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             List<RoutePattern> serviceOrgless = new ArrayList<>(patterns(
                     "/api/users/internal/authz/**", "/api/practical-challenge/assessment/**"));
             serviceOrgless.addAll(getPatterns(
+                    "/api/users/actuator/health", "/api/users/actuator/health/**",
+                    "/api/users/actuator/prometheus",
                     "/api/backoffice/parameters", "/api/backoffice/parameters/{key}",
                     "/api/backoffice/parameters/definitions", "/api/backoffice/parameters/definitions/{key}",
                     "/api/backoffice/parameters/capabilities", "/api/backoffice/parameters/course-defaults",

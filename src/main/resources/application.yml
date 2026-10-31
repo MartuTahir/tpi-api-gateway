@@ -229,6 +229,12 @@ gateway:
       service-orgless:
         - method: '*'
           path: /api/users/internal/authz/**
+        - method: GET
+          path: /api/users/actuator/health
+        - method: GET
+          path: /api/users/actuator/health/**
+        - method: GET
+          path: /api/users/actuator/prometheus
         # Assessment tokens and service clients have no tenant context.
         - method: '*'
           path: /api/practical-challenge/assessment/**

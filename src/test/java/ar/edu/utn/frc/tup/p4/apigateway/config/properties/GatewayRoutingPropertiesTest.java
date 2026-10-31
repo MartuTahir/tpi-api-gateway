@@ -24,6 +24,12 @@ class GatewayRoutingPropertiesTest {
                 .isEqualTo(OrganizationRouteClass.PLATFORM);
         assertThat(classify(properties, "/api/users/internal/authz/users/1/permissions", HttpMethod.GET, false))
                 .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/users/actuator/health", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/users/actuator/health/readiness", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/users/actuator/prometheus", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
         assertThat(classify(properties, "/api/practical-challenge/assessment/ingest", HttpMethod.POST, false))
                 .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
         assertThat(classify(properties, "/api/users/profile/1", HttpMethod.GET, false))
