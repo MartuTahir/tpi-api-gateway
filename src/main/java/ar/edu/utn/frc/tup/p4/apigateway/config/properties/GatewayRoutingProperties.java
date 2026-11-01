@@ -124,7 +124,8 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                     "/api/backoffice/parameters", "/api/backoffice/parameters/{key}",
                     "/api/backoffice/parameters/definitions", "/api/backoffice/parameters/definitions/{key}",
                     "/api/backoffice/parameters/capabilities", "/api/backoffice/parameters/course-defaults",
-                    "/api/backoffice/parameters/course-defaults/{key}"));
+                    "/api/backoffice/parameters/course-defaults/{key}",
+                    "/api/sandbox/sql/operations/capability"));
             List<RoutePattern> serviceTenant = new ArrayList<>(getPatterns(
                     "/api/backoffice/parameters/course-defaults/effective"));
             serviceTenant.addAll(patterns("/api/*/**"));

@@ -68,6 +68,21 @@ class GatewayRoutingPropertiesTest {
     }
 
     @Test
+    void sandbox_sql_capability_read_is_orgless_but_the_rest_of_the_sandbox_stays_tenant_scoped() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("sandbox-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/sandbox/sql/operations/capability", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(classify(properties, "/api/sandbox/sql/operations/capability", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/sandbox/sql/operations/capability/other", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/sandbox/sql/operations/execute", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
     void route_class_patterns_bind_inside_the_existing_routing_configuration() {
         GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
                 "gateway.routing.allowlist[0]", "users-service",
