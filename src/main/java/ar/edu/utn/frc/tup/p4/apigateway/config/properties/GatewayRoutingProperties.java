@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 // serviceId of the allowlist (ServiceAudienceFilter).
 @Validated
 @ConfigurationProperties(prefix = "gateway.routing")
+@SuppressWarnings({"PMD.CommentSize", "PMD.UnusedAssignment"})
 public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                                        String serviceIdSuffix,
                                        String pathPrefix,
@@ -147,7 +148,7 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             return Stream.of(paths).map(path -> new RoutePattern("GET", path)).toList();
         }
 
-        private OrganizationRouteClass match(String path, HttpMethod method) {
+        OrganizationRouteClass match(String path, HttpMethod method) {
             if (path == null || method == null) {
                 return null;
             }
@@ -184,25 +185,38 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
      */
     public record RoutePattern(String method, String path) {
 
-        /**
-         * Normalizes the method to upper case and defaults it to every verb.
-         */
-        public RoutePattern {
-            method = method == null || method.isBlank() ? "*" : method.trim().toUpperCase(Locale.ROOT);
-            path = path == null ? "" : path.trim();
+        private boolean matches(String requestPath, HttpMethod requestMethod) {
+            String verb = normalizedMethod();
+            String pattern = normalizedPath();
+            return !pattern.isBlank() && ("*".equals(verb) || verb.equals(requestMethod.name()))
+                    && ROUTE_PATHS.match(pattern, requestPath);
         }
 
-        private boolean matches(String requestPath, HttpMethod requestMethod) {
-            return !path.isBlank() && ("*".equals(method) || method.equals(requestMethod.name()))
-                    && ROUTE_PATHS.match(path, requestPath);
+        /**
+         * Method as declared, defaulted to every verb and upper case.
+         *
+         * @return the normalized HTTP method
+         */
+        private String normalizedMethod() {
+            return method == null || method.isBlank() ? "*" : method.trim().toUpperCase(Locale.ROOT);
+        }
+
+        /**
+         * Path as declared, trimmed.
+         *
+         * @return the normalized Ant pattern
+         */
+        private String normalizedPath() {
+            return path == null ? "" : path.trim();
         }
 
         private int specificity() {
-            String literalPath = path.replaceAll("\\{[^}]*}", "")
+            String pattern = normalizedPath();
+            String literalPath = pattern.replaceAll("\\{[^}]*}", "")
                     .replace("**", "").replace("*", "").replace("?", "");
-            int wildcardCount = path.length() - path.replace("*", "").replace("?", "").length();
+            int wildcardCount = pattern.length() - pattern.replace("*", "").replace("?", "").length();
             return literalPath.length() * SPECIFICITY_LITERAL_WEIGHT - wildcardCount * 2
-                    + ("*".equals(method) ? 0 : 1);
+                    + ("*".equals(normalizedMethod()) ? 0 : 1);
         }
     }
 

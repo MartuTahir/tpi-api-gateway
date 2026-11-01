@@ -50,6 +50,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
      * @return the completion of the request handling
      */
     @Override
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
 

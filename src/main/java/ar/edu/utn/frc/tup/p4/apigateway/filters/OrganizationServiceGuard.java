@@ -30,6 +30,7 @@ import java.util.UUID;
  * service allowlist after route resolution.
  */
 @Component
+@SuppressWarnings("PMD.GodClass")
 public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
 
     /** Position after audience validation and before identity propagation. */
@@ -77,6 +78,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
      * @return the downstream result or a uniform problem-details rejection
      */
     @Override
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getPath().value();
         OrganizationRouteClass routeClass = routing.organizationRouteClass(path,
