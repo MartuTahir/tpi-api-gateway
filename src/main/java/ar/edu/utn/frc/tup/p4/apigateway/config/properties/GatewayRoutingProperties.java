@@ -72,7 +72,10 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
         return organizationRouteClasses.match(path, method);
     }
 
-    /** Route-class method and path patterns configured under {@code gateway.routing}. */
+    /**
+     * Route-class method and path patterns configured under
+     * {@code gateway.routing}.
+     */
     public record OrganizationRouteClasses(List<RoutePattern> platform,
                                            List<RoutePattern> serviceOrgless,
                                            List<RoutePattern> serviceTenant) {
