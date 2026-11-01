@@ -13,7 +13,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.util.UUID;
 
 /**
  * Pipeline step 8 - @Order(70). Strips the reserved identity headers,
@@ -77,13 +76,14 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                     r.header(IdentityHeaders.SESSION_ID, principal.sid());
                     String organizationId = jwt.getClaimAsString("org_id");
                     if (organizationId != null && !organizationId.isBlank()) {
-                        r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
+                        String canonical = OrganizationIds.canonical(organizationId);
+                        r.header(IdentityHeaders.ORGANIZATION_ID, canonical != null ? canonical : organizationId);
                     }
                 }
                 case SERVICE -> {
                     r.header(IdentityHeaders.SERVICE_ID, principal.subject());
                     r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
-                    String organizationId = validOrganizationId(jwt.getClaims().get("org_id"));
+                    String organizationId = OrganizationIds.canonical(jwt.getClaims().get("org_id"));
                     if (organizationId != null) {
                         r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
                     }
@@ -120,16 +120,5 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
     @Override
     public int getOrder() {
         return ORDER;
-    }
-
-    private String validOrganizationId(Object value) {
-        if (!(value instanceof String text) || !text.equals(text.trim())) {
-            return null;
-        }
-        try {
-            return UUID.fromString(text).toString().equalsIgnoreCase(text) ? text : null;
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
     }
 }

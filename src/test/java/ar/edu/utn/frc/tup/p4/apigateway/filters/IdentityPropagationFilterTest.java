@@ -62,6 +62,28 @@ class IdentityPropagationFilterTest {
         assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.ORGANIZATION_ID)).isNull();
     }
 
+    @Test
+    void an_uppercase_service_organization_claim_is_forwarded_in_canonical_lowercase() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/internal/authz"));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT,
+                serviceToken("3F2504E0-4F89-41D3-9A0C-0305E82C3301"));
+        ServerWebExchange forwarded = forward(exchange);
+
+        assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.ORGANIZATION_ID))
+                .containsExactly("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+    }
+
+    @Test
+    void an_uppercase_person_organization_claim_is_forwarded_in_canonical_lowercase() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me"));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT,
+                userToken("3F2504E0-4F89-41D3-9A0C-0305E82C3301"));
+        ServerWebExchange forwarded = forward(exchange);
+
+        assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.ORGANIZATION_ID))
+                .containsExactly("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+    }
+
     private ServerWebExchange forward(MockServerWebExchange exchange) {
         AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
         GatewayFilterChain chain = forwardedExchange -> {

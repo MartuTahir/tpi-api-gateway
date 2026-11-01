@@ -22,8 +22,6 @@ import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
 
 /**
  * Enforces organization context, live status, route classes, and the coarse
@@ -188,16 +186,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     }
 
     private static String normalizeUuid(Object value) {
-        if (!(value instanceof String text) || !text.equals(text.trim())) {
-            return null;
-        }
-        try {
-            UUID uuid = UUID.fromString(text);
-            String canonical = uuid.toString();
-            return canonical.equalsIgnoreCase(text) ? canonical.toLowerCase(Locale.ROOT) : null;
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return OrganizationIds.canonical(value);
     }
 
     private String serviceSegment(ServerWebExchange exchange) {
