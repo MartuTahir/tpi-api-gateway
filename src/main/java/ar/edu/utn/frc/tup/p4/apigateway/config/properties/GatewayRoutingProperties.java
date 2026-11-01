@@ -27,16 +27,36 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                                        String pathPrefix,
                                        OrganizationRouteClasses organizationRouteClasses) {
 
+    /** Matches declared route patterns against the request path. */
     private static final AntPathMatcher ROUTE_PATHS = new AntPathMatcher();
+
+    /** Weight of a literal path character when ranking the most specific pattern. */
+    private static final int SPECIFICITY_LITERAL_WEIGHT = 10;
+
+    /** Priority of a platform route when two declared classes match. */
+    private static final int CLASS_PRIORITY_PLATFORM = 3;
+
+    /** Priority of an orgless service route when two declared classes match. */
+    private static final int CLASS_PRIORITY_SERVICE_ORGLESS = 2;
+
+    /** Priority of a tenant service route when two declared classes match. */
+    private static final int CLASS_PRIORITY_SERVICE_TENANT = 1;
+
+    /** Priority of a public route when two declared classes match. */
+    private static final int CLASS_PRIORITY_PUBLIC = 4;
 
     /**
      * Compatibility constructor for route-locator callers that do not need
      * to override the organization route classes.
      */
-    public GatewayRoutingProperties(List<String> allowlist, String serviceIdSuffix, String pathPrefix) {
-        this(allowlist, serviceIdSuffix, pathPrefix, OrganizationRouteClasses.defaults());
+    public GatewayRoutingProperties(List<String> allowedServices, String suffix, String prefix) {
+        this(allowedServices, suffix, prefix, OrganizationRouteClasses.defaults());
     }
 
+    /**
+     * Normalizes the optional route classes so a missing block keeps the
+     * historical matrix.
+     */
     @ConstructorBinding
     public GatewayRoutingProperties {
         organizationRouteClasses = organizationRouteClasses == null
@@ -75,11 +95,18 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
     /**
      * Route-class method and path patterns configured under
      * {@code gateway.routing}.
+     *
+     * @param platform routes that may omit organization context
+     * @param serviceOrgless authenticated service routes without organization
+     * @param serviceTenant service routes that require the signed organization
      */
     public record OrganizationRouteClasses(List<RoutePattern> platform,
                                            List<RoutePattern> serviceOrgless,
                                            List<RoutePattern> serviceTenant) {
 
+        /**
+         * Keeps both lists immutable and free of null entries.
+         */
         public OrganizationRouteClasses {
             platform = immutable(platform);
             serviceOrgless = immutable(serviceOrgless);
@@ -141,17 +168,25 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
 
         private static int classPriority(OrganizationRouteClass routeClass) {
             return switch (routeClass) {
-                case PLATFORM -> 3;
-                case SERVICE_ORGLESS -> 2;
-                case SERVICE_TENANT -> 1;
-                case PUBLIC -> 4;
+                case PLATFORM -> CLASS_PRIORITY_PLATFORM;
+                case SERVICE_ORGLESS -> CLASS_PRIORITY_SERVICE_ORGLESS;
+                case SERVICE_TENANT -> CLASS_PRIORITY_SERVICE_TENANT;
+                case PUBLIC -> CLASS_PRIORITY_PUBLIC;
             };
         }
     }
 
-    /** One method and path declaration; {@code *} as method matches every verb. */
+    /**
+     * One method and path declaration; {@code *} as method matches every verb.
+     *
+     * @param method HTTP method, or {@code *} for every verb
+     * @param path Ant pattern matched against the request path
+     */
     public record RoutePattern(String method, String path) {
 
+        /**
+         * Normalizes the method to upper case and defaults it to every verb.
+         */
         public RoutePattern {
             method = method == null || method.isBlank() ? "*" : method.trim().toUpperCase(Locale.ROOT);
             path = path == null ? "" : path.trim();
@@ -166,10 +201,17 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             String literalPath = path.replaceAll("\\{[^}]*}", "")
                     .replace("**", "").replace("*", "").replace("?", "");
             int wildcardCount = path.length() - path.replace("*", "").replace("?", "").length();
-            return literalPath.length() * 10 - wildcardCount * 2 + ("*".equals(method) ? 0 : 1);
+            return literalPath.length() * SPECIFICITY_LITERAL_WEIGHT - wildcardCount * 2
+                    + ("*".equals(method) ? 0 : 1);
         }
     }
 
+    /**
+     * One declared class that matched, with its specificity.
+     *
+     * @param routeClass class declared by the pattern
+     * @param specificity rank of the matching pattern
+     */
     private record RouteMatch(OrganizationRouteClass routeClass, int specificity) {
     }
 }
