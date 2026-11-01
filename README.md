@@ -16,6 +16,25 @@ status remains required: suspended, missing, and unknown statuses do not grant
 access. See the [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-service-matrix)
 for configuration details.
 
+## Signed organization context
+
+For a service token, the gateway removes every incoming `X-Organization-Id` and
+sets it only from the signed UUID `org_id` claim. Person tokens keep their
+existing claim-derived header. On private routes, `organization_id` is only a
+consistency check: a malformed value returns 400, a different value returns
+403 `organization-mismatch`, and it never supplies missing organization
+context. A service token without a valid `org_id` on a `SERVICE_TENANT` route
+returns 403 `organization-required`.
+
+Route classes use method/path patterns in `gateway.routing.organization-route-classes`
+alongside the existing allowlist: `PLATFORM`, `SERVICE_ORGLESS`, and
+`SERVICE_TENANT` are configured there; `PUBLIC` continues to use
+`PublicRouteMatcher`. `SERVICE_TENANT` covers the routed API path by default,
+while more specific patterns take precedence. Global parameter reads are
+`GET`-only `SERVICE_ORGLESS`; writes and the effective course-defaults read
+remain tenant-scoped. The [Gateway reference](docs/GATEWAY-REFERENCE.md#organization-context-classes)
+lists the current paths and error contract.
+
 ## Production profile
 
 Run the gateway in production with `SPRING_PROFILES_ACTIVE=prod`. The profile

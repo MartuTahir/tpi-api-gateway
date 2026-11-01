@@ -132,6 +132,89 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         assertNoDestinationRequest();
     }
 
+    @Test
+    void a_service_without_org_id_is_rejected_on_a_tenant_route() throws InterruptedException {
+        client.get().uri(gatewayUri("/api/users/profile/x"))
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "cursos-service", "users-service", "users.profile.read"))
+                .exchange().expectStatus().isForbidden()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.ORGANIZATION_REQUIRED.toString());
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_service_claim_derives_the_organization_header_and_accepts_an_equal_query()
+            throws InterruptedException {
+        seedOrganizationStatus(redis, TEST_ORG_ID, "ACTIVE");
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", TEST_ORG_ID));
+
+        client.get().uri(gatewayUri("/api/users/profile/x?organization_id=" + TEST_ORG_ID))
+                .header("Authorization", "Bearer " + token)
+                .header("X-Organization-Id", "forged-organization")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader("X-Organization-Id")).isEqualTo(TEST_ORG_ID);
+        assertThat(received.getHeaders().values("X-Organization-Id")).containsExactly(TEST_ORG_ID);
+    }
+
+    @Test
+    void a_query_for_another_organization_is_rejected_without_contacting_redis_or_the_micro()
+            throws InterruptedException {
+        seedOrganizationStatus(redis, TEST_ORG_ID, "ACTIVE");
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", TEST_ORG_ID));
+
+        client.get().uri(gatewayUri("/api/users/profile/x?organization_id=" + CONFIGURED_ORG_ID))
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isForbidden()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.ORGANIZATION_MISMATCH.toString());
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_malformed_organization_query_is_bad_request() throws InterruptedException {
+        seedOrganizationStatus(redis, TEST_ORG_ID, "ACTIVE");
+        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", TEST_ORG_ID));
+
+        client.get().uri(gatewayUri("/api/users/profile/x?organization_id=not-a-uuid"))
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isBadRequest()
+                .expectHeader().contentType("application/problem+json");
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_person_query_cannot_change_the_organization_from_the_person_token() throws InterruptedException {
+        requestAsPerson("/api/users/me?organization_id=" + CONFIGURED_ORG_ID, TEST_ORG_ID, "STUDENT")
+                .expectStatus().isForbidden()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").isEqualTo(ErrorTypes.ORGANIZATION_MISMATCH.toString());
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void an_orgless_authz_service_call_does_not_need_or_accept_an_organization_header()
+            throws InterruptedException {
+        client.get().uri(gatewayUri("/api/users/internal/authz/users/123/permissions"))
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "course-service", "users-service", "users.authz.read"))
+                .header("X-Organization-Id", "forged-organization")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo("/api/users/internal/authz/users/123/permissions");
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
     @ParameterizedTest(name = "an active unlisted organization is denied at {0}")
     @MethodSource("defaultEnabledServicePaths")
     void an_active_unlisted_organization_cannot_use_any_allowlisted_service(String path)

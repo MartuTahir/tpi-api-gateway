@@ -19,11 +19,16 @@ class ServiceAudienceIT extends AbstractGatewayTest {
 
     @Autowired ReactiveStringRedisTemplate redis;
 
+    private String activeServiceToken(String audience) {
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
+        return TokenFactory.service("cursos-service", audience, "users.profile.read",
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
+    }
+
     @Test
     void a_token_with_the_CORRECT_aud_passes() {
         client.get().uri("/api/users/profile/x")
-                .header("Authorization", "Bearer " + TokenFactory.service(
-                        "cursos-service", "users-service", "users.profile.read"))
+                .header("Authorization", "Bearer " + activeServiceToken("users-service"))
                 .exchange().expectStatus().isOk();
     }
 
@@ -69,8 +74,7 @@ class ServiceAudienceIT extends AbstractGatewayTest {
         // Comparing against the path would be fragile: the path is /api/users/...
         // and the serviceId is users-service. The right source is the resolved route.
         client.get().uri("/api/users/something/nested/deep")
-                .header("Authorization", "Bearer " + TokenFactory.service(
-                        "cursos-service", "users-service", "users.profile.read"))
+                .header("Authorization", "Bearer " + activeServiceToken("users-service"))
                 .exchange().expectStatus().isOk();
     }
 }

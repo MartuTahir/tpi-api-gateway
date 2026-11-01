@@ -199,6 +199,68 @@ gateway:
     allowlist: ${GATEWAY_ALLOWLIST:users-service}
     service-id-suffix: "-service"
     path-prefix: "/api"
+    # Organization-context classes for routed API paths. Each declaration has
+    # a method and path; '*' as method matches every HTTP verb. PUBLIC continues
+    # to use PublicRouteMatcher's existing public-route convention.
+    organization-route-classes:
+      platform:
+        - method: '*'
+          path: /api/users/platform/**
+        - method: '*'
+          path: /api/notifications/admin/**
+        - method: '*'
+          path: /api/llm/admin/**
+        - method: '*'
+          path: /api/backoffice/audit/**
+        - method: '*'
+          path: /api/users/me
+        - method: '*'
+          path: /api/users/me/**
+        - method: '*'
+          path: /api/users/auth/**
+        - method: '*'
+          path: /api/users/permissions/catalogue
+        - method: '*'
+          path: /api/users/packs
+        - method: '*'
+          path: /api/users/packs/**
+        - method: '*'
+          path: /api/users/access/**
+      service-orgless:
+        - method: '*'
+          path: /api/users/internal/authz/**
+        - method: GET
+          path: /api/users/actuator/health
+        - method: GET
+          path: /api/users/actuator/health/**
+        - method: GET
+          path: /api/users/actuator/prometheus
+        # Assessment tokens and service clients have no tenant context.
+        - method: '*'
+          path: /api/practical-challenge/assessment/**
+        # Global parameter reads do not have tenant context. Writes remain tenant-scoped.
+        - method: GET
+          path: /api/backoffice/parameters
+        - method: GET
+          path: /api/backoffice/parameters/{key}
+        - method: GET
+          path: /api/backoffice/parameters/definitions
+        - method: GET
+          path: /api/backoffice/parameters/definitions/{key}
+        - method: GET
+          path: /api/backoffice/parameters/capabilities
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults/{key}
+      service-tenant:
+        # The effective course-defaults read is organization-scoped even though
+        # it shares a path shape with the global course-default key endpoint.
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults/effective
+        # Every routed API path is tenant-scoped unless a more specific class matches.
+        - method: '*'
+          path: /api/*/**
 
   identity:
     reserved-headers:

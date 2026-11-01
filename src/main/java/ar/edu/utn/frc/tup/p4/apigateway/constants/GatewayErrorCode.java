@@ -64,6 +64,12 @@ public enum GatewayErrorCode {
     /** The aud claim does not match the destination service. */
     GATEWAY_INVALID_AUDIENCE(ErrorTypes.INVALID_AUDIENCE, HttpStatus.FORBIDDEN),
 
+    /** A query organization differs from the signed organization context. */
+    GATEWAY_ORGANIZATION_MISMATCH(ErrorTypes.ORGANIZATION_MISMATCH, HttpStatus.FORBIDDEN),
+
+    /** A service tenant route requires a signed organization context. */
+    GATEWAY_ORGANIZATION_REQUIRED(ErrorTypes.ORGANIZATION_REQUIRED, HttpStatus.FORBIDDEN),
+
     /** Any other 4xx; it is sent with the actual status of the rejection. */
     GATEWAY_REQUEST_REJECTED(ErrorTypes.UNEXPECTED_ERROR, HttpStatus.BAD_REQUEST);
 
