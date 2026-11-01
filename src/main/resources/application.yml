@@ -253,6 +253,9 @@ gateway:
           path: /api/backoffice/parameters/course-defaults
         - method: GET
           path: /api/backoffice/parameters/course-defaults/{key}
+        # Sandbox SQL capability is global state that Practical probes without a tenant.
+        - method: GET
+          path: /api/sandbox/sql/operations/capability
       service-tenant:
         # The effective course-defaults read is organization-scoped even though
         # it shares a path shape with the global course-default key endpoint.
