@@ -226,6 +226,8 @@ gateway:
           path: /api/users/packs/**
         - method: '*'
           path: /api/users/access/**
+        - method: '*'
+          path: /api/users/admin/legal/**
       service-orgless:
         - method: '*'
           path: /api/users/internal/authz/**

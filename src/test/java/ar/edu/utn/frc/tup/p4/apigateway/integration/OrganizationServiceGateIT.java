@@ -289,7 +289,8 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         return Stream.of("/api/users/me/capabilities", "/api/users/me/onboarding",
                 "/api/users/auth/password/change", "/api/users/auth/logout", "/api/users/auth/sessions",
                 "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/example",
-                "/api/users/access/example");
+                "/api/users/access/example", "/api/users/admin/legal/terms-versions",
+                "/api/users/admin/legal/settings");
     }
 
     @Test

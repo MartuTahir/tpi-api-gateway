@@ -133,7 +133,8 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                     patterns("/api/users/platform/**", "/api/notifications/admin/**",
                             "/api/llm/admin/**", "/api/backoffice/audit/**", "/api/users/me",
                             "/api/users/me/**", "/api/users/auth/**", "/api/users/permissions/catalogue",
-                            "/api/users/packs", "/api/users/packs/**", "/api/users/access/**"),
+                            "/api/users/packs", "/api/users/packs/**", "/api/users/access/**",
+                            "/api/users/admin/legal/**"),
                     serviceOrgless, serviceTenant);
         }
 
