@@ -110,6 +110,8 @@ rebuilds a service id from a path segment.
   `X-Organization-Id`; it then writes the claim value for a service or person
   token. A service token without a valid organization on a `SERVICE_TENANT`
   route gets `403 organization-required` before the micro is called.
+- On a `PLATFORM` route, a service token without `org_id` can reach the
+  destination when its audience matches; the destination enforces permissions.
 - A private request's optional `organization_id` query parameter is parsed as
   one canonical UUID and compared with the token claim. Malformed or repeated
   values return 400. A mismatch returns 403 `organization-mismatch` before
@@ -180,7 +182,7 @@ the most specific method/path pattern wins. Current declarations are:
 | Class | Current path declaration |
 |---|---|
 | `PUBLIC` | Existing matcher: `/api/*/public/**`, `/.well-known/**`, `/fallback/**`, and configured public webhook/desktop routes. This includes `POST /api/users/public/auth/token`; JWKS is public through `/.well-known/**`. |
-| `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`. |
+| `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`, `/api/users/admin/legal/**`. |
 | `SERVICE_ORGLESS` (`*`) | `/api/users/internal/authz/**`, `/api/practical-challenge/assessment/**`. |
 | `SERVICE_ORGLESS` (`GET`) | `/api/backoffice/parameters`, `/api/backoffice/parameters/{key}`, `/api/backoffice/parameters/definitions`, `/api/backoffice/parameters/definitions/{key}`, `/api/backoffice/parameters/capabilities`, `/api/backoffice/parameters/course-defaults`, `/api/backoffice/parameters/course-defaults/{key}`. |
 | `SERVICE_TENANT` (`GET`) | `/api/backoffice/parameters/course-defaults/effective` (more specific than the `{key}` orgless pattern). |

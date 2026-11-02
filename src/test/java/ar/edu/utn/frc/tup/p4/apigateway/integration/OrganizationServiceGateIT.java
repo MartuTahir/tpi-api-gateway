@@ -145,6 +145,19 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
     }
 
     @Test
+    void a_service_without_org_id_reaches_the_legal_admin_platform_route() throws InterruptedException {
+        String path = "/api/users/admin/legal/settings";
+        client.get().uri(gatewayUri(path))
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "cursos-service", "users-service", "users.legal-terms.read"))
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo(path);
+        assertThat(received.getHeader("X-Organization-Id")).isNull();
+    }
+
+    @Test
     void a_service_claim_derives_the_organization_header_and_accepts_an_equal_query()
             throws InterruptedException {
         seedOrganizationStatus(redis, TEST_ORG_ID, "ACTIVE");
@@ -289,7 +302,8 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         return Stream.of("/api/users/me/capabilities", "/api/users/me/onboarding",
                 "/api/users/auth/password/change", "/api/users/auth/logout", "/api/users/auth/sessions",
                 "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/example",
-                "/api/users/access/example");
+                "/api/users/access/example", "/api/users/admin/legal/terms-versions",
+                "/api/users/admin/legal/settings");
     }
 
     @Test

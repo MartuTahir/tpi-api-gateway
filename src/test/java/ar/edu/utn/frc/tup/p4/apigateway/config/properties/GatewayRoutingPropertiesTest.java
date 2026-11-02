@@ -83,6 +83,25 @@ class GatewayRoutingPropertiesTest {
     }
 
     @Test
+    void legal_terms_admin_api_is_platform_while_the_rest_of_the_users_admin_area_is_unchanged() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("users-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/users/admin/legal/terms-versions", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/users/admin/legal/terms-versions", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/users/admin/legal/settings", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/users/admin/legal/settings", HttpMethod.PATCH, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/users/public/legal/terms", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/users/admin/other", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
     void route_class_patterns_bind_inside_the_existing_routing_configuration() {
         GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
                 "gateway.routing.allowlist[0]", "users-service",
