@@ -93,7 +93,7 @@ class GatewayRoutingPropertiesTest {
                 .isEqualTo(OrganizationRouteClass.PLATFORM);
         assertThat(classify(properties, "/api/users/admin/legal/settings", HttpMethod.GET, false))
                 .isEqualTo(OrganizationRouteClass.PLATFORM);
-        assertThat(classify(properties, "/api/users/admin/legal/settings", HttpMethod.PUT, false))
+        assertThat(classify(properties, "/api/users/admin/legal/settings", HttpMethod.PATCH, false))
                 .isEqualTo(OrganizationRouteClass.PLATFORM);
         assertThat(classify(properties, "/api/users/public/legal/terms", HttpMethod.GET, false))
                 .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
