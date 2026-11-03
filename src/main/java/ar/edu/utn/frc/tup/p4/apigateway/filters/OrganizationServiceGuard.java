@@ -96,16 +96,21 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
             return serviceSegment.isBlank() ? chain.filter(exchange) : routeNotFound(exchange);
         }
 
+        boolean servicePrincipal = PrincipalType.SERVICE.matches(jwt.getClaimAsString("type"));
+        if (routeClass == OrganizationRouteClass.SERVICE_INTERNAL && !servicePrincipal) {
+            return serviceRouteOnly(exchange);
+        }
+
         QueryOrganization queryOrganization = queryOrganization(exchange.getRequest().getQueryParams());
         if (queryOrganization.present() && !queryOrganization.valid()) {
             return malformedOrganizationQuery(exchange);
         }
 
-        boolean servicePrincipal = PrincipalType.SERVICE.matches(jwt.getClaimAsString("type"));
         boolean userPrincipal = PrincipalType.USER.matches(jwt.getClaimAsString("type"));
         boolean hasOrganizationClaim = jwt.getClaims().containsKey("org_id");
         String organizationId = normalizeUuid(jwt.getClaims().get("org_id"));
-        boolean tenantRoute = routeClass == OrganizationRouteClass.SERVICE_TENANT;
+        boolean tenantRoute = routeClass == OrganizationRouteClass.SERVICE_TENANT
+                || routeClass == OrganizationRouteClass.SERVICE_INTERNAL;
 
         if (servicePrincipal && tenantRoute && organizationId == null) {
             return organizationRequired(exchange);
@@ -150,6 +155,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private Mono<Void> organizationRequired(ServerWebExchange exchange) {
         return problems.write(exchange, GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED,
                 "Organización requerida", "El token de servicio no incluye una organización para esta ruta.");
+    }
+
+    private Mono<Void> serviceRouteOnly(ServerWebExchange exchange) {
+        return problems.write(exchange, GatewayErrorCode.FORBIDDEN,
+                "Access denied", "Only a service token can call this internal route.");
     }
 
     private Mono<Void> organizationMismatch(ServerWebExchange exchange) {

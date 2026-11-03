@@ -102,20 +102,41 @@ class GatewayRoutingPropertiesTest {
     }
 
     @Test
+    void llm_internal_prefix_is_service_internal_while_the_admin_prefix_stays_platform() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("llm-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/llm/internal/credit-purchases", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_INTERNAL);
+        assertThat(classify(properties, "/api/llm/internal/credit-pools/1", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_INTERNAL);
+        assertThat(classify(properties, "/api/llm/admin/consumption", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/llm/courses/1/rubrics", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
     void route_class_patterns_bind_inside_the_existing_routing_configuration() {
-        GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
-                "gateway.routing.allowlist[0]", "users-service",
-                "gateway.routing.service-id-suffix", "-service",
-                "gateway.routing.path-prefix", "/api",
-                "gateway.routing.organization-route-classes.service-orgless[0].method", "GET",
-                "gateway.routing.organization-route-classes.service-orgless[0].path",
-                "/api/users/internal/authz/**",
-                "gateway.routing.organization-route-classes.service-tenant[0].method", "*",
-                "gateway.routing.organization-route-classes.service-tenant[0].path", "/api/*/**",
-                "gateway.routing.organization-route-classes.platform[0].method", "*",
-                "gateway.routing.organization-route-classes.platform[0].path", "/api/users/platform/**")))
+        GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.ofEntries(
+                Map.entry("gateway.routing.allowlist[0]", "users-service"),
+                Map.entry("gateway.routing.service-id-suffix", "-service"),
+                Map.entry("gateway.routing.path-prefix", "/api"),
+                Map.entry("gateway.routing.organization-route-classes.service-internal[0].method", "*"),
+                Map.entry("gateway.routing.organization-route-classes.service-internal[0].path",
+                        "/api/llm/internal/**"),
+                Map.entry("gateway.routing.organization-route-classes.service-orgless[0].method", "GET"),
+                Map.entry("gateway.routing.organization-route-classes.service-orgless[0].path",
+                        "/api/users/internal/authz/**"),
+                Map.entry("gateway.routing.organization-route-classes.service-tenant[0].method", "*"),
+                Map.entry("gateway.routing.organization-route-classes.service-tenant[0].path", "/api/*/**"),
+                Map.entry("gateway.routing.organization-route-classes.platform[0].method", "*"),
+                Map.entry("gateway.routing.organization-route-classes.platform[0].path",
+                        "/api/users/platform/**"))))
                 .bindOrCreate("gateway.routing", GatewayRoutingProperties.class);
 
+        assertThat(classify(properties, "/api/llm/internal/credit-purchases", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_INTERNAL);
         assertThat(classify(properties, "/api/users/internal/authz/users/1/permissions", HttpMethod.GET, false))
                 .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
     }
