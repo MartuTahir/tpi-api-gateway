@@ -59,7 +59,7 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `code` | `type` (`https://tpi.utn.frc/errors/…`) | HTTP | `params` | Raised by | Shared with users-service |
 |---|---|---|---|---|---|
 | `UNAUTHENTICATED` | `not-authenticated` | 401 | — | Security chain, `PrivateRouteGuard`, `AccountStateGuard`, `ServiceAudienceFilter` (malformed assessment audience), `AssessmentRevocationGuard`, `OrganizationServiceGuard` (invalid organization claim) | yes |
-| `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission, `InternalAuthzRouteGuard` | yes |
+| `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission, `InternalAuthzRouteGuard`, `OrganizationServiceGuard` (non-service principal on a `SERVICE_INTERNAL` route) | yes |
 | `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane, `OrganizationServiceGuard` (platform session on an organization route or disabled organization service) | yes |
 | `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
 | `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional) | `SessionGuard`, `AssessmentRevocationGuard`, `OrganizationServiceGuard` (Redis status unavailable), `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
@@ -74,7 +74,7 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `GATEWAY_ASSESSMENT_REVOKED` | `assessment-revoked` | 401 | — | `AssessmentRevocationGuard` | no |
 | `GATEWAY_INVALID_AUDIENCE` | `invalid-audience` | 403 | — | `ServiceAudienceFilter` (`aud` does not name the destination) | no |
 | `GATEWAY_ORGANIZATION_MISMATCH` | `organization-mismatch` | 403 | — | `OrganizationServiceGuard` (`organization_id` differs from the signed organization claim) | no |
-| `GATEWAY_ORGANIZATION_REQUIRED` | `organization-required` | 403 | — | `OrganizationServiceGuard` (service token without `org_id` on a `SERVICE_TENANT` route) | no |
+| `GATEWAY_ORGANIZATION_REQUIRED` | `organization-required` | 403 | — | `OrganizationServiceGuard` (service token without `org_id` on a `SERVICE_TENANT` or `SERVICE_INTERNAL` route) | no |
 | `GATEWAY_REQUEST_REJECTED` | `unexpected-error` | the actual 4xx (400, 409, 415, …) | — | Error handler for any unmapped 4xx; `OrganizationServiceGuard` (malformed or repeated `organization_id`) | no |
 
 `retryAfterSeconds` is always the same number as the `Retry-After` header, which
