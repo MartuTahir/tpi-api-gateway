@@ -43,6 +43,9 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
     /** Priority of a tenant service route when two declared classes match. */
     private static final int CLASS_PRIORITY_SERVICE_TENANT = 1;
 
+    /** Priority of a service-only internal route when two declared classes match. */
+    private static final int CLASS_PRIORITY_SERVICE_INTERNAL = 4;
+
     /** Priority of a public route when two declared classes match. */
     private static final int CLASS_PRIORITY_PUBLIC = 4;
 
@@ -98,10 +101,12 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
      * {@code gateway.routing}.
      *
      * @param platform routes that may omit organization context
+     * @param serviceInternal service-only routes that require the signed organization
      * @param serviceOrgless authenticated service routes without organization
      * @param serviceTenant service routes that require the signed organization
      */
     public record OrganizationRouteClasses(List<RoutePattern> platform,
+                                           List<RoutePattern> serviceInternal,
                                            List<RoutePattern> serviceOrgless,
                                            List<RoutePattern> serviceTenant) {
 
@@ -110,12 +115,14 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
          */
         public OrganizationRouteClasses {
             platform = immutable(platform);
+            serviceInternal = immutable(serviceInternal);
             serviceOrgless = immutable(serviceOrgless);
             serviceTenant = immutable(serviceTenant);
         }
 
         /** Default patterns preserve existing platform paths and tenant routes. */
         public static OrganizationRouteClasses defaults() {
+            List<RoutePattern> serviceInternal = patterns("/api/llm/internal/**");
             List<RoutePattern> serviceOrgless = new ArrayList<>(patterns(
                     "/api/users/internal/authz/**", "/api/practical-challenge/assessment/**"));
             serviceOrgless.addAll(getPatterns(
@@ -135,7 +142,7 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
                             "/api/users/me/**", "/api/users/auth/**", "/api/users/permissions/catalogue",
                             "/api/users/packs", "/api/users/packs/**", "/api/users/access/**",
                             "/api/users/admin/legal/**"),
-                    serviceOrgless, serviceTenant);
+                    serviceInternal, serviceOrgless, serviceTenant);
         }
 
         private static List<RoutePattern> immutable(List<RoutePattern> values) {
@@ -156,6 +163,7 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             }
             List<RouteMatch> matches = new ArrayList<>();
             addMatches(matches, platform, OrganizationRouteClass.PLATFORM, path, method);
+            addMatches(matches, serviceInternal, OrganizationRouteClass.SERVICE_INTERNAL, path, method);
             addMatches(matches, serviceOrgless, OrganizationRouteClass.SERVICE_ORGLESS, path, method);
             addMatches(matches, serviceTenant, OrganizationRouteClass.SERVICE_TENANT, path, method);
             return matches.stream().max(Comparator.comparingInt(RouteMatch::specificity)
@@ -172,6 +180,7 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
         private static int classPriority(OrganizationRouteClass routeClass) {
             return switch (routeClass) {
                 case PLATFORM -> CLASS_PRIORITY_PLATFORM;
+                case SERVICE_INTERNAL -> CLASS_PRIORITY_SERVICE_INTERNAL;
                 case SERVICE_ORGLESS -> CLASS_PRIORITY_SERVICE_ORGLESS;
                 case SERVICE_TENANT -> CLASS_PRIORITY_SERVICE_TENANT;
                 case PUBLIC -> CLASS_PRIORITY_PUBLIC;

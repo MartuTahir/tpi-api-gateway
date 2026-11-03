@@ -67,6 +67,24 @@ class OrganizationServiceGuardTest {
     }
 
     @Test
+    void a_person_token_is_rejected_on_a_service_internal_route() {
+        GuardResult result = invoke("/api/llm/internal/credit-purchases",
+                userToken(ORG_ID), new OrganizationState.Active(), enabledLlm());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(result.body()).contains(ErrorTypes.ACCESS_DENIED.toString());
+    }
+
+    @Test
+    void a_service_without_an_organization_is_rejected_on_a_service_internal_route() {
+        GuardResult result = invoke("/api/llm/internal/credit-purchases",
+                serviceToken(null), null, enabledLlm());
+
+        assertOrganizationRequired(result);
+    }
+
+    @Test
     void the_effective_parameter_get_stays_tenant_scoped() {
         GuardResult result = invoke(HttpMethod.GET, "/api/backoffice/parameters/course-defaults/effective",
                 serviceToken(null), null, enabledUsers());
@@ -201,6 +219,10 @@ class OrganizationServiceGuardTest {
 
     private static OrganizationProperties enabledUsers() {
         return new OrganizationProperties(Map.of(), List.of("users"));
+    }
+
+    private static OrganizationProperties enabledLlm() {
+        return new OrganizationProperties(Map.of(), List.of("llm"));
     }
 
     private static Jwt serviceToken(String organizationId) {

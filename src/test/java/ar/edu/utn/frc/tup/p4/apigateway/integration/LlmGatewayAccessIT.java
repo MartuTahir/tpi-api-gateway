@@ -15,10 +15,15 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Pins the platform-account access to the LLM admin prefix and nothing else under /api/llm. */
+/**
+ * Pins the platform-account access to the LLM admin prefix and the service-only
+ * contract of the LLM internal prefix.
+ */
 class LlmGatewayAccessIT extends AbstractGatewayTest {
 
     private static final String ADMIN_CONSUMPTION = "/api/llm/admin/consumption";
+    private static final String INTERNAL_PURCHASE = "/api/llm/internal/credit-purchases";
+    private static final String PURCHASE_SCOPE = "llm.credit-purchase.manage";
 
     @Autowired
     private ReactiveStringRedisTemplate redis;
@@ -52,6 +57,92 @@ class LlmGatewayAccessIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isNotFound()
                 .expectBody().jsonPath("$.code").isEqualTo("ROUTE_NOT_FOUND");
 
+        assertThat(DESTINATION.takeRequest(250, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    void a_market_service_token_reaches_the_llm_internal_prefix_with_its_validated_identity()
+            throws InterruptedException {
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
+        String token = TokenFactory.service("market-service", "llm-service", PURCHASE_SCOPE,
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
+
+        client.post().uri(INTERNAL_PURCHASE)
+                .header("Authorization", "Bearer " + token)
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.SERVICE_ID, "forged-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.credit-pool.manage")
+                .header(IdentityHeaders.ORGANIZATION_ID, "forged-organization")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getPath()).isEqualTo(INTERNAL_PURCHASE);
+        assertThat(received.getMethod()).isEqualTo("POST");
+        assertThat(received.getHeader(IdentityHeaders.PRINCIPAL_TYPE)).isEqualTo("service");
+        assertThat(received.getHeader(IdentityHeaders.SERVICE_ID)).isEqualTo("market-service");
+        assertThat(received.getHeader(IdentityHeaders.SERVICE_SCOPES))
+                .isEqualTo("MS," + PURCHASE_SCOPE);
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TEST_ORGANIZATION_ID);
+    }
+
+    @Test
+    void a_person_session_is_rejected_on_the_llm_internal_prefix() throws InterruptedException {
+        UUID userId = UUID.randomUUID();
+        String sid = "sid-llm-internal-person";
+        seedSession(redis, userId, sid);
+
+        client.post().uri(INTERNAL_PURCHASE)
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
+                        TokenFactory.person(userId, sid, builder -> builder
+                                .claim("roles", List.of("ADMIN"))
+                                .claim("org_id", TEST_ORGANIZATION_ID)))
+                .exchange().expectStatus().isForbidden()
+                .expectHeader().contentType("application/problem+json")
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/access-denied"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void the_llm_internal_prefix_requires_a_token() throws InterruptedException {
+        client.post().uri(INTERNAL_PURCHASE)
+                .exchange().expectStatus().isUnauthorized()
+                .expectHeader().contentType("application/problem+json");
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_service_token_for_another_destination_is_rejected_on_the_llm_internal_prefix()
+            throws InterruptedException {
+        String token = TokenFactory.service("market-service", "users-service", PURCHASE_SCOPE,
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
+
+        client.post().uri(INTERNAL_PURCHASE)
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isForbidden()
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/invalid-audience"));
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
+    void a_service_token_without_an_organization_is_rejected_on_the_llm_internal_prefix()
+            throws InterruptedException {
+        String token = TokenFactory.service("market-service", "llm-service", PURCHASE_SCOPE);
+
+        client.post().uri(INTERNAL_PURCHASE)
+                .header("Authorization", "Bearer " + token)
+                .exchange().expectStatus().isForbidden()
+                .expectBody().jsonPath("$.type").value(value ->
+                        assertThat((String) value).endsWith("/organization-required"));
+
+        assertNoDestinationRequest();
+    }
+
+    private void assertNoDestinationRequest() throws InterruptedException {
         assertThat(DESTINATION.takeRequest(250, TimeUnit.MILLISECONDS)).isNull();
     }
 }

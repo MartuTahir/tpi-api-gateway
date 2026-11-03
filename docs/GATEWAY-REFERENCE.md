@@ -120,9 +120,9 @@ rebuilds a service id from a path segment.
 - Route classes are configured under
   `gateway.routing.organization-route-classes` as method/path patterns.
   `PUBLIC` uses the existing `PublicRouteMatcher`; `PLATFORM`,
-  `SERVICE_ORGLESS`, and `SERVICE_TENANT` use the configured patterns. The
-  most specific matching method/path pattern wins, so an exact tenant route
-  can override a broader orgless pattern.
+  `SERVICE_INTERNAL`, `SERVICE_ORGLESS`, and `SERVICE_TENANT` use the
+  configured patterns. The most specific matching method/path pattern wins, so
+  an exact tenant route can override a broader orgless pattern.
 - `PLATFORM` currently covers `/api/users/platform/**`, the configured admin
   and audit routes, user self-service, auth, permissions catalogue, packs, and
   access paths. A person without `org_id` can use those paths; other
@@ -134,6 +134,14 @@ rebuilds a service id from a path segment.
   service token with audience `users-service` and scope `users.authz.read`;
   assessment transports keep their existing token contract without tenant
   context.
+- `SERVICE_INTERNAL` covers `/api/llm/internal/**`. Only a client-credentials
+  service token with audience `llm-service` and a signed `org_id` may pass.
+  Person and assessment tokens are rejected with 403 `access-denied`; a
+  service token without an organization is rejected with 403
+  `organization-required`. The gateway forwards `X-Service-Id`,
+  `X-Service-Scopes` and the signed `X-Organization-Id`, but does not evaluate
+  the LLM credit scopes: that authorization stays at LLM (R3), where the
+  allowed services and scopes are empty by default and therefore fail closed.
 - `PUBLIC` includes `/api/{name}/public/**` and `/.well-known/**`; service-token
   issuance at `POST /api/users/public/auth/token` is public at the gateway.
   JWKS `/.well-known/jwks.json` also uses that existing public matcher.
@@ -164,6 +172,7 @@ rebuilds a service id from a path segment.
 | `/api/{name}/public/**` | none — anonymous |
 | `/api/users/public/auth/token` | none at the gateway — Users validates the service client |
 | `/api/{name}/**` | person token (cookie), service or assessment token (header) |
+| `/api/llm/internal/**` | service token (header) only; audience `llm-service` and signed `org_id` required |
 | `/api/practical-challenge/assessment/git/**` | private; practical-challenge Git Smart HTTP |
 | configured `/api/practical-challenge/assessment/...` SSE path | private; absent by default and staged behind a flag |
 | `/.well-known/jwks.json` | none — static route to `lb://users-service` |
@@ -183,6 +192,7 @@ the most specific method/path pattern wins. Current declarations are:
 |---|---|
 | `PUBLIC` | Existing matcher: `/api/*/public/**`, `/.well-known/**`, `/fallback/**`, and configured public webhook/desktop routes. This includes `POST /api/users/public/auth/token`; JWKS is public through `/.well-known/**`. |
 | `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`, `/api/users/admin/legal/**`. |
+| `SERVICE_INTERNAL` (`*`) | `/api/llm/internal/**`. |
 | `SERVICE_ORGLESS` (`*`) | `/api/users/internal/authz/**`, `/api/practical-challenge/assessment/**`. |
 | `SERVICE_ORGLESS` (`GET`) | `/api/backoffice/parameters`, `/api/backoffice/parameters/{key}`, `/api/backoffice/parameters/definitions`, `/api/backoffice/parameters/definitions/{key}`, `/api/backoffice/parameters/capabilities`, `/api/backoffice/parameters/course-defaults`, `/api/backoffice/parameters/course-defaults/{key}`. |
 | `SERVICE_TENANT` (`GET`) | `/api/backoffice/parameters/course-defaults/effective` (more specific than the `{key}` orgless pattern). |
@@ -406,7 +416,7 @@ in a cookie it is rejected (`service-via-cookie`).
 | `sub` | non-blank — the client id |
 | `roles` | must contain `MS` |
 | `aud` | must contain the resolved destination service id, or 403 `invalid-audience` |
-| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes`; `/api/users/internal/authz/**` requires `users.authz.read` |
+| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes`; `/api/users/internal/authz/**` requires `users.authz.read`; `/api/llm/internal/**` scopes are enforced by LLM |
 
 **Assessment token** — uses the same RS256 keys and JWKS as the other principals
 and must arrive in `Authorization: Bearer`. A cookie-only assessment token is
