@@ -38,4 +38,10 @@ class LegacyResilienceIT extends AbstractGatewayTest {
         assertThat(timeLimiterRegistry.timeLimiter("engine-challenge-service")
                 .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(3));
     }
+
+    @Test
+    void practical_challenge_limit_does_not_inherit_the_global_gateway_timeout() {
+        assertThat(timeLimiterRegistry.timeLimiter("practical-challenge-service")
+                .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(28));
+    }
 }

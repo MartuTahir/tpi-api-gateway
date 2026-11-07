@@ -140,6 +140,25 @@ public class ProblemWriter {
     }
 
     /**
+     * Same as {@link #withRetryAfter(ServerWebExchange, GatewayErrorCode, String, String, Duration)}
+     * with named params in the body.
+     *
+     * @param exchange   current exchange; its response is written
+     * @param code       error code; also gives the type and the status
+     * @param title      short human-readable title of the error class
+     * @param detail     specific explanation for this occurrence
+     * @param params     named values for the frontend message, camelCase keys
+     * @param retryAfter duration advertised to the client
+     * @return Mono completing when the response is fully written
+     */
+    public Mono<Void> withRetryAfter(ServerWebExchange exchange, GatewayErrorCode code,
+                                     String title, String detail, Map<String, Object> params,
+                                     Duration retryAfter) {
+        return render(exchange, clock, new Problem(code.status(), code.type(), code,
+                title, detail, params == null ? Map.of() : params, retryAfter));
+    }
+
+    /**
      * Writes one problem response; shared by this writer and the deprecated
      * static {@link ProblemDetails} adapter, so both bodies are identical.
      *
