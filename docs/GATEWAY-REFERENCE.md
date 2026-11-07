@@ -47,7 +47,7 @@ Two different orderings are in play, and they are not interchangeable:
 | 8 | `AccountStateGuard` | `GlobalFilter` @ 50 | Coarse account-state gate (`est`, `pwd`, `onb`) for people. |
 | 9 | `ServiceAudienceFilter` | `GlobalFilter` @ 60 | Checks service and assessment audiences against the resolved destination. |
 | 10 | `InternalAuthzRouteGuard` | `GlobalFilter` @ 61 | Requires a service token with `users.authz.read` for `/api/users/internal/authz/**`. |
-| 11 | `OrganizationServiceGuard` | `GlobalFilter` @ 65 | Rejects missing person organization context, checks Redis status, then applies the D-O2 service matrix. |
+| 11 | `OrganizationServiceGuard` | `GlobalFilter` @ 65 | Classifies the route, compares `organization_id` with the signed claim, requires service tenant context, checks Redis status, then applies the D-O2 service matrix. |
 | 12 | `IdentityPropagationFilter` | `GlobalFilter` @ 70 | Strips reserved identity headers and injects derived values. |
 | 13 | `CallerAddressFilter` | `GlobalFilter` @ 75 | Caches the trusted caller address for practical-challenge routes. |
 | 14 | `RateLimitFilter` | `GlobalFilter` @ 80 | Token bucket on configured expensive routes. |
@@ -105,19 +105,57 @@ rebuilds a service id from a path segment.
   — routing infrastructure through the gateway is a loop.
 - **The path is not rewritten.** The destination receives the full URL, prefix
   included.
-- `OrganizationServiceGuard` applies the D-O2 service matrix to private matched
-  routes when the validated token has an `org_id`. Person tokens without an
-  organization are limited to `/api/users/me` and `/api/users/platform/**`;
-  organization routes return 404. A platform person may omit `org_id` on those
-  platform paths. The guard checks only the public service segment and never
-  reads a resource id or request body. An unlisted organization or disabled
-  segment gets the generic `404 route-not-found` problem.
+- A service token's signed UUID `org_id` is the only source of its organization
+  header. `IdentityPropagationFilter` first removes every incoming
+  `X-Organization-Id`; it then writes the claim value for a service or person
+  token. A service token without a valid organization on a `SERVICE_TENANT`
+  route gets `403 organization-required` before the micro is called.
+- On a `PLATFORM` route, a service token without `org_id` can reach the
+  destination when its audience matches; the destination enforces permissions.
+- A private request's optional `organization_id` query parameter is parsed as
+  one canonical UUID and compared with the token claim. Malformed or repeated
+  values return 400. A mismatch returns 403 `organization-mismatch` before
+  Redis is read, so the response does not reveal whether either organization
+  exists. An absent or equal value passes; the query never supplies context.
+- Route classes are configured under
+  `gateway.routing.organization-route-classes` as method/path patterns.
+  `PUBLIC` uses the existing `PublicRouteMatcher`; `PLATFORM`,
+  `SERVICE_INTERNAL`, `SERVICE_ORGLESS`, and `SERVICE_TENANT` use the
+  configured patterns. The most specific matching method/path pattern wins, so
+  an exact tenant route can override a broader orgless pattern.
+- `PLATFORM` currently covers `/api/users/platform/**`, the configured admin
+  and audit routes, user self-service, auth, permissions catalogue, packs, and
+  access paths. A person without `org_id` can use those paths; other
+  organization routes keep the existing generic 404 behavior.
+- `SERVICE_ORGLESS` covers authenticated service paths that do not carry
+  organization context: `/api/users/internal/authz/**` and
+  `/api/practical-challenge/assessment/**` for any method, plus the configured
+  global parameter `GET` paths listed below. The authz path still requires a
+  service token with audience `users-service` and scope `users.authz.read`;
+  assessment transports keep their existing token contract without tenant
+  context.
+- `SERVICE_INTERNAL` covers `/api/llm/internal/**`. Only a client-credentials
+  service token with audience `llm-service` and a signed `org_id` may pass.
+  Person and assessment tokens are rejected with 403 `access-denied`; a
+  service token without an organization is rejected with 403
+  `organization-required`. The gateway forwards `X-Service-Id`,
+  `X-Service-Scopes` and the signed `X-Organization-Id`, but does not evaluate
+  the LLM credit scopes: that authorization stays at LLM (R3), where the
+  allowed services and scopes are empty by default and therefore fail closed.
+- `PUBLIC` includes `/api/{name}/public/**` and `/.well-known/**`; service-token
+  issuance at `POST /api/users/public/auth/token` is public at the gateway.
+  JWKS `/.well-known/jwks.json` also uses that existing public matcher.
+  Actuator health and Prometheus stay on the configured management port and do
+  not pass through dynamic service routes.
 - Organization status comes from `organization:{uuid}:status` in Redis. The
   gateway expects the Users-side status publisher to write `ACTIVE` when
   creating or reactivating an organization and `SUSPENDED` when suspending it.
-  A suspended organization returns 401 `session-closed`; missing, unknown, or
-  unreadable status returns 503 with `Retry-After`. Resolved values are cached
-  for the configured TTL (3 seconds by default); Redis failures are not cached.
+  A valid organization claim is checked against Redis. Suspended organizations
+  return 401 `session-closed`; missing, unknown, or unreadable status returns
+  503 with `Retry-After`. Resolved values are cached for the configured TTL
+  (3 seconds by default); Redis failures are not cached. After an active state,
+  the D-O2 service matrix still returns generic 404 `route-not-found` for an
+  unlisted organization or disabled service.
 - `GET /api/users/internal/authz/users/{id}/permissions` passes through without
   path rewriting only for a service token with audience `users-service` and
   scope `users.authz.read`. Person sessions and service tokens in cookies are
@@ -132,13 +170,37 @@ rebuilds a service id from a path segment.
 | Path | Token |
 |---|---|
 | `/api/{name}/public/**` | none — anonymous |
+| `/api/users/public/auth/token` | none at the gateway — Users validates the service client |
 | `/api/{name}/**` | person token (cookie), service or assessment token (header) |
+| `/api/llm/internal/**` | service token (header) only; audience `llm-service` and signed `org_id` required |
 | `/api/practical-challenge/assessment/git/**` | private; practical-challenge Git Smart HTTP |
 | configured `/api/practical-challenge/assessment/...` SSE path | private; absent by default and staged behind a flag |
 | `/.well-known/jwks.json` | none — static route to `lb://users-service` |
 | `/api/docs/**` | none — the Swagger screen for the whole subsystem |
 | `/fallback/**` | none — internal circuit-breaker destination |
 | `/actuator/health/**`, `/actuator/prometheus` | none |
+
+### Organization-context classes
+
+The route-class list extends the existing `gateway.routing` configuration and
+does not replace the service allowlist. Each configured entry has `method`
+and `path`; `method: '*'` matches every verb. Public classification runs
+through `PublicRouteMatcher` before these patterns. Among configured matches,
+the most specific method/path pattern wins. Current declarations are:
+
+| Class | Current path declaration |
+|---|---|
+| `PUBLIC` | Existing matcher: `/api/*/public/**`, `/.well-known/**`, `/fallback/**`, and configured public webhook/desktop routes. This includes `POST /api/users/public/auth/token`; JWKS is public through `/.well-known/**`. |
+| `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`, `/api/users/admin/legal/**`. |
+| `SERVICE_INTERNAL` (`*`) | `/api/llm/internal/**`. |
+| `SERVICE_ORGLESS` (`*`) | `/api/users/internal/authz/**`, `/api/practical-challenge/assessment/**`. |
+| `SERVICE_ORGLESS` (`GET`) | `/api/backoffice/parameters`, `/api/backoffice/parameters/{key}`, `/api/backoffice/parameters/definitions`, `/api/backoffice/parameters/definitions/{key}`, `/api/backoffice/parameters/capabilities`, `/api/backoffice/parameters/course-defaults`, `/api/backoffice/parameters/course-defaults/{key}`. |
+| `SERVICE_TENANT` (`GET`) | `/api/backoffice/parameters/course-defaults/effective` (more specific than the `{key}` orgless pattern). |
+| `SERVICE_TENANT` (`*`) | `/api/*/**`, including all non-GET parameter methods and paths outside the orgless declarations. |
+
+Actuator health and Prometheus stay on the configured management port and do
+not pass through dynamic service routes. Adding a service to the documentation
+dropdown does not change the gateway allowlist or these route classes.
 
 ### Assessment Git and staged SSE transports
 
@@ -354,7 +416,7 @@ in a cookie it is rejected (`service-via-cookie`).
 | `sub` | non-blank — the client id |
 | `roles` | must contain `MS` |
 | `aud` | must contain the resolved destination service id, or 403 `invalid-audience` |
-| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes`; `/api/users/internal/authz/**` requires `users.authz.read` |
+| `scope` | space- or comma-separated; forwarded in `X-Service-Scopes`; `/api/users/internal/authz/**` requires `users.authz.read`; `/api/llm/internal/**` scopes are enforced by LLM |
 
 **Assessment token** — uses the same RS256 keys and JWKS as the other principals
 and must arrive in `Authorization: Bearer`. A cookie-only assessment token is

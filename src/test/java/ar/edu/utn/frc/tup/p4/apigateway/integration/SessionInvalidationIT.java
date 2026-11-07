@@ -126,9 +126,11 @@ class SessionInvalidationIT extends AbstractGatewayTest {
     @Test
     void a_SERVICE_token_does_not_go_through_the_session_check() {
         // Service tokens are 100% stateless: no sid, no Redis.
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " +
-                        TokenFactory.service("cursos-service", "users-service", "users.profile.read"))
+                        TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)))
                 .exchange().expectStatus().isOk();
     }
 }

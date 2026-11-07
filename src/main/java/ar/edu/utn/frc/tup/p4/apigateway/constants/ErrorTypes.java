@@ -59,6 +59,12 @@ public final class ErrorTypes {
     /** DEC-24: the SAME one auth/ uses for its per-email limit. */
     public static final URI TOO_MANY_ATTEMPTS = URI.create(BASE + "too-many-attempts");
 
+    /** A query organization differs from the signed organization context. */
+    public static final URI ORGANIZATION_MISMATCH = URI.create(BASE + "organization-mismatch");
+
+    /** A service tenant route requires a signed organization context. */
+    public static final URI ORGANIZATION_REQUIRED = URI.create(BASE + "organization-required");
+
     private ErrorTypes() {
     }
 }

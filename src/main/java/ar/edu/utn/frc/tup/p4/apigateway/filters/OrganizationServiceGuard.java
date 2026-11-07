@@ -2,11 +2,12 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.GatewayRoutingProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.OrganizationProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.OrganizationRouteClass;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,7 +19,7 @@ import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -26,13 +27,14 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Enforces organization context, live status, and the coarse D-O2 service
- * allowlist after route resolution. It reads only signed claims and the public
- * service path segment; it does not inspect a resource id, query, or body.
+ * Enforces organization context, live status, route classes, and the coarse
+ * service allowlist after route resolution.
  */
 @Component
+@SuppressWarnings("PMD.GodClass")
 public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
 
+    /** Structured diagnostics logger. */
     private static final Logger LOG = LoggerFactory.getLogger(OrganizationServiceGuard.class);
 
     /** Position after audience validation and before identity propagation. */
@@ -45,29 +47,17 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final String UNKNOWN_SEGMENT = "unknown";
     /** Organization status read failures are retryable, not authentication failures. */
     private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
-    /** A no-organization person may use the platform namespace and self projection. */
-    private static final AntPathMatcher PLATFORM_PATHS = new AntPathMatcher();
-    /** Platform account routes do not carry an organization claim. */
-    private static final String PLATFORM_ROUTE = "/api/users/platform/**";
-    /** Platform administration endpoints for the registered Notifications segment. */
-    private static final String NOTIFICATIONS_ADMIN_ROUTE = "/api/notifications/admin/**";
-    /** Platform AI monitoring endpoints of the registered LLM segment. */
-    private static final String LLM_ADMIN_ROUTE = "/api/llm/admin/**";
-    /** Global audit endpoint owned by the platform Backoffice account namespace. */
-    private static final String BACKOFFICE_AUDIT_ROUTE = "/api/backoffice/audit/**";
-    /** Account self-service and permission management also support platform accounts. */
-    private static final List<String> PLATFORM_ACCOUNT_ROUTES = List.of(
-            NOTIFICATIONS_ADMIN_ROUTE, LLM_ADMIN_ROUTE, BACKOFFICE_AUDIT_ROUTE,
-            "/api/users/me", "/api/users/me/**", "/api/users/auth/**",
-            "/api/users/permissions/catalogue", "/api/users/packs", "/api/users/packs/**",
-            "/api/users/access/**");
+    /** The only query parameter accepted as an organization consistency check. */
+    private static final String ORGANIZATION_QUERY = "organization_id";
 
     /** Organization-to-service matrix used by the gate. */
     private final OrganizationProperties organizations;
-    /** Route configuration used to derive the public segment. */
+    /** Route classes and service path conventions. */
     private final GatewayRoutingProperties routing;
     /** Redis-backed, briefly cached organization status reader. */
     private final OrganizationStateRepository organizationStates;
+    /** Shared RFC 9457 response writer. */
+    private final ProblemWriter problems;
     /** Registry for low-cardinality rejection counters. */
     private final MeterRegistry meterRegistry;
 
@@ -75,31 +65,39 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
      * Creates the route-level organization gate.
      *
      * @param organizationProperties configured organization service matrix
-     * @param routingProperties public service path conventions
+     * @param routingProperties route classes and public service path conventions
      * @param organizationStateRepository live organization state reader
+     * @param problemWriter shared problem response writer
      * @param registry Micrometer registry for guard diagnostics
      */
     public OrganizationServiceGuard(OrganizationProperties organizationProperties,
                                     GatewayRoutingProperties routingProperties,
                                     OrganizationStateRepository organizationStateRepository,
+                                    ProblemWriter problemWriter,
                                     MeterRegistry registry) {
         this.organizations = organizationProperties;
         this.routing = routingProperties;
         this.organizationStates = organizationStateRepository;
+        this.problems = problemWriter;
         this.meterRegistry = registry;
     }
 
     /**
-     * Rejects organization-person requests without organization context, reads
-     * the current organization status, and checks the route-level service matrix.
+     * Enforces tenant context and compares the optional query to the signed
+     * claim before reading organization status, keeping mismatches non-oracular.
      *
      * @param exchange current request and resolved route
      * @param chain remaining gateway filters and route dispatch
      * @return the downstream result or a uniform problem-details rejection
      */
     @Override
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (Boolean.TRUE.equals(exchange.getAttribute(PublicRouteGuard.ATTR_IS_PUBLIC))) {
+        String path = exchange.getRequest().getPath().value();
+        OrganizationRouteClass routeClass = routing.organizationRouteClass(path,
+                exchange.getRequest().getMethod(),
+                Boolean.TRUE.equals(exchange.getAttribute(PublicRouteGuard.ATTR_IS_PUBLIC)));
+        if (routeClass == OrganizationRouteClass.PUBLIC) {
             return chain.filter(exchange);
         }
 
@@ -108,63 +106,121 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        String path = exchange.getRequest().getPath().value();
+        String serviceSegment = serviceSegment(exchange);
+        if (routeClass == null) {
+            if (serviceSegment.isBlank()) {
+                return chain.filter(exchange);
+            }
+            recordRejection(RejectionReason.ROUTE_UNKNOWN,
+                    normalizeUuid(jwt.getClaims().get("org_id")), serviceSegment);
+            return routeNotFound(exchange);
+        }
+
+        boolean servicePrincipal = PrincipalType.SERVICE.matches(jwt.getClaimAsString("type"));
+        if (routeClass == OrganizationRouteClass.SERVICE_INTERNAL && !servicePrincipal) {
+            return serviceRouteOnly(exchange);
+        }
+
+        QueryOrganization queryOrganization = queryOrganization(exchange.getRequest().getQueryParams());
+        if (queryOrganization.present() && !queryOrganization.valid()) {
+            return malformedOrganizationQuery(exchange);
+        }
+
+        boolean userPrincipal = PrincipalType.USER.matches(jwt.getClaimAsString("type"));
         boolean hasOrganizationClaim = jwt.getClaims().containsKey("org_id");
-        if (!hasOrganizationClaim) {
-            if (PrincipalType.USER.matches(jwt.getClaimAsString("type")) && !platformRoute(path)) {
-                return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
-                        "Route not found", "The requested route does not exist.");
+        String organizationId = normalizeUuid(jwt.getClaims().get("org_id"));
+        boolean tenantRoute = routeClass == OrganizationRouteClass.SERVICE_TENANT
+                || routeClass == OrganizationRouteClass.SERVICE_INTERNAL;
+
+        if (servicePrincipal && tenantRoute && organizationId == null) {
+            return organizationRequired(exchange);
+        }
+        if (hasOrganizationClaim && organizationId == null) {
+            return missingOrganization(exchange);
+        }
+        if (queryOrganization.present()
+                && (organizationId == null || !organizationId.equals(queryOrganization.organizationId()))) {
+            return organizationMismatch(exchange);
+        }
+
+        if (organizationId == null) {
+            if (userPrincipal && routeClass != OrganizationRouteClass.PLATFORM) {
+                return routeNotFound(exchange);
             }
             return chain.filter(exchange);
         }
 
-        Object claim = jwt.getClaims().get("org_id");
-        String organizationId = claim instanceof String value ? value.trim() : "";
-        if (organizationId.isBlank()) {
-            return missingOrganization(exchange);
-        }
-
         return organizationStates.findOrganizationState(organizationId)
-                .flatMap(state -> handleState(exchange, chain, jwt, organizationId, state));
+                .flatMap(state -> handleState(exchange, chain, organizationId, serviceSegment, state));
     }
 
-    private Mono<Void> handleState(ServerWebExchange exchange, GatewayFilterChain chain, Jwt jwt,
-                                   String organizationId, OrganizationState state) {
+    private Mono<Void> handleState(ServerWebExchange exchange, GatewayFilterChain chain,
+                                   String organizationId, String serviceSegment, OrganizationState state) {
         if (state instanceof OrganizationState.Suspended) {
-            recordRejection(RejectionReason.SUSPENDED, organizationId, diagnosticSegment(exchange));
-            return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_CLOSED,
+            recordRejection(RejectionReason.SUSPENDED, organizationId, diagnosticSegment(serviceSegment));
+            return problems.write(exchange, GatewayErrorCode.USERS_SESSION_CLOSED,
                     "Organización suspendida", "Volvé a iniciar sesión cuando la organización se reactive.");
         }
         if (state instanceof OrganizationState.Unavailable) {
-            recordRejection(RejectionReason.STATUS_MISSING, organizationId, diagnosticSegment(exchange));
-            return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                    ErrorTypes.SERVICE_UNAVAILABLE, "No se pudo verificar la organización",
-                    "Intentá nuevamente en unos segundos.", RETRY_AFTER);
+            recordRejection(RejectionReason.STATUS_MISSING, organizationId, diagnosticSegment(serviceSegment));
+            return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                    "No se pudo verificar la organización", "Intentá nuevamente en unos segundos.", RETRY_AFTER);
         }
 
-        String serviceSegment = serviceSegment(exchange);
-        if (serviceSegment.isBlank()) {
-            recordRejection(RejectionReason.ROUTE_UNKNOWN, organizationId, UNKNOWN_SEGMENT);
-            return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
-                    "Route not found", "The requested route does not exist.");
-        }
         if (organizations.serviceEnabled(organizationId, serviceSegment)) {
             return chain.filter(exchange);
         }
 
-        recordRejection(RejectionReason.SERVICE_DISABLED, organizationId, serviceSegment);
-        return ProblemDetails.write(exchange, HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
-                "Route not found", "The requested route does not exist.");
+        recordRejection(serviceSegment.isBlank() ? RejectionReason.ROUTE_UNKNOWN : RejectionReason.SERVICE_DISABLED,
+                organizationId, diagnosticSegment(serviceSegment));
+        return routeNotFound(exchange);
+    }
+
+    private Mono<Void> organizationRequired(ServerWebExchange exchange) {
+        return problems.write(exchange, GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED,
+                "Organización requerida", "El token de servicio no incluye una organización para esta ruta.");
+    }
+
+    private Mono<Void> serviceRouteOnly(ServerWebExchange exchange) {
+        return problems.write(exchange, GatewayErrorCode.FORBIDDEN,
+                "Access denied", "Only a service token can call this internal route.");
+    }
+
+    private Mono<Void> organizationMismatch(ServerWebExchange exchange) {
+        return problems.write(exchange, GatewayErrorCode.GATEWAY_ORGANIZATION_MISMATCH,
+                "Organización no coincide", "organization_id no coincide con la organización del token.");
+    }
+
+    private Mono<Void> malformedOrganizationQuery(ServerWebExchange exchange) {
+        return problems.withStatus(exchange, GatewayErrorCode.GATEWAY_REQUEST_REJECTED,
+                HttpStatus.BAD_REQUEST, "Solicitud inválida", "organization_id debe ser un UUID válido.");
     }
 
     private Mono<Void> missingOrganization(ServerWebExchange exchange) {
-        return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED, ErrorTypes.NOT_AUTHENTICATED,
+        return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
                 "No autenticado", "El token no incluye una organización válida para esta ruta.");
     }
 
-    private boolean platformRoute(String path) {
-        return PLATFORM_PATHS.match(PLATFORM_ROUTE, path)
-                || PLATFORM_ACCOUNT_ROUTES.stream().anyMatch(pattern -> PLATFORM_PATHS.match(pattern, path));
+    private Mono<Void> routeNotFound(ServerWebExchange exchange) {
+        return problems.write(exchange, GatewayErrorCode.ROUTE_NOT_FOUND,
+                "Route not found", "The requested route does not exist.");
+    }
+
+    private QueryOrganization queryOrganization(MultiValueMap<String, String> queryParams) {
+        if (!queryParams.containsKey(ORGANIZATION_QUERY)) {
+            return QueryOrganization.absent();
+        }
+        List<String> values = queryParams.get(ORGANIZATION_QUERY);
+        if (values == null || values.size() != 1) {
+            return QueryOrganization.invalid();
+        }
+        String organizationId = normalizeUuid(values.getFirst());
+        return organizationId == null ? QueryOrganization.invalid()
+                : QueryOrganization.valid(organizationId);
+    }
+
+    private static String normalizeUuid(Object value) {
+        return OrganizationIds.canonical(value);
     }
 
     private String serviceSegment(ServerWebExchange exchange) {
@@ -198,53 +254,70 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         return routeSegment.equalsIgnoreCase(requestedSegment) ? requestedSegment : "";
     }
 
-    private String diagnosticSegment(ServerWebExchange exchange) {
-        if (routing.serviceIdSuffix() == null || routing.serviceIdSuffix().isBlank()) {
-            return UNKNOWN_SEGMENT;
-        }
-        String segment = serviceSegment(exchange);
-        return segment.isBlank() ? UNKNOWN_SEGMENT : segment;
+    private static String diagnosticSegment(String serviceSegment) {
+        return serviceSegment.isBlank() ? UNKNOWN_SEGMENT : serviceSegment;
     }
 
     private void recordRejection(RejectionReason reason, String organizationId, String serviceSegment) {
         meterRegistry.counter(REJECTIONS_METRIC, "reason", reason.tag).increment();
+        String organization = organizationId == null ? "none" : organizationId;
         if (reason.warnLevel) {
             LOG.atWarn()
                     .addKeyValue("reason", reason.tag)
-                    .addKeyValue("organization_id", organizationId)
+                    .addKeyValue("organization_id", organization)
                     .addKeyValue("segment", serviceSegment)
                     .log("Organization service guard rejected request");
         } else {
             LOG.atInfo()
                     .addKeyValue("reason", reason.tag)
-                    .addKeyValue("organization_id", organizationId)
+                    .addKeyValue("organization_id", organization)
                     .addKeyValue("segment", serviceSegment)
                     .log("Organization service guard rejected request");
         }
     }
 
+    /** Why the guard rejected a request, as a metric tag and a log level. */
     private enum RejectionReason {
+        /** The organization status key is absent or unreadable. */
         STATUS_MISSING("status-missing", true),
+        /** The organization is suspended. */
         SUSPENDED("suspended", false),
+        /** The organization has the requested service disabled. */
         SERVICE_DISABLED("service-disabled", false),
+        /** The route cannot be mapped to a registered service segment. */
         ROUTE_UNKNOWN("route-unknown", true);
 
+        /** Low-cardinality metric tag value. */
         private final String tag;
+        /** Whether the rejection is logged as a warning instead of info. */
         private final boolean warnLevel;
 
-        RejectionReason(String tag, boolean warnLevel) {
-            this.tag = tag;
-            this.warnLevel = warnLevel;
+        RejectionReason(String reasonTag, boolean warn) {
+            this.tag = reasonTag;
+            this.warnLevel = warn;
         }
     }
 
     /**
-     * Returns the order after audience validation and before identity injection.
-     *
      * @return this filter's pipeline order
      */
     @Override
     public int getOrder() {
         return ORDER;
+    }
+
+    private record QueryOrganization(boolean present, boolean valid, String organizationId) {
+
+        private static QueryOrganization absent() {
+            return new QueryOrganization(false, true, null);
+        }
+
+        private static QueryOrganization invalid() {
+            return new QueryOrganization(true, false, null);
+        }
+
+        private static QueryOrganization valid(String organizationId) {
+            return new QueryOrganization(true, true, organizationId);
+        }
     }
 }

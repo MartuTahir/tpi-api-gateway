@@ -76,6 +76,10 @@ class GatewayErrorCodeTest {
                 .isEqualTo(GatewayErrorCode.GATEWAY_ASSESSMENT_REVOKED);
         assertThat(GatewayErrorCode.fromType(ErrorTypes.INVALID_AUDIENCE, HttpStatus.FORBIDDEN))
                 .isEqualTo(GatewayErrorCode.GATEWAY_INVALID_AUDIENCE);
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.ORGANIZATION_MISMATCH, HttpStatus.FORBIDDEN))
+                .isEqualTo(GatewayErrorCode.GATEWAY_ORGANIZATION_MISMATCH);
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.ORGANIZATION_REQUIRED, HttpStatus.FORBIDDEN))
+                .isEqualTo(GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED);
     }
 
     @Test
@@ -85,6 +89,12 @@ class GatewayErrorCodeTest {
         assertThat(GatewayErrorCode.GATEWAY_UPSTREAM_UNAVAILABLE.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(GatewayErrorCode.GATEWAY_ASSESSMENT_REVOKED.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(GatewayErrorCode.GATEWAY_INVALID_AUDIENCE.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(GatewayErrorCode.GATEWAY_ORGANIZATION_MISMATCH.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(GatewayErrorCode.GATEWAY_ORGANIZATION_MISMATCH.type())
+                .isEqualTo(ErrorTypes.ORGANIZATION_MISMATCH);
+        assertThat(GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED.type())
+                .isEqualTo(ErrorTypes.ORGANIZATION_REQUIRED);
         assertThat(GatewayErrorCode.GATEWAY_REQUEST_REJECTED.status()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(GatewayErrorCode.GATEWAY_REQUEST_REJECTED.type()).isEqualTo(ErrorTypes.UNEXPECTED_ERROR);
     }

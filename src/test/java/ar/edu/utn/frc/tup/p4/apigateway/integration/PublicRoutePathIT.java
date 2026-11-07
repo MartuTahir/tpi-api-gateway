@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import java.util.UUID;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
@@ -15,6 +16,7 @@ import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
@@ -28,6 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(PublicRoutePathIT.ProbeConfiguration.class)
 class PublicRoutePathIT extends AbstractGatewayTest {
+
+    @Autowired ReactiveStringRedisTemplate redis;
 
     private static final AtomicReference<Observation> OBSERVED = new AtomicReference<>();
     private static final PathPattern PUBLIC = new PathPatternParser()
@@ -67,8 +71,10 @@ class PublicRoutePathIT extends AbstractGatewayTest {
         int anonymousStatus = request(path, null);
         Observation anonymous = OBSERVED.get();
         OBSERVED.set(null);
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         int authenticatedStatus = request(path,
-                TokenFactory.service("path-client", "users-service", "users.read"));
+                TokenFactory.service("path-client", "users-service", "users.read",
+                        builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)));
         Observation authenticated = OBSERVED.get();
         int closedSessionStatus = request(path, TokenFactory.person(UUID.randomUUID(), "closed-path-test"));
         assertThat(anonymousStatus).as("anonymous %s", path).isEqualTo(expectedAnonymous);

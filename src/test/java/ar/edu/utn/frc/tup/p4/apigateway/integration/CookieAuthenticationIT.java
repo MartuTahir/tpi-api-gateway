@@ -64,7 +64,9 @@ class CookieAuthenticationIT extends AbstractGatewayTest {
     @Test
     void with_a_SERVICE_header_and_a_PERSON_cookie_present_the_header_wins() throws InterruptedException {
         UUID cookieUser = UUID.randomUUID();
-        String headerToken = TokenFactory.service("cursos-service", "users-service", "users.profile.read");
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
+        String headerToken = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
         String cookieToken = tokenFor(cookieUser, "sid-cookie-2");
 
         client.get().uri("/api/users/profile/x")

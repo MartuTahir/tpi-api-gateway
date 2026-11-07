@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
 import ar.edu.utn.frc.tup.p4.apigateway.support.TokenFactory;
+import com.nimbusds.jwt.JWTClaimsSet;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,6 +24,18 @@ class IdentityPropagationIT extends AbstractGatewayTest {
     private String tokenFor(UUID u) {
         seedSession(redis, u, "sid-1");
         return TokenFactory.person(u, "sid-1");
+    }
+
+    private String serviceToken() {
+        return serviceToken(builder -> { });
+    }
+
+    private String serviceToken(Consumer<JWTClaimsSet.Builder> customizer) {
+        seedOrganizationStatus(redis, TEST_ORG_ID.toString(), "ACTIVE");
+        return TokenFactory.service("cursos-service", "users-service", "users.profile.read", builder -> {
+            builder.claim("org_id", TEST_ORG_ID.toString());
+            customizer.accept(builder);
+        });
     }
 
     @Test
@@ -109,8 +123,8 @@ class IdentityPropagationIT extends AbstractGatewayTest {
     void a_service_token_injects_X_Service_Id_and_X_Service_Scopes()
             throws InterruptedException {
         client.get().uri("/api/users/profile/x")
-                .header("Authorization", "Bearer " + TokenFactory.service(
-                        "cursos-service", "users-service", "users.profile.read"))
+                .header("Authorization", "Bearer " + serviceToken())
+                .header(IdentityHeaders.ORGANIZATION_ID, "forged-service-organization")
                 .header(IdentityHeaders.ATTEMPT_ID, "forged-attempt")
                 .header(IdentityHeaders.ASSESSMENT_SCOPES, "assessment.submit")
                 .exchange().expectStatus().isOk();
@@ -121,6 +135,9 @@ class IdentityPropagationIT extends AbstractGatewayTest {
         // DEC-05: MS first, comma with no space.
         assertThat(received.getHeader(IdentityHeaders.SERVICE_SCOPES))
                 .isEqualTo("MS,users.profile.read");
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isEqualTo(TEST_ORG_ID.toString());
+        assertThat(received.getHeaders().values(IdentityHeaders.ORGANIZATION_ID))
+                .containsExactly(TEST_ORG_ID.toString());
         // A service token carries no person headers.
         assertThat(received.getHeader(IdentityHeaders.USER_ID)).isNull();
         assertThat(received.getHeader(IdentityHeaders.SESSION_ID)).isNull();
@@ -129,11 +146,24 @@ class IdentityPropagationIT extends AbstractGatewayTest {
     }
 
     @Test
+    void a_service_without_org_id_on_an_orgless_route_cannot_forward_a_forged_organization()
+            throws InterruptedException {
+        client.get().uri("/api/users/internal/authz/users/123/permissions")
+                .header("Authorization", "Bearer " + TokenFactory.service(
+                        "course-service", "users-service", "users.authz.read"))
+                .header(IdentityHeaders.ORGANIZATION_ID, "forged-organization")
+                .exchange().expectStatus().isOk();
+
+        RecordedRequest received = lastRequestToDestination();
+        assertThat(received.getHeader(IdentityHeaders.ORGANIZATION_ID)).isNull();
+        assertThat(received.getHeaders().values(IdentityHeaders.ORGANIZATION_ID)).isEmpty();
+    }
+
+    @Test
     void a_signed_delegated_actor_is_forwarded_only_from_a_service_token()
             throws InterruptedException {
         String actor = UUID.randomUUID().toString();
-        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
-                builder -> builder.claim("on_behalf_of", actor));
+        String token = serviceToken(builder -> builder.claim("on_behalf_of", actor));
 
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " + token)
@@ -151,8 +181,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
     void a_service_token_does_not_make_a_client_delegated_user_header_trusted()
             throws InterruptedException {
         client.get().uri("/api/users/profile/x")
-                .header("Authorization", "Bearer " + TokenFactory.service(
-                        "cursos-service", "users-service", "users.profile.read"))
+                .header("Authorization", "Bearer " + serviceToken())
                 .header(IdentityHeaders.DELEGATED_USER, "forged-client-actor")
                 .exchange().expectStatus().isOk();
 
@@ -163,8 +192,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
     void a_public_route_does_not_accept_delegation_even_with_a_service_token()
             throws InterruptedException {
         String actor = UUID.randomUUID().toString();
-        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read",
-                builder -> builder.claim("on_behalf_of", actor));
+        String token = serviceToken(builder -> builder.claim("on_behalf_of", actor));
 
         client.post().uri("/api/users/public/auth/login")
                 .header("Authorization", "Bearer " + token)
@@ -191,7 +219,7 @@ class IdentityPropagationIT extends AbstractGatewayTest {
             throws InterruptedException {
         // DEC-03: it enables internal zero-trust. It does not relax anti-spoofing:
         // the token is signed, the X-* headers are not.
-        String token = TokenFactory.service("cursos-service", "users-service", "users.profile.read");
+        String token = serviceToken();
         client.get().uri("/api/users/profile/x").header("Authorization", "Bearer " + token)
                 .exchange().expectStatus().isOk();
 

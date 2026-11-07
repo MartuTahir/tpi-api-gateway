@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+
 /**
  * Pipeline step 8 - @Order(70). Strips the reserved identity headers,
  * then injects the set derived only from the validated Jwt — never from the
@@ -48,6 +49,7 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
      * @return the completion of the request handling
      */
     @Override
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
 
@@ -74,12 +76,17 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                     r.header(IdentityHeaders.SESSION_ID, principal.sid());
                     String organizationId = jwt.getClaimAsString("org_id");
                     if (organizationId != null && !organizationId.isBlank()) {
-                        r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
+                        String canonical = OrganizationIds.canonical(organizationId);
+                        r.header(IdentityHeaders.ORGANIZATION_ID, canonical != null ? canonical : organizationId);
                     }
                 }
                 case SERVICE -> {
                     r.header(IdentityHeaders.SERVICE_ID, principal.subject());
                     r.header(IdentityHeaders.SERVICE_SCOPES, principal.scopesHeader());
+                    String organizationId = OrganizationIds.canonical(jwt.getClaims().get("org_id"));
+                    if (organizationId != null) {
+                        r.header(IdentityHeaders.ORGANIZATION_ID, organizationId);
+                    }
                     if (principal.onBehalfOf() != null && !principal.onBehalfOf().isBlank()) {
                         // The signed service-token claim is the only accepted
                         // source for this actor header. A client-supplied value
