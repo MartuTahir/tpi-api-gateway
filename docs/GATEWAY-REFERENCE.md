@@ -497,7 +497,7 @@ are single words and keep their spec names.
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
-| `service-unavailable` | 503 | `SessionGuard` / `OrganizationServiceGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-unavailable` | 503 | `SessionGuard` / `OrganizationServiceGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. The breaker fallback also sends `params.outcomeUnknown`. |
 | `service-overloaded` | 503 | assessment transport admission | The dedicated Git or SSE lane is full. Carries `Retry-After`; distinct from an unreachable service. |
 | `gateway-upstream-unavailable` | 503 | assessment transport lifecycle | The gateway could not reach practical-challenge before response headers. Carries `Retry-After`; upstream HTTP errors are passed through. |
 

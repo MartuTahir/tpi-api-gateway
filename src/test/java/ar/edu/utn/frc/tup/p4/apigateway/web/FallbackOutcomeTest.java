@@ -5,10 +5,12 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
+import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 
 import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,9 +26,12 @@ class FallbackOutcomeTest {
     }
 
     @Test
-    void a_read_is_never_of_unknown_outcome() {
+    void a_read_never_has_an_unknown_outcome() {
         assertThat(FallbackController.outcomeUnknown(
                 exchange(MockServerHttpRequest.get("/api/x"), new TimeoutException()))).isFalse();
+        assertThat(FallbackController.outcomeUnknown(
+                exchange(MockServerHttpRequest.method(HttpMethod.TRACE, "/api/x"),
+                        new TimeoutException()))).isFalse();
     }
 
     @Test
@@ -54,5 +59,7 @@ class FallbackOutcomeTest {
                 new RuntimeException("wrapped", new ConnectException("refused"))))).isFalse();
         assertThat(FallbackController.outcomeUnknown(exchange(MockServerHttpRequest.delete("/api/x"),
                 new NotFoundException("no instance")))).isFalse();
+        assertThat(FallbackController.outcomeUnknown(exchange(MockServerHttpRequest.post("/api/x"),
+                new UnknownHostException("no such host")))).isFalse();
     }
 }

@@ -101,7 +101,7 @@ public class ProblemWriter {
     public Mono<Void> write(ServerWebExchange exchange, GatewayErrorCode code,
                             String title, String detail, Map<String, Object> params) {
         return render(exchange, clock, new Problem(code.status(), code.type(), code,
-                title, detail, params == null ? Map.of() : params, null));
+                title, detail, paramsOrEmpty(params), null));
     }
 
     /**
@@ -135,8 +135,7 @@ public class ProblemWriter {
      */
     public Mono<Void> withRetryAfter(ServerWebExchange exchange, GatewayErrorCode code,
                                      String title, String detail, Duration retryAfter) {
-        return render(exchange, clock, new Problem(code.status(), code.type(), code,
-                title, detail, Map.of(), retryAfter));
+        return withRetryAfter(exchange, code, title, detail, Map.of(), retryAfter);
     }
 
     /**
@@ -155,7 +154,17 @@ public class ProblemWriter {
                                      String title, String detail, Map<String, Object> params,
                                      Duration retryAfter) {
         return render(exchange, clock, new Problem(code.status(), code.type(), code,
-                title, detail, params == null ? Map.of() : params, retryAfter));
+                title, detail, paramsOrEmpty(params), retryAfter));
+    }
+
+    /**
+     * Returns the params to write, treating {@code null} as empty.
+     *
+     * @param params named values for the frontend message, or {@code null}
+     * @return the same map, or an empty one when {@code null}
+     */
+    private static Map<String, Object> paramsOrEmpty(Map<String, Object> params) {
+        return params == null ? Map.of() : params;
     }
 
     /**

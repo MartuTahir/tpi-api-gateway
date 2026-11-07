@@ -116,7 +116,41 @@ class ResilienceIT extends AbstractGatewayTest {
                         org.assertj.core.api.Assertions.assertThat((String) v)
                                 .endsWith("/service-unavailable"))
                 .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
-                .jsonPath("$.params.retryAfterSeconds").exists();
+                .jsonPath("$.params.retryAfterSeconds").exists()
+                .jsonPath("$.params.outcomeUnknown").isEqualTo(false);
+    }
+
+    @Test
+    void a_write_rejected_by_an_open_breaker_is_reported_as_not_processed() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(500);
+            }
+        });
+        String t = token();
+        for (int i = 0; i < 25; i++) {
+            client.get().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t).exchange();
+        }
+        assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getState())
+                .isEqualTo(io.github.resilience4j.circuitbreaker.CircuitBreaker.State.OPEN);
+
+        client.post().uri("/api/users/me").cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, t)
+                .exchange().expectStatus().isEqualTo(503)
+                .expectBody().jsonPath("$.params.outcomeUnknown").isEqualTo(false);
+    }
+
+    @Test
+    void a_write_whose_backend_answered_5xx_is_reported_as_possibly_processed() {
+        DESTINATION.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(500);
+            }
+        });
+
+        client.post().uri("/api/users/me")
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token())
+                .exchange().expectStatus().isEqualTo(503)
+                .expectBody().jsonPath("$.params.outcomeUnknown").isEqualTo(true);
     }
 
     @Test
@@ -195,7 +229,8 @@ class ResilienceIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isEqualTo(503)
                 .expectHeader().contentType("application/problem+json")
                 .expectBody().jsonPath("$.type").value(v ->
-                        org.assertj.core.api.Assertions.assertThat((String) v).endsWith("/service-unavailable"));
+                        org.assertj.core.api.Assertions.assertThat((String) v).endsWith("/service-unavailable"))
+                .jsonPath("$.params.outcomeUnknown").isEqualTo(false);
         assertThat(circuitBreakerRegistry.circuitBreaker("users-service").getMetrics().getNumberOfFailedCalls())
                 .isGreaterThan(0);
     }

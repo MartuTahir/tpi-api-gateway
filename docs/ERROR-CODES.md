@@ -62,7 +62,7 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `FORBIDDEN` | `access-denied` | 403 | — | Security chain, error handler, assessment transport admission, `InternalAuthzRouteGuard`, `OrganizationServiceGuard` (non-service principal on a `SERVICE_INTERNAL` route) | yes |
 | `ROUTE_NOT_FOUND` | `route-not-found` | 404 | — | Error handler, direct `/fallback/**` call, disabled SSE lane, `OrganizationServiceGuard` (platform session on an organization route or disabled organization service) | yes |
 | `METHOD_NOT_ALLOWED` | `method-not-allowed` | 405 | — | Error handler | yes (type differs, see below) |
-| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional) | `SessionGuard`, `AssessmentRevocationGuard`, `OrganizationServiceGuard` (Redis status unavailable), `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
+| `SERVICE_UNAVAILABLE` | `service-unavailable` | 503 | `retryAfterSeconds` (optional), `outcomeUnknown` (breaker fallback only) | `SessionGuard`, `AssessmentRevocationGuard`, `OrganizationServiceGuard` (Redis status unavailable), `BulkheadFilter`, breaker fallback, error handler for an unmapped 503 | yes (type differs, see below) |
 | `INTERNAL_ERROR` | `unexpected-error` | 500 (any other 5xx) | — | `GatewayErrorHandler`, error handler for unmapped 5xx | yes (type differs, see below) |
 | `USERS_SESSION_CLOSED` | `session-closed` | 401 | — | `SessionGuard`, `OrganizationServiceGuard` (suspended organization) | yes |
 | `USERS_PENDING_ACCOUNT` | `pending-account` | 403 | `accountStatus` | `AccountStateGuard` | yes |
@@ -83,6 +83,13 @@ is the wait rounded up to whole seconds with a minimum of 1 (400 ms is `1`,
 known wait, so it sends `params: {}` and no `Retry-After`.
 `accountStatus` is the `est` claim of the token; like users-service, only the
 pending-account answer carries it.
+
+`outcomeUnknown` is sent only by the breaker fallback and only for a non-safe
+method. It is `true` when the request may have reached the service (the time
+limit expired or the backend answered 5xx) and `false` when it certainly did
+not (open circuit, no instance, connection refused or unresolvable host). On
+every other `SERVICE_UNAVAILABLE` rejection the key is absent, and absence must
+not be read as `false`.
 
 ### Statuses without a dedicated rejection
 
