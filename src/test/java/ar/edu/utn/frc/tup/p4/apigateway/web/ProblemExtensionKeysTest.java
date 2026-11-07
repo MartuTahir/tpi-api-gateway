@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AccountGateProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.filters.AccountStateGuard;
 import ar.edu.utn.frc.tup.p4.apigateway.filters.PrivateRouteGuard;
@@ -8,6 +9,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,8 +40,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * ({@code account_status} at the root, {@code accountStatus} in params).
  * Keys INSIDE {@code params} are camelCase, as users-service writes them
  * (ApiException#with mirrors each snake_case root extra into params with
- * toCamelCase). The remaining rejection
- * paths ({@code FallbackController}, {@code GatewayErrorHandler},
+ * toCamelCase). {@link FallbackController} adds
+ * {@code params.outcomeUnknown} to the breaker fallback and is exercised
+ * below; the other rejection paths ({@code GatewayErrorHandler},
  * {@code GatewayProblemHandler}, {@code PrivateRouteGuard},
  * {@code RateLimitFilter}, {@code SecurityProblemHandlers},
  * {@code ServiceAudienceFilter}, {@code SessionGuard}, {@code BulkheadFilter})
@@ -95,6 +99,30 @@ class ProblemExtensionKeysTest {
         assertThat(body).doesNotContainKeys("accountStatus", "requestId");
         assertSnakeCaseKeys(body);
         assertCamelCaseKeys(params(body));
+    }
+
+    @Test
+    void the_breaker_fallback_adds_the_write_outcome_in_camel_case() throws Exception {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.post("/api/users/me"));
+        exchange.getAttributes().put(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR,
+                Route.async().id("allowlist-users-service").uri("lb://users-service")
+                        .predicate(request -> true).build());
+
+        StepVerifier.create(new FallbackController(fallbackResilience(), new ProblemWriter(Clock.systemUTC()))
+                        .fallback("servicio", exchange))
+                .verifyComplete();
+
+        Map<String, Object> body = readBody(exchange);
+        assertThat(params(body))
+                .containsOnlyKeys("outcomeUnknown", "retryAfterSeconds")
+                .containsEntry("outcomeUnknown", true);
+        assertCamelCaseKeys(params(body));
+    }
+
+    private static ResilienceProperties fallbackResilience() {
+        return new ResilienceProperties(20, 50, Duration.ofSeconds(10), 3,
+                Duration.ofSeconds(3), Duration.ofSeconds(30), Duration.ofHours(1), false,
+                Duration.ofSeconds(5), Duration.ofSeconds(10));
     }
 
     private static Jwt pendingAccountJwt() {

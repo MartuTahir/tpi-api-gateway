@@ -7,7 +7,9 @@ import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreakerFactory;
 import org.springframework.test.context.TestPropertySource;
+import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacyResilienceIT extends AbstractGatewayTest {
 
     @Autowired TimeLimiterRegistry timeLimiterRegistry;
+    @Autowired ReactiveCircuitBreakerFactory<?, ?> circuitBreakerFactory;
 
     @Test
     void legacy_three_second_limits_cut_theoretical_and_engine_responses_after_four_seconds() {
@@ -37,5 +40,15 @@ class LegacyResilienceIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isEqualTo(503);
         assertThat(timeLimiterRegistry.timeLimiter("engine-challenge-service")
                 .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void practical_challenge_limit_does_not_inherit_the_global_gateway_timeout() {
+        // The registry materialises the named config when the breaker runs;
+        // reading it first would create the 1 s registry default instead.
+        circuitBreakerFactory.create("practical-challenge-service")
+                .run(Mono.just("ok")).block();
+        assertThat(timeLimiterRegistry.timeLimiter("practical-challenge-service")
+                .getTimeLimiterConfig().getTimeoutDuration()).isEqualTo(Duration.ofSeconds(28));
     }
 }

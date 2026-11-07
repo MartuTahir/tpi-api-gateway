@@ -145,8 +145,11 @@ resilience4j:
       # practical-challenge-service: saving a challenge template commits to the
       # Git provider inside the request and takes ~9 s, so the 3 s default
       # answered 503 to a save that had succeeded and the editor then hit 409.
+      # It does NOT inherit GATEWAY_TIMEOUT: production sets that to 25 s, which cut
+      # template/sync calls that take ~25 s and completed with 200 upstream. 28 s
+      # stays below nginx's 30 s read timeout.
       practical-challenge-service:
-        timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:${GATEWAY_TIMEOUT:30s}}
+        timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:28s}
       # Theoretical checks permissions through Users and may also check course
       # membership, so the inherited 3 s limit can cut a successful response.
       theoretical-challenge-service:

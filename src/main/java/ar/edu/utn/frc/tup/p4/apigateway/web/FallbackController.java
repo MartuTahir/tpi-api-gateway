@@ -4,7 +4,10 @@ import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.NotFoundException;
+import org.springframework.http.HttpMethod;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,7 +15,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Handles circuit-breaker forwards with the gateway's uniform error format.
@@ -26,6 +33,9 @@ import java.util.Locale;
 // stays in the exchange attributes after the forward.
 @RestController
 public class FallbackController {
+
+    /** Params key telling the client whether a write may have been applied. */
+    static final String PARAM_OUTCOME_UNKNOWN = "outcomeUnknown";
 
     /** Resilience settings used to construct fallback responses. */
     private final ResilienceProperties resilience;
@@ -68,7 +78,7 @@ public class FallbackController {
             `type`: `service-unavailable`. El destino no responde. Trae `Retry-After`, y
             nombra al servicio REAL -no la palabra "servicio" del path-, porque decirle a un
             equipo que "el servicio 'servicio' no responde" lo manda a buscar algo que no
-            existe.""")
+            existe. `params.outcomeUnknown` dice si un write pudo haberse aplicado.""")
     @ApiResponse(responseCode = "404", description = """
             `type`: `route-not-found`. Llamada directa, sin ruta resuelta. El `serviceId` del
             path NO se copia al cuerpo: es input crudo.""")
@@ -91,10 +101,44 @@ public class FallbackController {
                     "Route not found", "The requested route does not exist.");
         }
         String destination = realDestination(exchange, serviceId);
+        boolean unknown = outcomeUnknown(exchange);
+        String detail = "The request to '" + destination + "' did not complete. "
+                + (unknown
+                ? "It may have been processed: check the current state before repeating it."
+                : "It was not processed. Retry in a few seconds.");
         return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
-                "Service unavailable",
-                "The service '" + destination + "' is not responding. Retry in a few seconds.",
+                "Service unavailable", detail, Map.of(PARAM_OUTCOME_UNKNOWN, unknown),
                 resilience.fallbackRetryAfter());
+    }
+
+    /**
+     * Tells whether the upstream may have processed the request: safe methods
+     * never change state, an open circuit or an unsent connection certainly
+     * did not, and a time limit or a backend 5xx leaves it unknown.
+     *
+     * @param exchange current exchange, carrying the breaker's exception
+     * @return true when a write may have been applied despite the 503
+     */
+    @SuppressWarnings("PMD.CommentSize")
+    static boolean outcomeUnknown(ServerWebExchange exchange) {
+        HttpMethod method = exchange.getRequest().getMethod();
+        if (HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method)
+                || HttpMethod.OPTIONS.equals(method) || HttpMethod.TRACE.equals(method)) {
+            return false;
+        }
+        Throwable t = exchange.getAttribute(ServerWebExchangeUtils.CIRCUITBREAKER_EXECUTION_EXCEPTION_ATTR);
+        while (t != null) {
+            if (t instanceof CallNotPermittedException || t instanceof ConnectException
+                    || t instanceof UnknownHostException || t instanceof NotFoundException) {
+                return false;
+            }
+            Throwable cause = t.getCause();
+            if (Objects.equals(cause, t)) {
+                break;
+            }
+            t = cause;
+        }
+        return true;
     }
 
     /**

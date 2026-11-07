@@ -497,7 +497,7 @@ are single words and keep their spec names.
 | `method-not-allowed` | 405 | error handler | |
 | `too-many-attempts` | 429 | `RateLimitFilter` | Carries `Retry-After`. |
 | `unexpected-error` | 500 | `GatewayErrorHandler` | Anything that escapes the pipeline. The stack trace goes to the log, never to the body. |
-| `service-unavailable` | 503 | `SessionGuard` / `OrganizationServiceGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. |
+| `service-unavailable` | 503 | `SessionGuard` / `OrganizationServiceGuard` / `AssessmentRevocationGuard` / `BulkheadFilter` / fallback | Redis or a down destination. Carries `Retry-After` — **retry, never send to login**. The breaker fallback also sends `params.outcomeUnknown`. |
 | `service-overloaded` | 503 | assessment transport admission | The dedicated Git or SSE lane is full. Carries `Retry-After`; distinct from an unreachable service. |
 | `gateway-upstream-unavailable` | 503 | assessment transport lifecycle | The gateway could not reach practical-challenge before response headers. Carries `Retry-After`; upstream HTTP errors are passed through. |
 
@@ -677,7 +677,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_BREAKER_HALF_OPEN` | calls in half-open | `3` |
 | `GATEWAY_TIMEOUT` | time limiter | `3s` |
 | `GATEWAY_COURSE_TIMEOUT` | time limiter of `course-service` only (`resilience4j.timelimiter.configs.course-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
-| `GATEWAY_PRACTICAL_TIMEOUT` | time limiter of `practical-challenge-service` only (`resilience4j.timelimiter.configs.practical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `30s` |
+| `GATEWAY_PRACTICAL_TIMEOUT` | time limiter of `practical-challenge-service` only (`resilience4j.timelimiter.configs.practical-challenge-service`) | `28s` (does not inherit `GATEWAY_TIMEOUT`) |
 | `GATEWAY_THEORETICAL_TIMEOUT` | time limiter of `theoretical-challenge-service` only (`resilience4j.timelimiter.configs.theoretical-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ENGINE_TIMEOUT` | time limiter of `engine-challenge-service` only (`resilience4j.timelimiter.configs.engine-challenge-service`) | `GATEWAY_TIMEOUT` if set, else `10s` |
 | `GATEWAY_ASSETS_TIMEOUT` | `/api/users/public/assets/**` response-header timeout | `30s` |
