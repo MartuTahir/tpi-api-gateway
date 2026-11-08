@@ -6,7 +6,13 @@ import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -217,6 +223,46 @@ class OrganizationServiceGuardTest {
         })).verifyComplete();
 
         assertThat(chained).isTrue();
+    }
+
+    private ListAppender<ILoggingEvent> captured;
+
+    @BeforeEach
+    void captureLogs() {
+        captured = new ListAppender<>();
+        captured.start();
+        ((Logger) LoggerFactory.getLogger(OrganizationServiceGuard.class)).addAppender(captured);
+    }
+
+    @AfterEach
+    void detachLogs() {
+        ((Logger) LoggerFactory.getLogger(OrganizationServiceGuard.class)).detachAppender(captured);
+    }
+
+    @Test
+    void the_log_line_carries_the_reason_organization_and_segment() {
+        diagnosed(new OrganizationState.Suspended(), enabledUsers(), true);
+
+        assertThat(captured.list).hasSize(1);
+        assertThat(captured.list.getFirst().getKeyValuePairs())
+                .extracting(pair -> pair.key + "=" + pair.value)
+                .containsExactlyInAnyOrder("reason=suspended", "organization_id=" + ORG_ID, "segment=users");
+    }
+
+    @Test
+    void the_console_pattern_renders_the_structured_fields() throws Exception {
+        String xml = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/logback-spring.xml"));
+        String pattern = xml.replaceAll("(?s).*<pattern>(.*)</pattern>.*", "$1");
+        var context = new ch.qos.logback.classic.LoggerContext();
+        var layout = new ch.qos.logback.classic.PatternLayout();
+        layout.setContext(context);
+        layout.setPattern(pattern.replace("${appName:-}", "gateway"));
+        layout.start();
+        diagnosed(new OrganizationState.Suspended(), enabledUsers(), true);
+
+        String line = layout.doLayout(captured.list.getFirst());
+
+        assertThat(line).contains("reason=\"suspended\"", "organization_id=\"" + ORG_ID + "\"", "segment=\"users\"");
     }
 
     @Test
