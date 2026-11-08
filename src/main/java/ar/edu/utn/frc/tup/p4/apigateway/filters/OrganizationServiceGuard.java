@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.OrganizationRouteClass;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
@@ -24,7 +26,10 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Enforces organization context, live status, route classes, and the coarse
@@ -45,6 +50,8 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final String REJECTIONS_METRIC = "gateway.organization.service.guard.rejections";
     /** Safe segment value used when a request cannot be mapped to a registered service. */
     private static final String UNKNOWN_SEGMENT = "unknown";
+    /** Minimum interval between WARN lines of the same reason; further rejections log at DEBUG. */
+    private static final long WARN_INTERVAL_MILLIS = Duration.ofMinutes(1).toMillis();
     /** Organization status read failures are retryable, not authentication failures. */
     private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
     /** The only query parameter accepted as an organization consistency check. */
@@ -58,8 +65,10 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private final OrganizationStateRepository organizationStates;
     /** Shared RFC 9457 response writer. */
     private final ProblemWriter problems;
-    /** Registry for low-cardinality rejection counters. */
-    private final MeterRegistry meterRegistry;
+    /** One pre-registered counter per rejection reason, so each exists at zero before the first rejection. */
+    private final Map<RejectionReason, Counter> rejectionCounters = new EnumMap<>(RejectionReason.class);
+    /** Epoch millis of the last WARN per reason; 0 means none yet. Repeats are logged at DEBUG. */
+    private final Map<RejectionReason, AtomicLong> lastWarnMillis = new EnumMap<>(RejectionReason.class);
 
     /**
      * Creates the route-level organization gate.
@@ -79,7 +88,10 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         this.routing = routingProperties;
         this.organizationStates = organizationStateRepository;
         this.problems = problemWriter;
-        this.meterRegistry = registry;
+        for (RejectionReason reason : RejectionReason.values()) {
+            rejectionCounters.put(reason, registry.counter(REJECTIONS_METRIC, "reason", reason.tag));
+            lastWarnMillis.put(reason, new AtomicLong());
+        }
     }
 
     /**
@@ -111,9 +123,8 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
             if (serviceSegment.isBlank()) {
                 return chain.filter(exchange);
             }
-            recordRejection(RejectionReason.ROUTE_UNKNOWN,
-                    normalizeUuid(jwt.getClaims().get("org_id")), serviceSegment);
-            return routeNotFound(exchange);
+            return rejected(routeNotFound(exchange), RejectionReason.ROUTE_UNKNOWN,
+                    normalizeUuid(jwt.getClaims().get("org_id")), serviceSegment, null);
         }
 
         boolean servicePrincipal = PrincipalType.SERVICE.matches(jwt.getClaimAsString("type"));
@@ -145,7 +156,8 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
 
         if (organizationId == null) {
             if (userPrincipal && routeClass != OrganizationRouteClass.PLATFORM) {
-                return routeNotFound(exchange);
+                return rejected(routeNotFound(exchange), RejectionReason.ORGANIZATION_CLAIM_MISSING,
+                        null, diagnosticSegment(serviceSegment), null);
             }
             return chain.filter(exchange);
         }
@@ -157,25 +169,25 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private Mono<Void> handleState(ServerWebExchange exchange, GatewayFilterChain chain,
                                    String organizationId, String serviceSegment, OrganizationState state) {
         if (state instanceof OrganizationState.Suspended) {
-            recordRejection(RejectionReason.SUSPENDED, organizationId, diagnosticSegment(serviceSegment));
-            return problems.write(exchange, GatewayErrorCode.USERS_SESSION_CLOSED,
-                    "Organización suspendida", "Volvé a iniciar sesión cuando la organización se reactive.");
+            return rejected(problems.write(exchange, GatewayErrorCode.USERS_SESSION_CLOSED,
+                    "Organización suspendida", "Volvé a iniciar sesión cuando la organización se reactive."),
+                    RejectionReason.SUSPENDED, organizationId, diagnosticSegment(serviceSegment), null);
         }
         if (state instanceof OrganizationState.Unavailable unavailable) {
             RejectionReason reason = unavailable.cause() instanceof OrganizationStateRepository.StatusMissingException
                     ? RejectionReason.STATUS_MISSING : RejectionReason.STATUS_ERROR;
-            recordRejection(reason, organizationId, diagnosticSegment(serviceSegment), unavailable.cause());
-            return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
-                    "No se pudo verificar la organización", "Intentá nuevamente en unos segundos.", RETRY_AFTER);
+            return rejected(problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                    "No se pudo verificar la organización", "Intentá nuevamente en unos segundos.", RETRY_AFTER),
+                    reason, organizationId, diagnosticSegment(serviceSegment), unavailable.cause());
         }
 
         if (organizations.serviceEnabled(organizationId, serviceSegment)) {
             return chain.filter(exchange);
         }
 
-        recordRejection(serviceSegment.isBlank() ? RejectionReason.ROUTE_UNKNOWN : RejectionReason.SERVICE_DISABLED,
-                organizationId, diagnosticSegment(serviceSegment));
-        return routeNotFound(exchange);
+        return rejected(routeNotFound(exchange),
+                serviceSegment.isBlank() ? RejectionReason.SEGMENT_UNRESOLVED : RejectionReason.SERVICE_DISABLED,
+                organizationId, diagnosticSegment(serviceSegment), null);
     }
 
     private Mono<Void> organizationRequired(ServerWebExchange exchange) {
@@ -260,33 +272,41 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         return serviceSegment.isBlank() ? UNKNOWN_SEGMENT : serviceSegment;
     }
 
-    private void recordRejection(RejectionReason reason, String organizationId, String serviceSegment) {
-        recordRejection(reason, organizationId, serviceSegment, null);
+    /** Counts and logs a rejection only once its response has been written. */
+    private Mono<Void> rejected(Mono<Void> response, RejectionReason reason, String organizationId,
+                                String serviceSegment, Throwable cause) {
+        return response.doOnSuccess(ignored -> recordRejection(reason, organizationId, serviceSegment, cause));
     }
 
     private void recordRejection(RejectionReason reason, String organizationId, String serviceSegment,
                                  Throwable cause) {
-        meterRegistry.counter(REJECTIONS_METRIC, "reason", reason.tag).increment();
-        String organization = organizationId == null ? "none" : organizationId;
-        if (reason.warnLevel) {
-            LOG.atWarn()
-                    .addKeyValue("reason", reason.tag)
-                    .addKeyValue("organization_id", organization)
-                    .addKeyValue("segment", serviceSegment)
-                    .addKeyValue("cause", describe(cause))
-                    .log("Organization service guard rejected request");
-        } else {
-            LOG.atInfo()
-                    .addKeyValue("reason", reason.tag)
-                    .addKeyValue("organization_id", organization)
-                    .addKeyValue("segment", serviceSegment)
-                    .addKeyValue("cause", describe(cause))
-                    .log("Organization service guard rejected request");
+        rejectionCounters.get(reason).increment();
+        var event = LOG.makeLoggingEventBuilder(levelFor(reason))
+                .addKeyValue("reason", reason.tag)
+                .addKeyValue("segment", serviceSegment);
+        if (organizationId != null) {
+            event = event.addKeyValue("organization_id", organizationId);
         }
+        if (cause != null) {
+            event = event.addKeyValue("cause", describe(cause));
+        }
+        event.log("Organization service guard rejected request");
+    }
+
+    /** Warning reasons log WARN at most once per interval; repeats drop to DEBUG so an outage cannot flood the log. */
+    private Level levelFor(RejectionReason reason) {
+        if (!reason.warnLevel) {
+            return Level.INFO;
+        }
+        AtomicLong last = lastWarnMillis.get(reason);
+        long now = System.currentTimeMillis();
+        long previous = last.get();
+        boolean due = previous == 0 || now - previous >= WARN_INTERVAL_MILLIS;
+        return due && last.compareAndSet(previous, now) ? Level.WARN : Level.DEBUG;
     }
 
     private static String describe(Throwable cause) {
-        return cause == null ? "none" : cause.getClass().getSimpleName() + ": " + cause.getMessage();
+        return cause.getClass().getSimpleName() + ": " + cause.getMessage();
     }
 
     /** Why the guard rejected a request, as a metric tag and a log level. */
@@ -299,8 +319,12 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         SUSPENDED("suspended", false),
         /** The organization has the requested service disabled. */
         SERVICE_DISABLED("service-disabled", false),
-        /** The route cannot be mapped to a registered service segment. */
-        ROUTE_UNKNOWN("route-unknown", true);
+        /** The path resolves to a service segment but declares no organization route class. */
+        ROUTE_UNKNOWN("route-unknown", true),
+        /** The request has no resolved route or its path segment does not match the routed service. */
+        SEGMENT_UNRESOLVED("segment-unresolved", true),
+        /** A user token without an organization claim called a non-platform route. */
+        ORGANIZATION_CLAIM_MISSING("organization-claim-missing", false);
 
         /** Low-cardinality metric tag value. */
         private final String tag;
