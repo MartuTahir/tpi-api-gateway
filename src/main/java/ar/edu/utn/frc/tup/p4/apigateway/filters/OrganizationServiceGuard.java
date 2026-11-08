@@ -161,8 +161,10 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
             return problems.write(exchange, GatewayErrorCode.USERS_SESSION_CLOSED,
                     "Organización suspendida", "Volvé a iniciar sesión cuando la organización se reactive.");
         }
-        if (state instanceof OrganizationState.Unavailable) {
-            recordRejection(RejectionReason.STATUS_MISSING, organizationId, diagnosticSegment(serviceSegment));
+        if (state instanceof OrganizationState.Unavailable unavailable) {
+            RejectionReason reason = unavailable.cause() instanceof OrganizationStateRepository.StatusMissingException
+                    ? RejectionReason.STATUS_MISSING : RejectionReason.STATUS_ERROR;
+            recordRejection(reason, organizationId, diagnosticSegment(serviceSegment), unavailable.cause());
             return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
                     "No se pudo verificar la organización", "Intentá nuevamente en unos segundos.", RETRY_AFTER);
         }
@@ -259,6 +261,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     }
 
     private void recordRejection(RejectionReason reason, String organizationId, String serviceSegment) {
+        recordRejection(reason, organizationId, serviceSegment, null);
+    }
+
+    private void recordRejection(RejectionReason reason, String organizationId, String serviceSegment,
+                                 Throwable cause) {
         meterRegistry.counter(REJECTIONS_METRIC, "reason", reason.tag).increment();
         String organization = organizationId == null ? "none" : organizationId;
         if (reason.warnLevel) {
@@ -266,20 +273,28 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
                     .addKeyValue("reason", reason.tag)
                     .addKeyValue("organization_id", organization)
                     .addKeyValue("segment", serviceSegment)
+                    .addKeyValue("cause", describe(cause))
                     .log("Organization service guard rejected request");
         } else {
             LOG.atInfo()
                     .addKeyValue("reason", reason.tag)
                     .addKeyValue("organization_id", organization)
                     .addKeyValue("segment", serviceSegment)
+                    .addKeyValue("cause", describe(cause))
                     .log("Organization service guard rejected request");
         }
     }
 
+    private static String describe(Throwable cause) {
+        return cause == null ? "none" : cause.getClass().getSimpleName() + ": " + cause.getMessage();
+    }
+
     /** Why the guard rejected a request, as a metric tag and a log level. */
     private enum RejectionReason {
-        /** The organization status key is absent or unreadable. */
+        /** The organization status key is absent. */
         STATUS_MISSING("status-missing", true),
+        /** The status read failed (Redis error or timeout) or the stored value is invalid. */
+        STATUS_ERROR("status-error", true),
         /** The organization is suspended. */
         SUSPENDED("suspended", false),
         /** The organization has the requested service disabled. */

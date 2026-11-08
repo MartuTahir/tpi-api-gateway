@@ -68,7 +68,7 @@ public class RedisOrganizationStateRepository implements OrganizationStateReposi
         return redis.opsForValue().get(key(organizationId))
                 .<OrganizationState>map(this::state)
                 .defaultIfEmpty(new OrganizationState.Unavailable(
-                        new IllegalStateException("Organization status is missing")))
+                        new OrganizationStateRepository.StatusMissingException()))
                 .onErrorResume(error -> Mono.just(new OrganizationState.Unavailable(error)))
                 .doOnNext(state -> {
                     if (!(state instanceof OrganizationState.Unavailable)) {

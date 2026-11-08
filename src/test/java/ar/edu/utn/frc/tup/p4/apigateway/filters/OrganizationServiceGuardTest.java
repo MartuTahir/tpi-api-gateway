@@ -275,12 +275,26 @@ class OrganizationServiceGuardTest {
 
     @Test
     void missing_status_records_its_reason_and_keeps_the_retry_after() {
-        Diagnosed result = diagnosed(new OrganizationState.Unavailable(new IllegalStateException("missing")),
+        Diagnosed result = diagnosed(new OrganizationState.Unavailable(new OrganizationStateRepository.StatusMissingException()),
                 enabledUsers(), true);
 
         assertThat(result.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(result.retryAfter()).isEqualTo("5");
         assertThat(result.rejections("status-missing")).isEqualTo(1);
+    }
+
+    @Test
+    void a_redis_failure_records_status_error_and_logs_the_cause() {
+        Diagnosed result = diagnosed(new OrganizationState.Unavailable(new IllegalStateException("redis down")),
+                enabledUsers(), true);
+
+        assertThat(result.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result.retryAfter()).isEqualTo("5");
+        assertThat(result.rejections("status-error")).isEqualTo(1);
+        assertThat(result.rejections("status-missing")).isZero();
+        assertThat(captured.list.getFirst().getKeyValuePairs())
+                .extracting(pair -> pair.key + "=" + pair.value)
+                .contains("cause=IllegalStateException: redis down");
     }
 
     @Test
