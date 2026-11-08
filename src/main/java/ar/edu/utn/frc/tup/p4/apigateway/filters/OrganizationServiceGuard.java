@@ -73,7 +73,6 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
 
     /**
      * Creates the route-level organization gate.
-     *
      * @param organizationProperties configured organization service matrix
      * @param routingProperties route classes and public path conventions
      * @param organizationStateRepository live organization state reader
