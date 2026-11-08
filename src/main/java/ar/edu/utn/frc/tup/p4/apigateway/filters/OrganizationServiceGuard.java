@@ -26,6 +26,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +51,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private static final String REJECTIONS_METRIC = "gateway.organization.service.guard.rejections";
     /** Safe segment value used when a request cannot be mapped to a registered service. */
     private static final String UNKNOWN_SEGMENT = "unknown";
-    /** Minimum interval between WARN lines of the same reason; further rejections log at DEBUG. */
+    /** Minimum interval between WARN lines of one reason; repeats log at DEBUG. */
     private static final long WARN_INTERVAL_MILLIS = Duration.ofMinutes(1).toMillis();
     /** Organization status read failures are retryable, not authentication failures. */
     private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
@@ -65,16 +66,16 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private final OrganizationStateRepository organizationStates;
     /** Shared RFC 9457 response writer. */
     private final ProblemWriter problems;
-    /** One pre-registered counter per rejection reason, so each exists at zero before the first rejection. */
+    /** One pre-registered counter per reason, so each exists at zero. */
     private final Map<RejectionReason, Counter> rejectionCounters = new EnumMap<>(RejectionReason.class);
-    /** Epoch millis of the last WARN per reason; 0 means none yet. Repeats are logged at DEBUG. */
+    /** Epoch millis of the last WARN per reason; 0 means none yet. */
     private final Map<RejectionReason, AtomicLong> lastWarnMillis = new EnumMap<>(RejectionReason.class);
 
     /**
      * Creates the route-level organization gate.
      *
      * @param organizationProperties configured organization service matrix
-     * @param routingProperties route classes and public service path conventions
+     * @param routingProperties route classes and public path conventions
      * @param organizationStateRepository live organization state reader
      * @param problemWriter shared problem response writer
      * @param registry Micrometer registry for guard diagnostics
@@ -88,10 +89,12 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         this.routing = routingProperties;
         this.organizationStates = organizationStateRepository;
         this.problems = problemWriter;
-        for (RejectionReason reason : RejectionReason.values()) {
-            rejectionCounters.put(reason, registry.counter(REJECTIONS_METRIC, "reason", reason.tag));
-            lastWarnMillis.put(reason, new AtomicLong());
-        }
+        Arrays.stream(RejectionReason.values()).forEach(reason -> register(registry, reason));
+    }
+
+    private void register(MeterRegistry registry, RejectionReason reason) {
+        rejectionCounters.put(reason, registry.counter(REJECTIONS_METRIC, "reason", reason.tag));
+        lastWarnMillis.put(reason, new AtomicLong());
     }
 
     /**
@@ -293,7 +296,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         event.log("Organization service guard rejected request");
     }
 
-    // Warning reasons log WARN at most once per interval; repeats drop to DEBUG so an outage cannot flood the log.
+    // WARN at most once per interval per reason; repeats drop to DEBUG.
     private Level levelFor(RejectionReason reason) {
         if (!reason.warnLevel) {
             return Level.INFO;
@@ -321,7 +324,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         SERVICE_DISABLED("service-disabled", false),
         /** The path resolves to a service segment but declares no organization route class. */
         ROUTE_UNKNOWN("route-unknown", true),
-        /** The request has no resolved route or its path segment does not match the routed service. */
+        /** No resolved route, or the path segment differs from the routed service. */
         SEGMENT_UNRESOLVED("segment-unresolved", true),
         /** A user token without an organization claim called a non-platform route. */
         ORGANIZATION_CLAIM_MISSING("organization-claim-missing", false);

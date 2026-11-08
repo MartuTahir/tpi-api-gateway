@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.apigateway.repository.impl;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.OrganizationStateCacheProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository;
-import ar.edu.utn.frc.tup.p4.apigateway.repository.OrganizationStateRepository.OrganizationState;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
