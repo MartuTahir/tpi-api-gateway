@@ -272,7 +272,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         return serviceSegment.isBlank() ? UNKNOWN_SEGMENT : serviceSegment;
     }
 
-    /** Counts and logs a rejection only once its response has been written. */
+    // Counts and logs a rejection only once its response has been written.
     private Mono<Void> rejected(Mono<Void> response, RejectionReason reason, String organizationId,
                                 String serviceSegment, Throwable cause) {
         return response.doOnSuccess(ignored -> recordRejection(reason, organizationId, serviceSegment, cause));
@@ -293,7 +293,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         event.log("Organization service guard rejected request");
     }
 
-    /** Warning reasons log WARN at most once per interval; repeats drop to DEBUG so an outage cannot flood the log. */
+    // Warning reasons log WARN at most once per interval; repeats drop to DEBUG so an outage cannot flood the log.
     private Level levelFor(RejectionReason reason) {
         if (!reason.warnLevel) {
             return Level.INFO;
