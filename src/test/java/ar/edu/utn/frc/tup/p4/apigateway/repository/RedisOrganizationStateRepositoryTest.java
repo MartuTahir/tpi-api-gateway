@@ -64,7 +64,9 @@ class RedisOrganizationStateRepositoryTest {
         when(values.get("organization:org-1:status")).thenReturn(Mono.empty());
 
         StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
-                .assertNext(state -> assertThat(state).isInstanceOf(OrganizationState.Unavailable.class))
+                .assertNext(state -> assertThat(state).isInstanceOfSatisfying(OrganizationState.Unavailable.class,
+                        unavailable -> assertThat(unavailable.cause())
+                                .isInstanceOf(OrganizationStateRepository.StatusMissingException.class)))
                 .verifyComplete();
     }
 
@@ -74,10 +76,14 @@ class RedisOrganizationStateRepositoryTest {
                 .thenReturn(Mono.just("UNKNOWN"), Mono.error(new IllegalStateException("redis down")));
 
         StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
-                .assertNext(state -> assertThat(state).isInstanceOf(OrganizationState.Unavailable.class))
+                .assertNext(state -> assertThat(state).isInstanceOfSatisfying(OrganizationState.Unavailable.class,
+                        unavailable -> assertThat(unavailable.cause())
+                                .isNotInstanceOf(OrganizationStateRepository.StatusMissingException.class)))
                 .verifyComplete();
         StepVerifier.create(repository.findOrganizationState(ORGANIZATION_ID))
-                .assertNext(state -> assertThat(state).isInstanceOf(OrganizationState.Unavailable.class))
+                .assertNext(state -> assertThat(state).isInstanceOfSatisfying(OrganizationState.Unavailable.class,
+                        unavailable -> assertThat(unavailable.cause())
+                                .isNotInstanceOf(OrganizationStateRepository.StatusMissingException.class)))
                 .verifyComplete();
     }
 }
