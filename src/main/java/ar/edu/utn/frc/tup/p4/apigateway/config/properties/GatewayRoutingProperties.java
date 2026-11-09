@@ -138,7 +138,8 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             serviceTenant.addAll(patterns("/api/*/**"));
             return new OrganizationRouteClasses(
                     patterns("/api/users/platform/**", "/api/notifications/admin/**",
-                            "/api/llm/admin/**", "/api/backoffice/audit/**", "/api/users/me",
+                            "/api/llm/admin/**", "/api/llm/v1/help/manuals", "/api/llm/v1/help/manuals/**",
+                            "/api/backoffice/audit/**", "/api/users/me",
                             "/api/users/me/**", "/api/users/auth/**", "/api/users/permissions/catalogue",
                             "/api/users/packs", "/api/users/packs/**", "/api/users/access/**",
                             "/api/users/admin/legal/**"),

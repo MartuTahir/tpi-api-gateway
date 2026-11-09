@@ -117,6 +117,27 @@ class GatewayRoutingPropertiesTest {
     }
 
     @Test
+    void llm_help_manuals_are_platform_while_the_help_chat_stays_tenant() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("llm-service"), "-service", "/api");
+
+        assertThat(classify(properties, "/api/llm/v1/help/manuals", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/llm/v1/help/manuals", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/llm/v1/help/manuals/42", HttpMethod.DELETE, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/llm/v1/help/manuals/42/file", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, "/api/llm/v1/help/chat", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/llm/v1/help/chat/conversations", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/llm/v1/help/manuals-extra", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
     void route_class_patterns_bind_inside_the_existing_routing_configuration() {
         GatewayRoutingProperties properties = new Binder(new MapConfigurationPropertySource(Map.ofEntries(
                 Map.entry("gateway.routing.allowlist[0]", "users-service"),

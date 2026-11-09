@@ -226,6 +226,11 @@ gateway:
           path: /api/notifications/admin/**
         - method: '*'
           path: /api/llm/admin/**
+        # Help manuals are global platform content; the help chat stays tenant.
+        - method: '*'
+          path: /api/llm/v1/help/manuals
+        - method: '*'
+          path: /api/llm/v1/help/manuals/**
         - method: '*'
           path: /api/backoffice/audit/**
         - method: '*'
