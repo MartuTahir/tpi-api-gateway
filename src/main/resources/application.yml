@@ -26,6 +26,19 @@ spring:
     gateway:
       server:
         webflux:
+          # Upstream connection pool. Without these limits a pooled keep-alive
+          # connection lives until something closes it, and an upstream (or a
+          # NAT / tailscale hop in between) closes idle connections silently:
+          # the next request that reuses one fails with PrematureCloseException
+          # and the per-destination breaker counts it as a failure. The idle
+          # time must stay BELOW the upstream keep-alive / NAT idle timeout so
+          # the gateway drops the connection first; the background eviction
+          # makes that happen even with no traffic.
+          httpclient:
+            pool:
+              max-idle-time: ${GATEWAY_POOL_MAX_IDLE_TIME:20s}
+              max-life-time: ${GATEWAY_POOL_MAX_LIFE_TIME:5m}
+              eviction-interval: ${GATEWAY_POOL_EVICTION_INTERVAL:10s}
           # DEC-42 - these are default filters, so EVERY route the locator
           # generates gets them, including those of services added later.
           #
@@ -330,6 +343,11 @@ gateway:
     # 0 = reject on the spot. Queueing for a permit is exactly what the bulkhead
     # exists to avoid: the waiting request still occupies memory and a connection.
     max-wait: 0ms
+
+  # Retry of a GET/HEAD whose pooled upstream connection was already dead
+  # (PrematureCloseException). See StaleConnectionRetryFilter.
+  upstream-retry:
+    enabled: ${GATEWAY_UPSTREAM_RETRY_ENABLED:true}
 
   # Resilience thresholds live in CONFIG, not in code. Calibrating means
   # changing env and recreating the gateway, not a PR with a rebuild.

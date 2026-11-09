@@ -686,6 +686,10 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_WS_MAX_CONCURRENT` | `gateway.bulkhead.ws-max-concurrent-calls`, chat WebSocket bulkhead lane | `200` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
+| `GATEWAY_POOL_MAX_IDLE_TIME` | `spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time`, idle time before a pooled upstream connection is closed (keep it below the upstream keep-alive) | `20s` |
+| `GATEWAY_POOL_MAX_LIFE_TIME` | `...httpclient.pool.max-life-time`, maximum age of a pooled connection | `5m` |
+| `GATEWAY_POOL_EVICTION_INTERVAL` | `...httpclient.pool.eviction-interval`, background eviction period | `10s` |
+| `GATEWAY_UPSTREAM_RETRY_ENABLED` | `gateway.upstream-retry.enabled`, one retry of a GET/HEAD that hits a dead pooled connection (`StaleConnectionRetryFilter`, inside the breaker) | `true` |
 
 ### Assessment transport
 
