@@ -108,8 +108,11 @@ public abstract class AbstractGatewayTest {
         }
     }
 
-    /** The destination's default behavior: 200 with body {@code ok} to every request. */
-    private static Dispatcher okDispatcher() {
+    /**
+     * The destination's default behavior: 200 with body {@code ok} to every request.
+     * Restored before every test, so a test that changes it needs no cleanup.
+     */
+    protected static Dispatcher okDispatcher() {
         return new Dispatcher() {
             @Override
             public MockResponse dispatch(RecordedRequest req) {

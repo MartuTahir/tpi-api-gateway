@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.p4.apigateway.support;
 
-import okhttp3.mockwebserver.Dispatcher;
-import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,15 +58,6 @@ public abstract class VariantInstancesTest extends AbstractGatewayTest {
             throw new IllegalStateException("Could not start a variant MockWebServer", e);
         }
         return server;
-    }
-
-    private static Dispatcher okDispatcher() {
-        return new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        };
     }
 
     @DynamicPropertySource

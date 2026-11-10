@@ -10,7 +10,6 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
 import okio.Buffer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.route.Route;
@@ -47,16 +46,6 @@ class AssessmentGitTransportIT extends AbstractGatewayTest {
         AbstractGatewayTest.properties(registry);
         registry.add("spring.cloud.discovery.client.simple.instances.practical-challenge-service[0].uri",
                 () -> "http://localhost:" + DESTINATION.getPort());
-    }
-
-    @AfterEach
-    void restoreDestination() {
-        DESTINATION.setDispatcher(new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        });
     }
 
     private String serviceToken() {

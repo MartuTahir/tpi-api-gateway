@@ -52,12 +52,7 @@ class ResilienceIT extends AbstractGatewayTest {
      * ...) getting 503 from an open breaker that has nothing to do with them.
      */
     @AfterEach
-    void resetDestinationAndBreaker() {
-        DESTINATION.setDispatcher(new Dispatcher() {
-            @Override public MockResponse dispatch(RecordedRequest req) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        });
+    void resetBreakers() {
         circuitBreakerRegistry.circuitBreaker("users-service").reset();
         circuitBreakerRegistry.circuitBreaker("users-service-assets").reset();
         circuitBreakerRegistry.circuitBreaker("cursos-service").reset();
