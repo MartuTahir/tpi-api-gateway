@@ -228,19 +228,30 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
         assertThat(received.getHeader("X-Organization-Id")).isNull();
     }
 
-    @ParameterizedTest(name = "an active unlisted organization is denied at {0}")
+    // An organization without a matrix entry uses default-enabled-services
+    // (application.yml): an explicit list of registered segments, not "*".
+    @ParameterizedTest(name = "an active unlisted organization reaches the default segment at {0}")
     @MethodSource("defaultEnabledServicePaths")
-    void an_active_unlisted_organization_cannot_use_any_allowlisted_service(String path)
+    void an_active_unlisted_organization_uses_the_default_service_list(String path)
             throws InterruptedException {
         requestAsPerson(path, UUID.randomUUID().toString(), "STUDENT")
-                .expectStatus().isNotFound();
+                .expectStatus().isOk();
 
-        assertNoDestinationRequest();
+        assertThat(lastRequestToDestination().getPath()).isEqualTo(path);
     }
 
     static Stream<String> defaultEnabledServicePaths() {
-        return Stream.of("/api/users/me", "/api/cursos/resource", "/api/course/resource",
-                "/api/practical-challenge/resource");
+        return Stream.of("/api/users/me", "/api/course/resource", "/api/practical-challenge/resource");
+    }
+
+    @Test
+    void an_active_unlisted_organization_is_denied_a_segment_outside_the_default_list()
+            throws InterruptedException {
+        // cursos is allowlisted for routing but is not in default-enabled-services.
+        requestAsPerson("/api/cursos/resource", UUID.randomUUID().toString(), "STUDENT")
+                .expectStatus().isNotFound();
+
+        assertNoDestinationRequest();
     }
 
     @Test
