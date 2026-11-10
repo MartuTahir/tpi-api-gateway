@@ -72,7 +72,14 @@ public class StaleConnectionRetryFilter implements GlobalFilter, Ordered {
                             exchange.getRequest().getMethod(),
                             exchange.getRequest().getPath().value(),
                             error.getClass().getSimpleName());
-                    return Mono.defer(() -> chain.filter(exchange));
+                    // NettyRoutingFilter marks the exchange as routed before it
+                    // connects and skips routing when the mark is present, so
+                    // without the reset the retry never leaves the gateway and
+                    // the client gets an empty 200. Same reset as the Retry filter.
+                    return Mono.defer(() -> {
+                        ServerWebExchangeUtils.reset(exchange);
+                        return chain.filter(exchange);
+                    });
                 });
     }
 
