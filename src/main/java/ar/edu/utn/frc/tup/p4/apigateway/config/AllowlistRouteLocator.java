@@ -60,6 +60,12 @@ public class AllowlistRouteLocator {
     /** Path after the service segment of the chat WebSocket. */
     private static final String CHAT_WS_PATH = "/chat/ws";
 
+    /** Prefix of every route id this locator generates. */
+    private static final String ROUTE_ID_PREFIX = "allowlist-";
+
+    /** Load-balanced URI scheme, resolved against service discovery. */
+    private static final String LB_SCHEME = "lb://";
+
     /**
      * The variant lane must be evaluated BEFORE the stable route: both match
      * Path, and the first matching route wins, so a stable route would catch
@@ -192,8 +198,8 @@ public class AllowlistRouteLocator {
     @SuppressWarnings("PMD.UnusedPrivateMethod")
     private RouteDefinition routeFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId);
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setPredicates(List.of(pathPredicate(serviceId)));
         def.setFilters(isUsersService(serviceId)
                 ? List.of(circuitBreakerFor(serviceId, true), routeTimeout(defaultTimeout))
@@ -211,8 +217,8 @@ public class AllowlistRouteLocator {
      */
     private RouteDefinition assetsRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId + "-public-assets");
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId + "-public-assets");
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setOrder(ASSETS_ROUTE_ORDER);
         def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
                 + props.serviceIdToPathSegment(serviceId) + "/public/assets/**")));
@@ -230,8 +236,8 @@ public class AllowlistRouteLocator {
      */
     private RouteDefinition webSocketRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId + WS_ROUTE_SUFFIX);
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId + WS_ROUTE_SUFFIX);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setOrder(WS_ROUTE_ORDER);
         def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
                 + props.serviceIdToPathSegment(serviceId) + CHAT_WS_PATH)));
@@ -266,8 +272,8 @@ public class AllowlistRouteLocator {
      */
     private RouteDefinition variantRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId + VARIANT_ROUTE_SUFFIX);
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId + VARIANT_ROUTE_SUFFIX);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),

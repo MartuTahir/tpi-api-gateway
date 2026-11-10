@@ -10,8 +10,9 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Service access matrix keyed by organization id, with a configurable default for organizations
- * without an entry. The gateway knows no organization in particular.
+ * Service access matrix keyed by organization id, with a configurable
+ * default for organizations without an entry. The gateway knows no
+ * organization in particular.
  *
  * @param enabledServices organization id (UUID) to enabled service segments
  * @param defaultEnabledServices defaults for unlisted orgs; empty means closed
@@ -46,23 +47,26 @@ public record OrganizationProperties(Map<String, List<String>> enabledServices,
                 ? List.of() : normalizeSegments(defaultEnabledServices);
     }
 
-    /**
-     * Accepts only the canonical 8-4-4-4-12 form: {@link UUID#fromString} also parses short
-     * forms such as {@code 1-1-1-1-1}, which would pass startup and never match a signed id.
-     */
     private static String requireUuid(String organization) {
         String key = organization.trim().toLowerCase(Locale.ROOT);
-        String canonical;
-        try {
-            canonical = UUID.fromString(key).toString();
-        } catch (IllegalArgumentException ignored) {
-            canonical = null;
-        }
-        if (!key.equals(canonical)) {
+        if (!isCanonicalUuid(key)) {
             throw new IllegalStateException("gateway.organizations.enabled-services keys must be "
                     + "organization UUIDs in canonical form: '" + organization.trim() + "'");
         }
-        return canonical;
+        return key;
+    }
+
+    /**
+     * Accepts only the canonical 8-4-4-4-12 form: {@link UUID#fromString}
+     * also parses short forms such as {@code 1-1-1-1-1}, which would pass
+     * startup and never match a signed id.
+     */
+    private static boolean isCanonicalUuid(String key) {
+        try {
+            return key.equals(UUID.fromString(key).toString());
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     private static List<String> normalizeSegments(List<String> segments) {
