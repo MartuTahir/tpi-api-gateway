@@ -191,7 +191,7 @@ the most specific method/path pattern wins. Current declarations are:
 | Class | Current path declaration |
 |---|---|
 | `PUBLIC` | Existing matcher: `/api/*/public/**`, `/.well-known/**`, `/fallback/**`, and configured public webhook/desktop routes. This includes `POST /api/users/public/auth/token`; JWKS is public through `/.well-known/**`. |
-| `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`, `/api/users/admin/legal/**`. |
+| `PLATFORM` (`*`) | `/api/users/platform/**`, `/api/notifications/admin/**`, `/api/llm/admin/**`, `/api/llm/v1/help/manuals[/**]` (the help chat under `/api/llm/v1/help/chat/**` stays `SERVICE_TENANT`), `/api/backoffice/audit/**`, `/api/users/me[/**]`, `/api/users/auth/**`, `/api/users/permissions/catalogue`, `/api/users/packs[/**]`, `/api/users/access/**`, `/api/users/admin/legal/**`. |
 | `SERVICE_INTERNAL` (`*`) | `/api/llm/internal/**`. |
 | `SERVICE_ORGLESS` (`*`) | `/api/users/internal/authz/**`, `/api/practical-challenge/assessment/**`. |
 | `SERVICE_ORGLESS` (`GET`) | `/api/backoffice/parameters`, `/api/backoffice/parameters/{key}`, `/api/backoffice/parameters/definitions`, `/api/backoffice/parameters/definitions/{key}`, `/api/backoffice/parameters/capabilities`, `/api/backoffice/parameters/course-defaults`, `/api/backoffice/parameters/course-defaults/{key}`. |
