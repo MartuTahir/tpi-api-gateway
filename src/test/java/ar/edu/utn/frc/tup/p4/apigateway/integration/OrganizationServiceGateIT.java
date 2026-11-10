@@ -230,6 +230,8 @@ class OrganizationServiceGateIT extends AbstractGatewayTest {
 
     // An organization without a matrix entry uses default-enabled-services
     // (application.yml): an explicit list of registered segments, not "*".
+    // That open default is a product decision made in e6d3bd5; these two
+    // tests pin it, so tightening the default must update them on purpose.
     @ParameterizedTest(name = "an active unlisted organization reaches the default segment at {0}")
     @MethodSource("defaultEnabledServicePaths")
     void an_active_unlisted_organization_uses_the_default_service_list(String path)
