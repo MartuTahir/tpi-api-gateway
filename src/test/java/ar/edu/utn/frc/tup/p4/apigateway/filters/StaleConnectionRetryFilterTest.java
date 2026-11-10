@@ -54,6 +54,25 @@ class StaleConnectionRetryFilterTest {
     }
 
     @Test
+    void the_retry_clears_the_routed_mark_so_the_routing_filter_runs_again() {
+        AtomicInteger calls = new AtomicInteger();
+        ServerWebExchange ex = exchange(MockServerHttpRequest.get("/api/courses"), plainRoute());
+        AtomicInteger routedOnRetry = new AtomicInteger(-1);
+        GatewayFilterChain routesThenFails = e -> {
+            if (calls.incrementAndGet() == 1) {
+                ServerWebExchangeUtils.setAlreadyRouted(e);
+                return Mono.error(PrematureCloseException.TEST_EXCEPTION);
+            }
+            routedOnRetry.set(ServerWebExchangeUtils.isAlreadyRouted(e) ? 1 : 0);
+            return Mono.empty();
+        };
+
+        StepVerifier.create(filter.filter(ex, routesThenFails)).verifyComplete();
+
+        assertThat(routedOnRetry).as("routed mark seen by the retry").hasValue(0);
+    }
+
+    @Test
     void a_second_failure_is_propagated_so_the_breaker_still_counts_it() {
         AtomicInteger calls = new AtomicInteger();
         ServerWebExchange ex = exchange(MockServerHttpRequest.get("/api/courses"), plainRoute());
