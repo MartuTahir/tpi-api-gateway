@@ -82,14 +82,8 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
     }
 
     @AfterEach
-    void restoreDestination() {
+    void clearExchangeBudget() {
         redis.delete(redis.keys("gateway:teacher-git:exchange:*")).block();
-        DESTINATION.setDispatcher(new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        });
     }
 
     /**

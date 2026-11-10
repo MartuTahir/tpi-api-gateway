@@ -44,16 +44,6 @@ class PreExistingRetryBreakerIT extends AbstractGatewayTest {
     void restore() {
         ((Logger) LoggerFactory.getLogger(GatewayErrorHandler.class)).detachAppender(errors);
         circuitBreakerRegistry.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
-        DESTINATION.setDispatcher(okDispatcher());
-    }
-
-    private static Dispatcher okDispatcher() {
-        return new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        };
     }
 
     @Test

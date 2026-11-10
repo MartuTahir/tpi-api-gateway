@@ -57,10 +57,9 @@ public class ResilienceConfig {
         });
     }
 
-    // The chat WebSocket lane gets its own long deadline, the variant and
-    // assets lanes keep theirs, and every other breaker keeps the default.
     /**
-     * Returns the time limit of a breaker.
+     * Time limit of a breaker: the chat WebSocket, variant and assets lanes
+     * keep their own deadline; every other breaker gets the default.
      * @param id circuit-breaker id
      * @param props resilience thresholds from configuration
      * @param variants variant routing settings, for the lane time limit
