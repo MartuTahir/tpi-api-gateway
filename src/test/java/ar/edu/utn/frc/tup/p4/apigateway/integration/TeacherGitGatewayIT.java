@@ -92,6 +92,17 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
         });
     }
 
+    /**
+     * A teacher is an organization person: the browser token carries org_id and
+     * the organization is ACTIVE. Without the claim the organization guard
+     * answers 404 on practical-challenge routes before they are routed.
+     */
+    private String teacherToken(UUID userId, String sid) {
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
+        return TokenFactory.person(userId, sid,
+                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID));
+    }
+
     private void destinationResponds(MockResponse response) {
         DESTINATION.setDispatcher(new Dispatcher() {
             @Override
@@ -250,7 +261,7 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
         UUID userId = UUID.randomUUID();
         String sid = "sid-teacher-management";
         seedSession(redis, userId, sid);
-        String token = TokenFactory.person(userId, sid);
+        String token = teacherToken(userId, sid);
 
         client.get().uri(MANAGEMENT)
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token)
@@ -290,7 +301,7 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
                 .setBody("teacher git base url not configured"));
 
         client.get().uri(MANAGEMENT)
-                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(userId, sid))
+                .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, teacherToken(userId, sid))
                 .exchange()
                 .expectStatus().isEqualTo(503)
                 .expectHeader().contentType(MediaType.TEXT_PLAIN)
@@ -463,7 +474,7 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
         String sid = "management-size";
         seedSession(redis, user, sid);
         client.post().uri(MANAGEMENT).cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE,
-                TokenFactory.person(user, sid)).bodyValue(new byte[2048]).exchange()
+                teacherToken(user, sid)).bodyValue(new byte[2048]).exchange()
                 .expectStatus().isEqualTo(413);
     }
 
@@ -472,7 +483,7 @@ class TeacherGitGatewayIT extends AbstractGatewayTest {
         UUID user = UUID.randomUUID();
         String sid = "management-timeout";
         seedSession(redis, user, sid);
-        String token = TokenFactory.person(user, sid);
+        String token = teacherToken(user, sid);
         destinationResponds(new MockResponse().setResponseCode(500).setBody("management failed"));
         client.get().uri(MANAGEMENT).cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, token)
                 .exchange().expectStatus().isEqualTo(500)

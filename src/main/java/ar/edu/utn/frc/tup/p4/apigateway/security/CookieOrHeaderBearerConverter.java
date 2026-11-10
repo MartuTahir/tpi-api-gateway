@@ -39,7 +39,7 @@ public class CookieOrHeaderBearerConverter implements ServerAuthenticationConver
     /** Name of the cookie that carries the platform access token. */
     public static final String PLATFORM_ACCESS_COOKIE = "fu_pat";
 
-    /** Request header the platform pages send to select {@link #PLATFORM_ACCESS_COOKIE}. */
+    /** Header the platform pages send to select {@link #PLATFORM_ACCESS_COOKIE}. */
     public static final String NAMESPACE_HEADER = "X-Session-Namespace";
 
     /** Value of {@link #NAMESPACE_HEADER} that selects the platform session. */

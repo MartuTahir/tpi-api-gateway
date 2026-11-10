@@ -62,12 +62,7 @@ public abstract class AbstractGatewayTest {
         });
 
         DESTINATION = new MockWebServer();
-        DESTINATION.setDispatcher(new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest req) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        });
+        DESTINATION.setDispatcher(okDispatcher());
 
         try {
             JWKS.start();
@@ -101,9 +96,26 @@ public abstract class AbstractGatewayTest {
         // returns the request another test left and the assertion measures
         // something else. Draining it in each test is what makes the
         // execution order irrelevant.
+        //
+        // The dispatcher is shared for the same reason. A test that installs
+        // a slow or failing one and does not restore it hands it to every
+        // later class: LegacyResilienceIT left a 4 s delay behind, and every
+        // IT after it got the 3 s time limiter's 503 until ResilienceIT
+        // happened to reset it. Restoring it here makes forgetting harmless.
+        DESTINATION.setDispatcher(okDispatcher());
         while (DESTINATION.takeRequest(1, TimeUnit.MILLISECONDS) != null) {
             // drain
         }
+    }
+
+    /** The destination's default behavior: 200 with body {@code ok} to every request. */
+    private static Dispatcher okDispatcher() {
+        return new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200).setBody("ok");
+            }
+        };
     }
 
     @DynamicPropertySource
