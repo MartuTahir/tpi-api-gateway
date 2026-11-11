@@ -68,6 +68,28 @@ class GatewayRoutingPropertiesTest {
     }
 
     @Test
+    void platform_organization_summary_export_routes_are_platform_while_report_exports_stay_tenant() {
+        GatewayRoutingProperties properties = new GatewayRoutingProperties(
+                List.of("backoffice-service"), "-service", "/api");
+        String base = "/api/backoffice/platform/organizations/33333333-3333-4333-8333-333333333333/summary-exports";
+
+        assertThat(classify(properties, base, HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, base + "/job-1", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, base + "/job-1/download", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.PLATFORM);
+        assertThat(classify(properties, base, HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, base + "/job-1", HttpMethod.DELETE, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/backoffice/reports/exports", HttpMethod.POST, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(classify(properties, "/api/backoffice/reports/exports/job-1/download", HttpMethod.GET, false))
+                .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+    }
+
+    @Test
     void sandbox_sql_capability_read_is_orgless_but_the_rest_of_the_sandbox_stays_tenant_scoped() {
         GatewayRoutingProperties properties = new GatewayRoutingProperties(
                 List.of("sandbox-service"), "-service", "/api");
