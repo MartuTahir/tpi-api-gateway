@@ -136,14 +136,15 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
             List<RoutePattern> serviceTenant = new ArrayList<>(getPatterns(
                     "/api/backoffice/parameters/course-defaults/effective"));
             serviceTenant.addAll(patterns("/api/*/**"));
-            return new OrganizationRouteClasses(
-                    patterns("/api/users/platform/**", "/api/notifications/admin/**",
+            List<RoutePattern> platform = new ArrayList<>(patterns(
+                    "/api/users/platform/**", "/api/notifications/admin/**",
                             "/api/llm/admin/**", "/api/llm/v1/help/manuals", "/api/llm/v1/help/manuals/**",
                             "/api/backoffice/audit/**", "/api/users/me",
                             "/api/users/me/**", "/api/users/auth/**", "/api/users/permissions/catalogue",
                             "/api/users/packs", "/api/users/packs/**", "/api/users/access/**",
-                            "/api/users/admin/legal/**"),
-                    serviceInternal, serviceOrgless, serviceTenant);
+                            "/api/users/admin/legal/**"));
+            platform.addAll(platformSummaryExportPatterns());
+            return new OrganizationRouteClasses(platform, serviceInternal, serviceOrgless, serviceTenant);
         }
 
         private static List<RoutePattern> immutable(List<RoutePattern> values) {
@@ -152,6 +153,14 @@ public record GatewayRoutingProperties(@NotEmpty List<String> allowlist,
 
         private static List<RoutePattern> patterns(String... paths) {
             return Stream.of(paths).map(path -> new RoutePattern("*", path)).toList();
+        }
+
+        /** Platform export of one organization's period report; the tenant report exports stay tenant. */
+        private static List<RoutePattern> platformSummaryExportPatterns() {
+            String base = "/api/backoffice/platform/organizations/{organizationId}/summary-exports";
+            return List.of(new RoutePattern("POST", base),
+                    new RoutePattern("GET", base + "/{jobId}"),
+                    new RoutePattern("GET", base + "/{jobId}/download"));
         }
 
         private static List<RoutePattern> getPatterns(String... paths) {

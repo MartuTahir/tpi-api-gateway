@@ -59,6 +59,24 @@ class OrganizationServiceGuardTest {
     }
 
     @Test
+    void a_platform_user_without_an_organization_reaches_the_platform_summary_export() {
+        GuardResult result = invoke(HttpMethod.POST,
+                "/api/backoffice/platform/organizations/" + ORG_ID + "/summary-exports",
+                userToken(null), null, enabledBackoffice());
+
+        assertThat(result.chained()).isTrue();
+    }
+
+    @Test
+    void a_platform_user_without_an_organization_is_rejected_on_the_tenant_report_exports() {
+        GuardResult result = invoke(HttpMethod.POST, "/api/backoffice/reports/exports",
+                userToken(null), null, enabledBackoffice());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
     void a_service_without_an_organization_reaches_an_orgless_authz_route() {
         GuardResult result = invoke("/api/users/internal/authz/users/1/permissions",
                 serviceToken(null), null, enabledUsers());
@@ -415,6 +433,10 @@ class OrganizationServiceGuardTest {
 
     private static OrganizationProperties enabledUsers() {
         return new OrganizationProperties(Map.of(), List.of("users"));
+    }
+
+    private static OrganizationProperties enabledBackoffice() {
+        return new OrganizationProperties(Map.of(), List.of("backoffice"));
     }
 
     private static OrganizationProperties enabledLlm() {

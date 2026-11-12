@@ -233,6 +233,14 @@ gateway:
           path: /api/llm/v1/help/manuals/**
         - method: '*'
           path: /api/backoffice/audit/**
+        # Platform export of one organization's period report. Scoped to these
+        # three routes on purpose: /api/backoffice/reports/exports/** stays tenant.
+        - method: POST
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports
+        - method: GET
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports/{jobId}
+        - method: GET
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports/{jobId}/download
         - method: '*'
           path: /api/users/me
         - method: '*'
