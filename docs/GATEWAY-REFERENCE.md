@@ -1008,5 +1008,5 @@ Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
 `agent-routes.yml` is the closed allowlist; the versioned manifest
 `src/test/resources/agent-route-inventory.json` must stay equal to it
 (`AgentRouteInventoryTest`). Rate limits: `/api/users/public/auth/agent-tokens/exchange`
-(IP) is declared before the broad `/public/auth/**` entry, and
+(IP, 120/min) is declared before the broad `/public/auth/**` entry, and
 `/api/mcp/public/**` has its own per-IP entry; the per-PAT limit lives in users-service.

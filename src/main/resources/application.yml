@@ -420,12 +420,13 @@ gateway:
     enabled: true
     # DEC-24 - the auth route IS expensive and its bucket is keyed by IP.
     expensive-routes:
-      # The PAT exchange is public and unauthenticated by design: cap it per IP.
+      # The PAT exchange is public by design. The MCP calls it from one tailnet IP,
+      # so the IP cap is coarse (120/min); the fine limit is per PAT inside users.
       # It must stay BEFORE /public/auth/** below, the first match wins.
       - path: /api/users/public/auth/agent-tokens/exchange
         key: IP
-        capacity: ${RATE_LIMIT_AGENT_EXCHANGE_CAPACITY:10}
-        refill-per-minute: ${RATE_LIMIT_AGENT_EXCHANGE_REFILL:10}
+        capacity: ${RATE_LIMIT_AGENT_EXCHANGE_CAPACITY:120}
+        refill-per-minute: ${RATE_LIMIT_AGENT_EXCHANGE_REFILL:120}
       # MCP ingress is public (the MCP validates the PAT itself): cap it per IP,
       # generous because one agent session issues many calls.
       - path: /api/mcp/public/**

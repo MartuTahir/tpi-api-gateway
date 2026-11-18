@@ -47,9 +47,9 @@ class AgentRateLimitTest {
         assertThat(exchange).as("first match wins: the exchange entry must come first").isLessThan(wildcard);
         assertThat(flat.getProperty("gateway.rate-limit.expensive-routes[" + exchange + "].key")).isEqualTo("IP");
         assertThat(flat.getProperty("gateway.rate-limit.expensive-routes[" + exchange + "].capacity"))
-                .isEqualTo("${RATE_LIMIT_AGENT_EXCHANGE_CAPACITY:10}");
+                .isEqualTo("${RATE_LIMIT_AGENT_EXCHANGE_CAPACITY:120}");
         assertThat(flat.getProperty("gateway.rate-limit.expensive-routes[" + exchange + "].refill-per-minute"))
-                .isEqualTo("${RATE_LIMIT_AGENT_EXCHANGE_REFILL:10}");
+                .isEqualTo("${RATE_LIMIT_AGENT_EXCHANGE_REFILL:120}");
         assertThat(PathPatternParser.defaultInstance.parse(paths.get(exchange))
                 .matches(PathContainer.parsePath(EXCHANGE_PATH))).isTrue();
     }
