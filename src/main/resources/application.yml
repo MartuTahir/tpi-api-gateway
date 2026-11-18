@@ -2,6 +2,12 @@ spring:
   application:
     name: api-gateway
 
+  # The closed route allowlist of the agent principal lives in its own file so
+  # a change to it is reviewed as a security change. It is NOT optional: without
+  # it the gateway refuses to start instead of silently denying every agent call.
+  config:
+    import: classpath:agent-routes.yml
+
   security:
     oauth2:
       resourceserver:
@@ -199,6 +205,12 @@ gateway:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
     retry-after: ${GATEWAY_ASSESSMENT_RETRY_AFTER:5s}
 
+  # MCP agent principal (type=agent): one Redis read per request, no cache.
+  # The route allowlist is in agent-routes.yml (gateway.agent.routes).
+  agent:
+    read-timeout: ${GATEWAY_AGENT_READ_TIMEOUT:2s}
+    retry-after: ${GATEWAY_AGENT_RETRY_AFTER:5s}
+
   routing:
     # DEC-06 - the ONE source of the allowlist. AllowlistRouteLocator reads it
     # to generate the routes, and the guards and ServiceAudienceFilter read it
@@ -315,6 +327,8 @@ gateway:
       - X-Service-Scopes
       - X-Attempt-Id
       - X-Assessment-Scopes
+      - X-Agent-Client-Id
+      - X-Agent-Scopes
 
   # DEC-23 - where an account that is NOT enabled may talk to. Today everything
   # exempt belongs to users-service: if a new micro brings its own onboarding,
@@ -406,6 +420,18 @@ gateway:
     enabled: true
     # DEC-24 - the auth route IS expensive and its bucket is keyed by IP.
     expensive-routes:
+      # The PAT exchange is public and unauthenticated by design: cap it per IP.
+      # It must stay BEFORE /public/auth/** below, the first match wins.
+      - path: /api/users/public/auth/agent-tokens/exchange
+        key: IP
+        capacity: ${RATE_LIMIT_AGENT_EXCHANGE_CAPACITY:10}
+        refill-per-minute: ${RATE_LIMIT_AGENT_EXCHANGE_REFILL:10}
+      # MCP ingress is public (the MCP validates the PAT itself): cap it per IP,
+      # generous because one agent session issues many calls.
+      - path: /api/mcp/public/**
+        key: IP
+        capacity: ${RATE_LIMIT_MCP_PUBLIC_CAPACITY:300}
+        refill-per-minute: ${RATE_LIMIT_MCP_PUBLIC_REFILL:300}
       - path: /api/users/public/auth/**
         key: IP
         capacity: ${RATE_LIMIT_AUTH_CAPACITY:600}

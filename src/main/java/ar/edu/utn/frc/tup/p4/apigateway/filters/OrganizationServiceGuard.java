@@ -140,6 +140,7 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         }
 
         boolean userPrincipal = PrincipalType.USER.matches(jwt.getClaimAsString("type"));
+        boolean agentPrincipal = PrincipalType.AGENT.matches(jwt.getClaimAsString("type"));
         boolean hasOrganizationClaim = jwt.getClaims().containsKey("org_id");
         String organizationId = normalizeUuid(jwt.getClaims().get("org_id"));
         boolean tenantRoute = routeClass == OrganizationRouteClass.SERVICE_TENANT
@@ -157,6 +158,13 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
         }
 
         if (organizationId == null) {
+            // An agent always acts inside one organization, on every route class:
+            // there is no platform-level agent and no default tenant.
+            if (agentPrincipal) {
+                return rejected(organizationRequired(exchange, "The agent token has no organization."),
+                        RejectionReason.ORGANIZATION_CLAIM_MISSING, null,
+                        diagnosticSegment(serviceSegment), null);
+            }
             if (userPrincipal && routeClass != OrganizationRouteClass.PLATFORM) {
                 return rejected(routeNotFound(exchange), RejectionReason.ORGANIZATION_CLAIM_MISSING,
                         null, diagnosticSegment(serviceSegment), null);
@@ -195,6 +203,11 @@ public final class OrganizationServiceGuard implements GlobalFilter, Ordered {
     private Mono<Void> organizationRequired(ServerWebExchange exchange) {
         return problems.write(exchange, GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED,
                 "Organización requerida", "El token de servicio no incluye una organización para esta ruta.");
+    }
+
+    private Mono<Void> organizationRequired(ServerWebExchange exchange, String detail) {
+        return problems.write(exchange, GatewayErrorCode.GATEWAY_ORGANIZATION_REQUIRED,
+                "Organización requerida", detail);
     }
 
     private Mono<Void> serviceRouteOnly(ServerWebExchange exchange) {

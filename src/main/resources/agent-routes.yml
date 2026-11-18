@@ -1,0 +1,145 @@
+# Closed allowlist of the agent principal (type=agent), v1.
+#
+# Default deny: a (method, path) that is not listed here is answered 403
+# agent-route-not-allowed, whatever service it belongs to. Everything under
+# /api/users/** is intentionally absent: the agent never reaches users-service.
+# A path template matches whole segments only; {name} matches exactly one
+# segment. The scope must be present in the signed token.
+#
+# Source of truth: reports11/P0-route-inventory.md section 2 as corrected by
+# REVIEW-plan-v2-mcp.md finding 1. The versioned manifest
+# src/test/resources/agent-route-inventory.json mirrors it; AgentRouteInventoryTest
+# fails when the two diverge.
+# The two rubric PUTs (agent.rubric.write) are phase 2 and are NOT listed:
+# AgentRouteInventoryTest fails if they appear here by accident.
+#
+# max-body-bytes (optional) caps the request body; such a route also requires a
+# Content-Length header so a chunked body cannot skip the cap.
+gateway:
+  agent:
+    routes:
+      # course
+      - method: GET
+        path: /api/course/institution
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/institution/{institutionId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/{courseBaseId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/{courseBaseId}/course-cohorts
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/me
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/sections
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/contents
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-sections/{courseSectionId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-sections/{courseSectionId}/settings
+        scope: agent.read
+      - method: POST
+        path: /api/course/course-cohorts
+        scope: agent.draft
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/sections
+        scope: agent.draft
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/contents
+        scope: agent.draft
+      # theoretical-challenge (quiz-draft lives here, not in course)
+      - method: GET
+        path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft
+        scope: agent.read
+      - method: PUT
+        path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft
+        scope: agent.draft
+      - method: GET
+        path: /api/theoretical-challenge/items
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/items/{itemId}
+        scope: agent.read
+      - method: POST
+        path: /api/theoretical-challenge/items
+        scope: agent.draft
+      - method: GET
+        path: /api/theoretical-challenge/item-categories
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents/by-challenge/{challengeId}
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents/{contentId}/teacher-view
+        scope: agent.read
+      - method: POST
+        path: /api/theoretical-challenge/contents
+        scope: agent.draft
+      # engine-challenge
+      - method: GET
+        path: /api/engine-challenge/challenges
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/authoring-parameters
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/summary
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/versiones
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/versiones/{numero}
+        scope: agent.read
+      - method: POST
+        path: /api/engine-challenge/challenges
+        scope: agent.draft
+      # practical-challenge: read-only and dry run
+      - method: GET
+        path: /api/practical-challenge/evaluation-profiles
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/evaluation-profiles/mine
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric/components
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric/document
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/criteria-catalog
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/criteria-presets
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/technology-catalog
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/technology-catalog/composition-capabilities
+        scope: agent.read
+      - method: POST
+        path: /api/practical-challenge/evaluation-rubric/validate
+        scope: agent.read
+        max-body-bytes: 65536

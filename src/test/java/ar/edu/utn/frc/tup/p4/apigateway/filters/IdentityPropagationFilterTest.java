@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -82,6 +83,74 @@ class IdentityPropagationFilterTest {
 
         assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.ORGANIZATION_ID))
                 .containsExactly("3f2504e0-4f89-41d3-9a0c-0305e82c3301");
+    }
+
+    @Test
+    void an_agent_is_presented_as_a_professor_person_with_agent_headers_from_the_signed_token() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/course/course-cohorts"));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT,
+                AgentJwts.custom("agent.read agent.draft", b -> b.claim("org_id", ORG_ID.toUpperCase())));
+        ServerWebExchange forwarded = forward(exchange);
+
+        var headers = forwarded.getRequest().getHeaders();
+        assertThat(headers.get(IdentityHeaders.PRINCIPAL_TYPE)).containsExactly("user");
+        assertThat(headers.get(IdentityHeaders.USER_ID)).containsExactly(AgentJwts.PROFESSOR_ID);
+        assertThat(headers.get(IdentityHeaders.USER_ROLES)).containsExactly("PROFESSOR");
+        assertThat(headers.get(IdentityHeaders.ORGANIZATION_ID)).containsExactly(ORG_ID);
+        assertThat(headers.get(IdentityHeaders.AGENT_CLIENT_ID)).containsExactly("claude-code");
+        assertThat(headers.get(IdentityHeaders.AGENT_SCOPES)).containsExactly("agent.read,agent.draft");
+        assertThat(headers.get(IdentityHeaders.SESSION_ID)).isNull();
+        assertThat(headers.get(IdentityHeaders.SERVICE_ID)).isNull();
+        assertThat(headers.get(IdentityHeaders.ATTEMPT_ID)).isNull();
+    }
+
+    @Test
+    void forged_agent_and_identity_headers_are_replaced_for_an_agent_by_the_signed_values() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/course/course-cohorts")
+                .header(IdentityHeaders.AGENT_CLIENT_ID, "forged-client", "forged-2")
+                .header(IdentityHeaders.AGENT_SCOPES, "agent.rubric.write")
+                .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.USER_ID, "someone-else"));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, AgentJwts.valid("agent.read"));
+        ServerWebExchange forwarded = forward(exchange);
+
+        var headers = forwarded.getRequest().getHeaders();
+        assertThat(headers.get(IdentityHeaders.AGENT_CLIENT_ID)).containsExactly("claude-code");
+        assertThat(headers.get(IdentityHeaders.AGENT_SCOPES)).containsExactly("agent.read");
+        assertThat(headers.get(IdentityHeaders.USER_ROLES)).containsExactly("PROFESSOR");
+        assertThat(headers.get(IdentityHeaders.PRINCIPAL_TYPE)).containsExactly("user");
+        assertThat(headers.get(IdentityHeaders.USER_ID)).containsExactly(AgentJwts.PROFESSOR_ID);
+    }
+
+    @Test
+    void forged_agent_headers_are_stripped_on_a_public_route_where_there_is_no_token() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/public/auth/login")
+                .header(IdentityHeaders.AGENT_CLIENT_ID, "forged-client")
+                .header(IdentityHeaders.AGENT_SCOPES, "agent.draft agent.read"));
+        ServerWebExchange forwarded = forward(exchange);
+
+        assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.AGENT_CLIENT_ID)).isNull();
+        assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.AGENT_SCOPES)).isNull();
+    }
+
+    @Test
+    void forged_agent_headers_are_stripped_for_a_person_and_a_service_too() {
+        for (Jwt jwt : List.of(userToken(ORG_ID), serviceToken(ORG_ID))) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/me")
+                    .header(IdentityHeaders.AGENT_CLIENT_ID, "forged-client")
+                    .header(IdentityHeaders.AGENT_SCOPES, "agent.draft"));
+            exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, jwt);
+            ServerWebExchange forwarded = forward(exchange);
+
+            assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.AGENT_CLIENT_ID)).isNull();
+            assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.AGENT_SCOPES)).isNull();
+        }
+    }
+
+    @Test
+    void the_agent_headers_are_part_of_the_reserved_list() {
+        assertThat(IdentityHeaders.RESERVED).contains("X-Agent-Client-Id", "X-Agent-Scopes");
     }
 
     private ServerWebExchange forward(MockServerWebExchange exchange) {

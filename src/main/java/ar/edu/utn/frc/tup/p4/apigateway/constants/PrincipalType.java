@@ -12,7 +12,10 @@ public enum PrincipalType {
     SERVICE("service"),
 
     /** Token issued for one practical assessment attempt. */
-    ASSESSMENT("assessment");
+    ASSESSMENT("assessment"),
+
+    /** Token issued for an AI agent acting for one professor. */
+    AGENT("agent");
 
     /** Value this kind writes into the {@code type} claim. */
     private final String claimValue;

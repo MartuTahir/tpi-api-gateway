@@ -134,4 +134,20 @@ class PrincipalContextFactoryTest {
         assertThat(principal.scopesHeader()).isEqualTo("assessment.git,assessment.ai");
         assertThat(principal.assessmentScopesHeader()).isEqualTo("assessment.git,assessment.ai");
     }
+
+    @Test
+    void an_agent_token_is_mapped_with_client_pat_scopes_and_account_state() {
+        PrincipalContext p = PrincipalContext.from(
+                ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts.valid("agent.read agent.draft"));
+
+        assertThat(p.type()).isEqualTo(PrincipalType.AGENT);
+        assertThat(p.subject()).isEqualTo(ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts.PROFESSOR_ID);
+        assertThat(p.roles()).containsExactly("PROFESSOR");
+        assertThat(p.scopes()).containsExactly("agent.read", "agent.draft");
+        assertThat(p.clientId()).isEqualTo("claude-code");
+        assertThat(p.patId()).isEqualTo(ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts.PAT_ID);
+        assertThat(p.sid()).isNull();
+        assertThat(p.accountStatus()).isEqualTo("ACTIVE");
+        assertThat(p.agentScopesHeader()).isEqualTo("agent.read,agent.draft");
+    }
 }

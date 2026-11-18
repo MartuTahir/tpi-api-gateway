@@ -100,6 +100,25 @@ public final class TokenFactory {
         return sign(builder.build());
     }
 
+    /** Agent token with every mandatory claim; the customizer may change or remove any of them. */
+    public static String agent(UUID professor, UUID organizationId, UUID patId, String scope,
+                               Consumer<JWTClaimsSet.Builder> customizer) {
+        JWTClaimsSet.Builder builder = base()
+                .subject(professor.toString())
+                .claim("type", "agent")
+                .claim("aud", "api-gateway")
+                .claim("org_id", organizationId.toString())
+                .claim("pat_id", patId.toString())
+                .claim("client_id", "claude-code")
+                .claim("scope", scope)
+                .claim("roles", List.of("PROFESSOR"))
+                .claim("est", "ACTIVE")
+                .claim("pwd", false)
+                .claim("onb", false);
+        customizer.accept(builder);
+        return sign(builder.build());
+    }
+
     /**
      * Token signed with HS256. The Gateway only admits RS256, so this token
      * MUST be rejected — including the `alg: none` case, which Nimbus does

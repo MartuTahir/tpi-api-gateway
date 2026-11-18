@@ -77,6 +77,48 @@ class OrganizationServiceGuardTest {
     }
 
     @Test
+    void an_agent_without_an_organization_is_rejected_on_a_tenant_route() {
+        GuardResult result = invoke(USERS_PATH, agentToken(null), null, enabledUsers());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(result.body()).contains(ErrorTypes.ORGANIZATION_REQUIRED.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/users/me", "/api/users/platform/organizations", "/api/llm/admin/consumption"})
+    void an_agent_without_an_organization_is_rejected_even_on_platform_routes(String path) {
+        GuardResult result = invoke(path, agentToken(null), null, enabledUsers());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(result.body()).contains(ErrorTypes.ORGANIZATION_REQUIRED.toString());
+    }
+
+    @Test
+    void an_agent_with_a_malformed_organization_is_rejected_as_not_authenticated() {
+        GuardResult result = invoke(USERS_PATH, agentToken("not-a-uuid"), null, enabledUsers());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void an_agent_with_an_active_organization_reaches_the_destination() {
+        GuardResult result = invoke(USERS_PATH, agentToken(ORG_ID), new OrganizationState.Active(), enabledUsers());
+
+        assertThat(result.chained()).isTrue();
+    }
+
+    @Test
+    void an_agent_of_a_suspended_organization_is_rejected() {
+        GuardResult result = invoke(USERS_PATH, agentToken(ORG_ID), new OrganizationState.Suspended(), enabledUsers());
+
+        assertThat(result.chained()).isFalse();
+        assertThat(result.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void a_service_without_an_organization_reaches_an_orgless_authz_route() {
         GuardResult result = invoke("/api/users/internal/authz/users/1/permissions",
                 serviceToken(null), null, enabledUsers());
@@ -441,6 +483,16 @@ class OrganizationServiceGuardTest {
 
     private static OrganizationProperties enabledLlm() {
         return new OrganizationProperties(Map.of(), List.of("llm"));
+    }
+
+    private static Jwt agentToken(String organizationId) {
+        Jwt.Builder builder = Jwt.withTokenValue("token").header("alg", "none")
+                .subject("5d2f6a1e-0c4b-4f3a-9d7e-2b1c8a9e7f10").claim("type", "agent")
+                .claim("roles", List.of("PROFESSOR")).claim("scope", "agent.read");
+        if (organizationId != null) {
+            builder.claim("org_id", organizationId);
+        }
+        return builder.build();
     }
 
     private static Jwt serviceToken(String organizationId) {
