@@ -211,6 +211,15 @@ gateway:
     read-timeout: ${GATEWAY_AGENT_READ_TIMEOUT:2s}
     retry-after: ${GATEWAY_AGENT_RETRY_AFTER:5s}
 
+  # Services reached at a fixed URL instead of through Eureka. The route is still
+  # lb://<serviceId>; only the instance lookup is fixed, and discovery is NOT consulted
+  # for that serviceId. Blank = discovery as usual.
+  # mcp-service: MCP_SERVICE_URL (e.g. http://mcp-service.<tailnet>:8104) lets the MCP run
+  # without registering in Eureka.
+  static-services:
+    urls:
+      mcp-service: ${MCP_SERVICE_URL:}
+
   routing:
     # DEC-06 - the ONE source of the allowlist. AllowlistRouteLocator reads it
     # to generate the routes, and the guards and ServiceAudienceFilter read it

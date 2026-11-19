@@ -688,6 +688,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_WS_MAX_CONCURRENT` | `gateway.bulkhead.ws-max-concurrent-calls`, chat WebSocket bulkhead lane | `200` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
+| `MCP_SERVICE_URL` | `gateway.static-services.urls.mcp-service`: fixed base URL of the MCP (for example `http://mcp-service.<tailnet>:8104`). The route stays `lb://mcp-service`; only the instance lookup is fixed and Eureka is NOT consulted for that serviceId, so the MCP needs no registration. Invalid values stop the startup. | blank (discovery) |
 | `GATEWAY_POOL_MAX_IDLE_TIME` | `spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time`, idle time before a pooled upstream connection is closed (keep it below the upstream keep-alive) | `20s` |
 | `GATEWAY_POOL_MAX_LIFE_TIME` | `...httpclient.pool.max-life-time`, maximum age of a pooled connection | `5m` |
 | `GATEWAY_POOL_EVICTION_INTERVAL` | `...httpclient.pool.eviction-interval`, background eviction period | `10s` |
