@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.apigateway.support;
 
+import ar.edu.utn.frc.tup.p4.apigateway.repository.impl.RedisOrganizationStateRepository;
 import com.redis.testcontainers.RedisContainer;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import okhttp3.mockwebserver.Dispatcher;
@@ -39,6 +40,9 @@ import java.util.concurrent.TimeUnit;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class AbstractGatewayTest {
 
+    /** TUP organization id every gateway context is configured with; the application has no default. */
+    public static final String TEST_ORGANIZATION_ID = "11111111-1111-1111-1111-111111111111";
+
     protected static final RedisContainer REDIS;
     protected static final MockWebServer JWKS;
     protected static final MockWebServer DESTINATION;
@@ -58,12 +62,7 @@ public abstract class AbstractGatewayTest {
         });
 
         DESTINATION = new MockWebServer();
-        DESTINATION.setDispatcher(new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest req) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        });
+        DESTINATION.setDispatcher(okDispatcher());
 
         try {
             JWKS.start();
@@ -97,13 +96,34 @@ public abstract class AbstractGatewayTest {
         // returns the request another test left and the assertion measures
         // something else. Draining it in each test is what makes the
         // execution order irrelevant.
+        //
+        // The dispatcher is shared for the same reason. A test that installs
+        // a slow or failing one and does not restore it hands it to every
+        // later class: LegacyResilienceIT left a 4 s delay behind, and every
+        // IT after it got the 3 s time limiter's 503 until ResilienceIT
+        // happened to reset it. Restoring it here makes forgetting harmless.
+        DESTINATION.setDispatcher(okDispatcher());
         while (DESTINATION.takeRequest(1, TimeUnit.MILLISECONDS) != null) {
             // drain
         }
     }
 
+    /**
+     * The destination's default behavior: 200 with body {@code ok} to every request.
+     * Restored before every test, so a test that changes it needs no cleanup.
+     */
+    protected static Dispatcher okDispatcher() {
+        return new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest req) {
+                return new MockResponse().setResponseCode(200).setBody("ok");
+            }
+        };
+    }
+
     @DynamicPropertySource
     public static void properties(DynamicPropertyRegistry r) {
+        r.add("gateway.organizations.enabled-services." + TEST_ORGANIZATION_ID + "[0]", () -> "*");
         r.add("spring.data.redis.host", REDIS::getHost);
         r.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
 
@@ -134,8 +154,27 @@ public abstract class AbstractGatewayTest {
         // destination.
         r.add("spring.cloud.discovery.client.simple.instances.cursos-service[0].uri",
                 () -> destinationUri);
+        // The course service, whose public attendance route has its own rate limit.
+        r.add("spring.cloud.discovery.client.simple.instances.course-service[0].uri",
+                () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.theoretical-challenge-service[0].uri",
+                () -> destinationUri);
+        r.add("spring.cloud.discovery.client.simple.instances.engine-challenge-service[0].uri",
+                () -> destinationUri);
+        // Notifications shares the destination so its registered path segment
+        // and Gateway allowlist behavior are exercised by integration tests.
+        r.add("spring.cloud.discovery.client.simple.instances.notifications-service[0].uri",
+                () -> destinationUri);
+        // Backoffice's global audit route is exercised by the platform-route IT.
+        r.add("spring.cloud.discovery.client.simple.instances.backoffice-service[0].uri",
+                () -> destinationUri);
+        // The LLM admin routes are open to platform accounts like the Notifications ones.
+        r.add("spring.cloud.discovery.client.simple.instances.llm-service[0].uri",
+                () -> destinationUri);
         r.add("gateway.routing.allowlist",
-                () -> "users-service,cursos-service,practical-challenge-service");
+                () -> "users-service,cursos-service,course-service,theoretical-challenge-service,"
+                        + "engine-challenge-service,practical-challenge-service,"
+                        + "notifications-service,backoffice-service,llm-service");
 
         // No Eureka: the simple discovery suffices, it needs no server.
         r.add("eureka.client.enabled", () -> "false");
@@ -189,18 +228,24 @@ public abstract class AbstractGatewayTest {
     // are not testing.
     // -----------------------------------------------------------------------
 
-    /** The exact key that users-service writes. */
-    protected static String sessionKey(Object userId) {
-        return "session:" + userId;
+    /** The exact per-session key that users-service writes. */
+    protected static String sessionKey(Object userId, String sid) {
+        return "session:" + userId + ":" + sid;
     }
 
     /** Makes `userId`'s session CURRENT with that `sid`. */
     protected void seedSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
-        redis.opsForValue().set(sessionKey(userId), sid).block();
+        redis.opsForValue().set(sessionKey(userId, sid), "active").block();
     }
 
-    /** Deletes the session: that is what a logout does, and the 401 that follows is DEC-22. */
-    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId) {
-        redis.delete(sessionKey(userId)).block();
+    /** Deletes one session: that is what a logout does, and the 401 that follows is DEC-22. */
+    protected void clearSession(ReactiveStringRedisTemplate redis, Object userId, String sid) {
+        redis.delete(sessionKey(userId, sid)).block();
+    }
+
+    /** Seeds the exact live status key shared with Users. */
+    protected void seedOrganizationStatus(ReactiveStringRedisTemplate redis, String organizationId,
+                                          String status) {
+        redis.opsForValue().set(RedisOrganizationStateRepository.key(organizationId), status).block();
     }
 }

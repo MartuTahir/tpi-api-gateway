@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.security.SessionValidator;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -13,6 +14,7 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -25,7 +27,8 @@ class SessionGuardTest {
 
     private final SessionValidator validator = mock(SessionValidator.class);
     private final SessionGuard guard = new SessionGuard(validator,
-            new ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher());
+            new ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher(),
+            new ProblemWriter(Clock.systemUTC()));
 
     private JwtAuthenticationToken person() {
         Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256")
@@ -76,5 +79,31 @@ class SessionGuardTest {
         assertThat(run.routed()).as("the request must NOT reach the destination").isFalse();
         assertThat(run.exchange().getResponse().getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void a_closed_session_answers_the_code_shared_with_users_service() {
+        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.CLOSED));
+
+        Run run = through("/api/users/me");
+
+        assertThat(run.exchange().getResponse().getBodyAsString().block())
+                .contains("\"code\":\"USERS_SESSION_CLOSED\"")
+                .contains("\"type\":\"https://tpi.utn.frc/errors/session-closed\"")
+                .contains("\"params\":{}");
+    }
+
+    @Test
+    void an_unverifiable_session_is_503_with_the_retry_in_header_and_params() {
+        when(validator.verify(any())).thenReturn(Mono.just(SessionValidator.Decision.UNVERIFIABLE));
+
+        Run run = through("/api/users/me");
+
+        assertThat(run.routed()).isFalse();
+        assertThat(run.exchange().getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(run.exchange().getResponse().getHeaders().getFirst("Retry-After")).isEqualTo("5");
+        assertThat(run.exchange().getResponse().getBodyAsString().block())
+                .contains("\"code\":\"SERVICE_UNAVAILABLE\"")
+                .contains("\"params\":{\"retryAfterSeconds\":5}");
     }
 }

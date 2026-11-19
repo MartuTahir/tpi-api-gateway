@@ -1,16 +1,15 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentTokenShapeValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
@@ -39,17 +38,22 @@ public class AssessmentRevocationGuard implements WebFilter, Ordered {
     private final AssessmentValidator validator;
     /** Identifies public routes that bypass private identity checks. */
     private final PublicRouteMatcher publicRoutes;
+    /** Writes the 401 and 503 rejections. */
+    private final ProblemWriter problems;
 
     /**
      * Creates the order-5 assessment guard.
      *
      * @param assessmentValidator uncached Redis state validator
      * @param routeMatcher public route matcher shared with other guards
+     * @param problemWriter writer of the rejection responses
      */
     public AssessmentRevocationGuard(AssessmentValidator assessmentValidator,
-                                     PublicRouteMatcher routeMatcher) {
+                                     PublicRouteMatcher routeMatcher,
+                                     ProblemWriter problemWriter) {
         this.validator = assessmentValidator;
         this.publicRoutes = routeMatcher;
+        this.problems = problemWriter;
     }
 
     /**
@@ -61,7 +65,7 @@ public class AssessmentRevocationGuard implements WebFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        if (publicRoutes.isPublic(exchange.getRequest().getPath().value())) {
+        if (publicRoutes.isPublic(exchange)) {
             return chain.filter(exchange);
         }
 
@@ -83,8 +87,8 @@ public class AssessmentRevocationGuard implements WebFilter, Ordered {
                     AssessmentTokenShapeValidator.Result result = maybe.get();
                     if (!result.valid()) {
                         LOG.warn("ASSESSMENT_REJECTED reason={}", result.reason());
-                        return ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                                ErrorTypes.NOT_AUTHENTICATED, "No autenticado",
+                        return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                                "No autenticado",
                                 "El token del intento no es válido.");
                     }
                     return validator.verify(result.claims().attemptId())
@@ -98,14 +102,14 @@ public class AssessmentRevocationGuard implements WebFilter, Ordered {
             case ACTIVE -> chain.filter(exchange);
             case REVOKED -> {
                 LOG.info("ASSESSMENT_REJECTED reason=attempt-key-absent");
-                yield ProblemDetails.write(exchange, HttpStatus.UNAUTHORIZED,
-                        ErrorTypes.ASSESSMENT_REVOKED, "Intento revocado",
+                yield problems.write(exchange, GatewayErrorCode.GATEWAY_ASSESSMENT_REVOKED,
+                        "Intento revocado",
                         "El intento ya no está activo.");
             }
             case UNVERIFIABLE -> {
                 LOG.error("ASSESSMENT_UNVERIFIABLE reason=redis-read-failed");
-                yield ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                        ErrorTypes.SERVICE_UNAVAILABLE, "No se pudo verificar el intento",
+                yield problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                        "No se pudo verificar el intento",
                         "Intentá nuevamente en unos segundos.", validator.retryAfter());
             }
         };

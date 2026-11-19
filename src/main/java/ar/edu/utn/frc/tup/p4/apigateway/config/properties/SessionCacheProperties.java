@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * DEC-25: local cache of {@code session:{userId}}. Short TTL on purpose.
+ * DEC-25: local cache of {@code session:{userId}:{sid}}. Short TTL on purpose.
  *
  * @param ttl how long a cached session entry stays valid
  * @param maxSize maximum number of session entries kept in memory

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import reactor.test.StepVerifier;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
@@ -33,7 +35,8 @@ class AssessmentTransportLifecycleFilterTest {
             new AssessmentTransportProperties(1, Duration.ofSeconds(300), Duration.ofMillis(20),
                     Duration.ofSeconds(5), true, "/api/practical-challenge/assessment/ai/**", 1,
                     Duration.ofMillis(20), Duration.ofMillis(20), Duration.ofSeconds(5),
-                    Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofSeconds(300), Duration.ofSeconds(300)));
+                    Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofSeconds(300), Duration.ofSeconds(300)),
+            new ProblemWriter(Clock.systemUTC()));
 
     @ParameterizedTest
     @MethodSource("upstreamFailures")
@@ -42,7 +45,9 @@ class AssessmentTransportLifecycleFilterTest {
         filter.filter(exchange, ignored -> Mono.error(new IllegalStateException(failure))).block();
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(exchange.getResponse().getHeaders().getFirst("Retry-After")).isEqualTo("10");
-        assertThat(exchange.getResponse().getBodyAsString().block()).contains("gateway-upstream-unavailable");
+        assertThat(exchange.getResponse().getBodyAsString().block()).contains("gateway-upstream-unavailable")
+                .contains("\"code\":\"GATEWAY_UPSTREAM_UNAVAILABLE\"")
+                .contains("\"retryAfterSeconds\":10");
     }
 
     static Stream<Throwable> upstreamFailures() throws ReflectiveOperationException {

@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.JwtProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.TeacherGitRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.IssuerValidator;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import ar.edu.utn.frc.tup.p4.apigateway.web.SecurityProblemHandlers;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 
 import java.util.List;
 
@@ -70,11 +73,13 @@ public class SecurityConfig {
      * @param http            the server HTTP security builder
      * @param decoder         the decoder validating token signature, expiry and issuer
      * @param bearerConverter converter that resolves the bearer token from cookie or header
+     * @param problems        writer of the 401 and 403 problem responses
      * @return the configured security filter chain
      */
     @Bean
     SecurityWebFilterChain chain(ServerHttpSecurity http, ReactiveJwtDecoder decoder,
-                                  CookieOrHeaderBearerConverter bearerConverter) {
+                                  CookieOrHeaderBearerConverter bearerConverter,
+                                  ProblemWriter problems) {
         return http
                 // Decision 1 of the "Sesion en Cookies" spec: SameSite=Strict +
                 // same origin (nginx :3000, no subdomains) already covers CSRF
@@ -85,10 +90,21 @@ public class SecurityConfig {
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .authorizeExchange(ex -> ex
+                        // The two exact desktop teacher-Git families are the
+                        // only method/path/query exemptions. They need no
+                        // browser token at the gateway; practical-challenge
+                        // validates the bootstrap or the Basic credential on
+                        // every request. Authorization management is NOT here.
+                        .matchers(exchange -> TeacherGitRouteMatcher.isPublicDesktop(exchange)
+                                ? ServerWebExchangeMatcher.MatchResult.match()
+                                : ServerWebExchangeMatcher.MatchResult.notMatch())
+                        .permitAll()
                         // The /api/*/public/** pattern is THE SAME one used by
                         // PublicRouteGuard (PublicRouteMatcher): two definitions
                         // of "public" diverge at the edges.
                         .pathMatchers(PublicRouteMatcher.API_PUBLIC_PATTERN).permitAll()
+                        // Notifications validates its provider token before controller access.
+                        .pathMatchers(PublicRouteMatcher.MAIL_BOUNCE_WEBHOOK_PATH).permitAll()
                         .pathMatchers("/.well-known/**").permitAll()
                         .pathMatchers("/actuator/health/**").permitAll()
                         .pathMatchers("/actuator/prometheus").permitAll()
@@ -108,10 +124,10 @@ public class SecurityConfig {
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(j -> j.jwtDecoder(decoder))
                         .bearerTokenConverter(bearerConverter)
-                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint()))
+                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint(problems)))
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint())
-                        .accessDeniedHandler(SecurityProblemHandlers.accessDeniedHandler()))
+                        .authenticationEntryPoint(SecurityProblemHandlers.authenticationEntryPoint(problems))
+                        .accessDeniedHandler(SecurityProblemHandlers.accessDeniedHandler(problems)))
                 .build();
     }
 }

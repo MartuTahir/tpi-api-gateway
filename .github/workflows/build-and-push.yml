@@ -79,7 +79,6 @@ jobs:
           tags: |
             ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.version }}
             ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.short_sha }}
-            ghcr.io/${{ steps.repo_lower.outputs.repo }}:latest
           labels: ${{ steps.meta.outputs.labels }}
 
       # ============================

@@ -57,7 +57,7 @@ resulting exception stays inside the route-refresh listener, and the gateway
 comes up perfectly healthy with an **empty route table**, answering 404 to
 everything. The symptom looks nothing like the cause.
 
-**4 · One way to reject a request:** `ProblemDetails`. A filter writing its own
+**4 · One way to reject a request:** `ProblemWriter`. A filter writing its own
 response body breaks the uniformity of the error contract, and the frontend ends
 up with one handling branch per filter.
 
@@ -87,12 +87,9 @@ whole platform down. The "unavailable" state is deliberately **not** cached —
 caching a Redis failure would turn a hiccup into a guaranteed three-second
 outage.
 
-Legacy `session:{userId}` fallback exists only for sessions minted before users
-2.1.0 and is bounded by their access-token lifetime. Disable
-`gateway.session.legacy-fallback.enabled` (default `true`) and remove the fallback
-one access-token TTL after users 2.1.0 is deployed. Users 2.1.0 deletes matching
-legacy keys on logout and remote close; this migration window is separate from
-the 3 s cache window above.
+The gateway does not support the legacy `session:{userId}` key. It accepts only
+`session:{userId}:{sid}`. Platform accounts may omit `org_id`, but their current
+per-session key is still required; organization-person tokens carry `org_id`.
 
 **The `traceparent` is generated here** when the request does not carry one. The
 id that travels downstream is the one in `traceparent`, and that is the one that

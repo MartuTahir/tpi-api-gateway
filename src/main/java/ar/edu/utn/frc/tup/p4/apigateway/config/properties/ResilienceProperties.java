@@ -17,10 +17,12 @@ import java.time.Duration;
  * @param breakerHalfOpenCalls calls allowed through while half-open
  * @param timeLimiterTimeout per-call timeout enforced downstream
  * @param assetsTimeout users-service public asset response deadline
+ * @param wsTimeout chat WebSocket breaker deadline, long enough for a socket
+ * @param wsRouteEnabled whether the dedicated chat WebSocket route is generated
  * @param bulkheadRetryAfter Retry-After when the bulkhead rejects a call
  * @param fallbackRetryAfter Retry-After advertised by the fallback response
  */
-// 8 components need 8 @param tags; the 6-line Javadoc cap cannot fit them.
+// 10 components need 10 @param tags; the 6-line Javadoc cap cannot fit them.
 @SuppressWarnings("PMD.CommentSize")
 @Validated
 @ConfigurationProperties(prefix = "gateway.resilience")
@@ -30,6 +32,8 @@ public record ResilienceProperties(@Positive int breakerSlidingWindowSize,
                                    @Positive int breakerHalfOpenCalls,
                                    @NotNull Duration timeLimiterTimeout,
                                    @NotNull Duration assetsTimeout,
+                                   @NotNull Duration wsTimeout,
+                                   boolean wsRouteEnabled,
                                    Duration bulkheadRetryAfter,
                                    Duration fallbackRetryAfter) {
 
@@ -57,6 +61,8 @@ public record ResilienceProperties(@Positive int breakerSlidingWindowSize,
      * @param breakerHalfOpenCalls calls allowed while half-open
      * @param timeLimiterTimeout default per-route timeout
      * @param assetsTimeout asset-route timeout
+     * @param wsTimeout chat WebSocket breaker timeout
+     * @param wsRouteEnabled whether the dedicated chat WebSocket route is generated
      * @param bulkheadRetryAfter Retry-After for bulkhead rejection
      * @param fallbackRetryAfter Retry-After for fallback responses
      */

@@ -1,13 +1,20 @@
 package ar.edu.utn.frc.tup.p4.apigateway.integration;
 
 import ar.edu.utn.frc.tup.p4.apigateway.support.AbstractGatewayTest;
+import ar.edu.utn.frc.tup.p4.apigateway.web.GatewayErrorHandler;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,19 +31,19 @@ class PreExistingRetryBreakerIT extends AbstractGatewayTest {
     @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
 
-    @AfterEach
-    void restore() {
-        circuitBreakerRegistry.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
-        DESTINATION.setDispatcher(okDispatcher());
+    private ListAppender<ILoggingEvent> errors;
+
+    @BeforeEach
+    void captureErrors() {
+        errors = new ListAppender<>();
+        errors.start();
+        ((Logger) LoggerFactory.getLogger(GatewayErrorHandler.class)).addAppender(errors);
     }
 
-    private static Dispatcher okDispatcher() {
-        return new Dispatcher() {
-            @Override
-            public MockResponse dispatch(RecordedRequest request) {
-                return new MockResponse().setResponseCode(200).setBody("ok");
-            }
-        };
+    @AfterEach
+    void restore() {
+        ((Logger) LoggerFactory.getLogger(GatewayErrorHandler.class)).detachAppender(errors);
+        circuitBreakerRegistry.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
     }
 
     @Test
@@ -56,5 +63,8 @@ class PreExistingRetryBreakerIT extends AbstractGatewayTest {
         assertThat(calls.get())
                 .as("pre-existing: the fallback commits the response and the Retry never re-issues the call")
                 .isEqualTo(1);
+        assertThat(errors.list)
+                .as("the Retry must not try to reset a response the fallback already committed")
+                .noneMatch(e -> e.getLevel() == Level.ERROR);
     }
 }

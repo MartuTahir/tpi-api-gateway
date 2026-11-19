@@ -13,6 +13,8 @@
 > Donde §14 marca una inconsistencia **sin** decisión asociada, **no la resuelvas**: implementá lo que dice este documento y dejá el `TODO` con la referencia a §14.
 > Donde §14 marca una inconsistencia con un `DEC-xx`, esa es una **decisión ya tomada por el equipo** para cerrar un hueco de los manifiestos: implementala tal cual y dejá en el código el comentario `// DEC-xx`, para que se sepa que no salió de un manifiesto y hay que reflejarla de vuelta en la documentación.
 
+> **Current implementation amendment (2026-10-16).** The organization contract in `docs/multitenancy/joint-agreement.md` §10 supersedes historical examples in this specification that accept the user-only session key or forward the raw `on_behalf_of` claim. The gateway now accepts only `session:{userId}:{sid}`; organization-person tokens carry `org_id`, while platform-person tokens may omit it and remain valid with a current per-session key. The raw inbound `on_behalf_of` header is reserved and stripped in every capitalization; only a signed service-token claim may produce `X-Delegated-User`, and the raw claim is never forwarded as a header.
+
 ---
 
 ## Índice
@@ -361,7 +363,7 @@ Mandarles esto tal cual. Sin las cinco respuestas, **no se agrega el servicio**.
 - **`fetch-registry: false`** en su `application.yml`. El Gateway es el único con `true` (R9).
 - **`register-with-eureka: true`** y **Actuator con liveness/readiness**, porque Eureka usa el readiness real para el balanceo (§12.2).
 - **No pueden llamar a otro micro directo** (R2): siempre por el Gateway.
-- Si necesitan **datos de `users-service` sin persona detrás**, necesitan un **token de servicio**: pedir `clientId` + `clientSecret` al equipo de Identidad (trámite manual y único), guardarlo en **variable de entorno, nunca en el repo**, y pedir los scopes puntuales del catálogo de §11.6. Si el scope que necesitan no existe, se agrega uno específico — **nunca** uno genérico de más alcance. **El request de token lleva un campo `audience` obligatorio** (`DEC-17`, §11.5) con el `serviceId` del destino al que van a pegarle: sin él no se emite token, y con uno equivocado el Gateway responde **403**.
+- Si necesitan **datos de `users-service` sin persona detrás**, necesitan un **token de servicio**: pedir `client_id` + `client_secret` al equipo de Identidad (trámite manual y único), guardarlos en **variables de entorno, nunca en el repo**, y pedir los scopes puntuales del catálogo de §11.6. La solicitud a `POST /api/users/public/auth/token` requiere `client_id`, `client_secret` y `grant_type: "client_credentials"`. Si el scope que necesitan no existe, se agrega uno específico — **nunca** uno genérico de más alcance. **El request de token lleva un campo `audience` obligatorio** (`DEC-17`, §11.5) con el `serviceId` del destino al que van a pegarle: sin él no se emite token, y con uno equivocado el Gateway responde **403**.
 - Su servicio **no queda expuesto** por registrarse en Eureka. Hasta que no esté en la allowlist, responde **404** a través del Gateway.
 
 #### 6.5.2 Pasos del lado del Gateway, una vez que respondieron
@@ -825,7 +827,7 @@ inferred from annotations alone.
 1. **Firma RS256** contra la clave pública del JWKS, buscada por `kid` (§8.4). Algoritmo permitido: **solo `RS256`** — rechazar cualquier otro, incluido `none`.
 2. **`iss`** — debe ser exactamente `users-service` (**DEC-07**). Se valida **siempre** (**DEC-44**, §9.1.0), con un `JwtClaimValidator<String>` y **no** con `issuer-uri` (§7).
 3. **`exp`** (`JwtTimestampValidator`, con el skew por defecto).
-4. **(v5) `sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent key (and a legacy fallback mismatch) returns 401 `session-closed`. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
+4. **`sid` against Redis**, only for `type: user`: reads `session:{sub}:{sid}`; an absent per-session key returns 401 `session-closed`. There is no user-only key fallback. This is the user-session lookup; assessment revocation is a separate read in §8.2a. It does not apply to service or assessment tokens.
 
 Service and assessment audience equality is checked after route resolution in
 `ServiceAudienceFilter` (§9.7, **DEC-04**). Assessment token shape requires a
@@ -935,8 +937,8 @@ Ningún documento definía esto (INC-02, INC-03). Decisión del equipo: **fail-c
 
 | Situación | Significado | Respuesta del Gateway |
 |---|---|---|
-| `session:{userId}:{sid}` existe (o, solo para tokens previos al despliegue, `session:{userId}` coincide con el `sid`) | sesión vigente | continúa el pipeline |
-| ninguna de las dos existe | **logout previo**, **cierre remoto** desde otro dispositivo o cambio de contraseña — `auth/` borra la key (**DEC-02**) | **401** · `type: session-closed` |
+| `session:{userId}:{sid}` exists | active session | continue the pipeline |
+| the per-session key is absent | previous logout, remote close, or password change | **401** · `type: session-closed` |
 | Redis **no responde**: timeout, connection refused, pool agotado | falla de infraestructura | **503** + **`Retry-After`** · `type: session-store-unavailable` |
 
 **Reglas de implementación:**
@@ -1479,8 +1481,7 @@ ratelimit/impl/PrincipalRateLimitKeyResolver.java
   "status":   401,
   "detail":   "La sesión ya no está activa. Iniciá sesión de nuevo.",
   "instance": "/api/users/me",
-  "request_id": "…",     // X-Request-Id, para poder cruzar con los logs
-  "traceId":   "…"
+  "request_id": "…"      // X-Request-Id, para poder cruzar con los logs
 }
 ```
 
@@ -1741,7 +1742,7 @@ Contradice R3 y el propio §7.2 paso 5 del mismo documento (*"La autorización p
 | # | PDF dice | Manifiestos dicen |
 |---|---|---|
 | a | Tema 01, "Pedido para empezar": **"Roles: ADMIN, responsable, profesor, alumno"** — **cuatro** roles, incluido **`responsable`** | Tres roles de persona: `ADMIN` / `PROFESSOR` / `STUDENT` (users-service §03, Gateway §06) + el rol `MS`, exclusivo de servicios. **`responsable` no existe en ningún manifiesto.** Si ese rol es real, `X-User-Roles` tiene un value posible más y el enum `Role` de `users-service` está incompleto. |
-| b | Tema 01, columna **"Podría ser"**: *"Doble factor"* — es decir, un extra opcional | 2FA **obligatorio en cada login**, sin dispositivos de confianza (users-service §06, flujos §02, RF-NFR-02). Es núcleo, no extra. |
+| b | Tema 01, columna **"Podría ser"**: *"Doble factor"* — es decir, un extra opcional | 2FA **obligatorio en cada login**, salvo en un dispositivo que el usuario marcó como de confianza tras verificarlo, con tope configurable por el administrador (users-service §06, flujos §02, RF-NFR-02 y `SPEC-trusted-devices.md`, DEC-56). Las acciones reforzadas siguen exigiéndolo siempre. Es núcleo, no extra. |
 | c | Tema 01, columna **"Para más adelante"**: *"Revocación de sesión"* | La sesión única con invalidación inmediata es **v5 y núcleo**, y es la única razón por la que el Gateway toca Redis. |
 | d | §1.2: *"el gateway […] Ante cada solicitud **consulta el registro** y obtiene una instancia viva"* | El Gateway resuelve contra la **caché local de Eureka** (`fetch-registry=true`), no consultando el registry en cada request (Gateway §04, §10). El PDF describe mal el mecanismo. |
 | e | §4.7: *"**Dónde se resuelve la autorización es una decisión de diseño que cada equipo debe justificar**"* — lo deja abierto | Cerrado y lockeado: **entera en el microservicio destino** (R3). Coincide en espíritu (*"Validar no es autorizar"*), pero el manifiesto ya no lo deja abierto. |
@@ -1942,12 +1943,11 @@ evicts the first. `Decision.SUPERSEDED` and the `session-superseded` problem typ
 are removed. Closed sessions return `session-closed`, requiring a frontend
 check for clients that branched on the previous type.
 
-`gateway.session.legacy-fallback.enabled=true` bridges sessions minted before
-Users 2.1.0. Disable and remove it one access-token TTL after that deployment.
-Users 2.1.0 deletes matching legacy keys on logout and remote close, and removes
-the legacy key on bulk revocation. Deploy the gateway first, or recreate Users
-after it in the same deployment; rolling back only the gateway breaks sessions
-created by the new Users build.
+The gateway accepts only `session:{userId}:{sid}`. It does not bridge user-only
+session keys. Platform-person tokens may omit `org_id`, but their current
+per-session key is still required. Deploy this gateway with Users 2.1.0 or
+later, which writes the per-session format; rolling back only the gateway breaks
+sessions created by the new Users build.
 
 The assets route uses its own `users-service-assets` breaker, with
 `gateway.resilience.assets-timeout=30s`; ordinary Users/JWKS retain the 3 s

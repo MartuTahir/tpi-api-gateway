@@ -23,8 +23,10 @@ class AccountGateExemptIT extends AbstractGatewayTest {
 
     private String pending(UUID u) {
         seedSession(redis, u, "sid-1");
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         return TokenFactory.person(u, "sid-1",
-                b -> b.claim("est", "PENDING_COURSE").claim("pwd", false).claim("onb", false));
+                b -> b.claim("est", "PENDING_COURSE").claim("pwd", false).claim("onb", false)
+                        .claim("org_id", TEST_ORGANIZATION_ID));
     }
 
     @Test

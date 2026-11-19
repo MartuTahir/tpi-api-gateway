@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Production profile (SPRING_PROFILES_ACTIVE=prod). Overrides application.yml.
+#
+# Rule: the gateway never starts with a missing or empty deployment setting.
+# Every deployment-owned key is a `${VAR}` with NO default, so a missing
+# variable stops the gateway at startup instead of silently using the
+# development default. ProdConfigurationGuard also rejects a variable that is
+# set but EMPTY, which a placeholder alone cannot catch (`JWKS_URI=` resolves
+# to ""). Loopback values are NOT rejected: a single-host deployment can
+# legitimately set REDIS_HOST=localhost.
+#
+# The development defaults stay in application.yml; this file only replaces
+# the ones that must never reach production. ASCII only, as in application.yml.
+# ---------------------------------------------------------------------------
+spring:
+  data:
+    redis:
+      # No default: a gateway without its Redis rejects every authenticated
+      # request (DEC-01 is fail-closed), so a missing host must stop it.
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      # Optional. Empty means "no password": Spring Data turns a blank value
+      # into RedisPassword.none() and Lettuce then sends no AUTH at all
+      # (ProdProfileOpenApiIT proves it against a Redis without a password).
+      password: ${REDIS_PASSWORD:}
+  web:
+    resources:
+      # Spring Boot maps /webjars/** to the jars on the classpath on its own,
+      # whatever springdoc says: with only the two switches below, any signed-in
+      # user still got the Swagger UI webjar with a 200. The gateway serves no
+      # static content of its own, so production drops the default mappings,
+      # and ProdConfigurationGuard refuses an override that turns them back on.
+      add-mappings: false
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL}
+
+gateway:
+  routing:
+    # Explicit in production. The base default (users-service only) would
+    # make every other service answer 404 route-not-found without any warning.
+    allowlist: ${GATEWAY_ALLOWLIST}
+  session:
+    legacy-fallback:
+      # ON, same as development. users-service 2.0.0 (what the server runs
+      # today) writes ONLY the legacy session:{userId} key; per-session keys
+      # start in 2.1.0. Turning this off earlier rejects every session with
+      # 401 session-closed. Set the variable to false only after users-service
+      # >= 2.1.0 has been deployed in that environment for longer than one
+      # access-token TTL.
+      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
+  variants:
+    # Same default as development. The deployed environment enables variants
+    # (and GATEWAY_VARIANTS_HINTS=*) on purpose, so the guard sets no rule here.
+    enabled: ${GATEWAY_VARIANTS_ENABLED:false}
+
+# The documentation screen is a development tool: in production the spec and
+# the UI answer 404. Fixed values, no variable, and ProdConfigurationGuard
+# refuses to start if an override switches them back on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

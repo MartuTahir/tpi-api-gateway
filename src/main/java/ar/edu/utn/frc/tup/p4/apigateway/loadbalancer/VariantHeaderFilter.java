@@ -102,16 +102,18 @@ public class VariantHeaderFilter implements GlobalFilter, Ordered {
     }
 
     /**
-     * Removes the access-token pair from one {@code Cookie} line.
+     * Removes both access-token pairs (organization and platform) from one {@code Cookie} line.
      *
      * @param cookieLine one {@code Cookie} header value
      * @return the same line without the access cookie, pairs joined by {@code "; "}
      */
     static String withoutAccessCookie(String cookieLine) {
-        String prefix = CookieOrHeaderBearerConverter.ACCESS_COOKIE + "=";
+        String organizationPrefix = CookieOrHeaderBearerConverter.ACCESS_COOKIE + "=";
+        String platformPrefix = CookieOrHeaderBearerConverter.PLATFORM_ACCESS_COOKIE + "=";
         return Arrays.stream(cookieLine.split(";"))
                 .map(String::trim)
-                .filter(pair -> !pair.isEmpty() && !pair.startsWith(prefix))
+                .filter(pair -> !pair.isEmpty() && !pair.startsWith(organizationPrefix)
+                        && !pair.startsWith(platformPrefix))
                 .collect(Collectors.joining("; "));
     }
 

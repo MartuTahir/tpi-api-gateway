@@ -1,15 +1,19 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.AllowlistRouteLocator;
+import ar.edu.utn.frc.tup.p4.apigateway.config.properties.BulkheadProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.route.Route;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Unit tests for the bulkhead key: the stable lane keeps the serviceId, the
  * variant lane gets its own key, so a saturated variant cannot consume the
- * stable permits.
+ * stable permits, and the chat WebSocket lane gets its own key and limit.
  */
 class BulkheadLaneKeyTest {
 
@@ -45,6 +49,30 @@ class BulkheadLaneKeyTest {
                                 .predicate(exchange -> true)
                                 .build(),
                         "users-service"));
+    }
+
+    @Test
+    void the_websocket_route_gets_its_own_key_and_its_own_limit() {
+        Route stable = Route.async()
+                .id("allowlist-notifications-service")
+                .uri("lb://notifications-service")
+                .order(0)
+                .predicate(exchange -> true)
+                .build();
+        Route ws = Route.async()
+                .id("allowlist-notifications-service-chat-ws")
+                .uri("lb://notifications-service")
+                .order(-3)
+                .metadata(VariantLanes.METADATA_KEY, AllowlistRouteLocator.WS_LANE)
+                .predicate(exchange -> true)
+                .build();
+        BulkheadProperties props = new BulkheadProperties(true, 64, 200, Duration.ZERO);
+
+        assertThat(BulkheadFilter.bulkheadKey(ws, "notifications-service")).isEqualTo("notifications-service.ws");
+        assertThat(BulkheadFilter.bulkheadKey(ws, "notifications-service"))
+                .isNotEqualTo(BulkheadFilter.bulkheadKey(stable, "notifications-service"));
+        assertThat(BulkheadFilter.maxConcurrentCallsFor(ws, props)).isEqualTo(200);
+        assertThat(BulkheadFilter.maxConcurrentCallsFor(stable, props)).isEqualTo(64);
     }
 
 }

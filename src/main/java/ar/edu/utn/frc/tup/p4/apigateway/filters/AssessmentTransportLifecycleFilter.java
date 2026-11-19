@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AssessmentTransportProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import io.netty.channel.ConnectTimeoutException;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.slf4j.Logger;
@@ -56,13 +56,19 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
     /** Configured per-profile deadlines and retry delays. */
     private final AssessmentTransportProperties properties;
 
+    /** Writes the 503 when the upstream cannot be reached. */
+    private final ProblemWriter problems;
+
     /**
      * Creates the lifecycle filter.
      *
      * @param transportProperties per-profile deadlines and retry delays
+     * @param problemWriter writer of the 503 problem response
      */
-    public AssessmentTransportLifecycleFilter(AssessmentTransportProperties transportProperties) {
+    public AssessmentTransportLifecycleFilter(AssessmentTransportProperties transportProperties,
+                                              ProblemWriter problemWriter) {
         this.properties = transportProperties;
+        this.problems = problemWriter;
     }
 
     /**
@@ -111,8 +117,8 @@ public final class AssessmentTransportLifecycleFilter implements GlobalFilter, O
         exchange.getAttributes().remove(ServerWebExchangeUtils.CLIENT_RESPONSE_CONN_ATTR);
         LOG.warn("ASSESSMENT_UPSTREAM_UNAVAILABLE {} {}", exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value());
-        return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                ErrorTypes.GATEWAY_UPSTREAM_UNAVAILABLE, UNAVAILABLE_TITLE, UNAVAILABLE_DETAIL,
+        return problems.withRetryAfter(exchange, GatewayErrorCode.GATEWAY_UPSTREAM_UNAVAILABLE,
+                UNAVAILABLE_TITLE, UNAVAILABLE_DETAIL,
                 properties.unavailableRetryAfter());
     }
 

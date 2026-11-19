@@ -33,7 +33,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/onboarding-pending"));
+                                .endsWith("/onboarding-pending"))
+                .jsonPath("$.code").isEqualTo("USERS_ONBOARDING_PENDING")
+                .jsonPath("$.params").isEmpty();
     }
 
     @Test
@@ -53,7 +55,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
         client.get().uri("/api/cursos/mis-cursos")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, tokenWithStatus(u, "PENDING_COURSE", false, false))
                 .exchange().expectStatus().isForbidden()
-                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE");
+                .expectBody().jsonPath("$.account_status").isEqualTo("PENDING_COURSE")
+                .jsonPath("$.code").isEqualTo("USERS_PENDING_ACCOUNT")
+                .jsonPath("$.params.accountStatus").isEqualTo("PENDING_COURSE");
     }
 
     @Test
@@ -64,7 +68,9 @@ class AccountStateGuardIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isForbidden()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/password-change-required"));
+                                .endsWith("/password-change-required"))
+                .jsonPath("$.code").isEqualTo("USERS_PASSWORD_CHANGE_REQUIRED")
+                .jsonPath("$.params").isEmpty();
     }
 
     @Test
@@ -92,9 +98,11 @@ class AccountStateGuardIT extends AbstractGatewayTest {
     @Test
     void a_SERVICE_token_does_not_go_through_this_filter() {
         // An MS does not stand for a person with an account: no status to check.
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " +
-                        TokenFactory.service("cursos-service", "users-service", "users.profile.read"))
+                        TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)))
                 .exchange().expectStatus().isOk();
     }
 }

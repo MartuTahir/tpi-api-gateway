@@ -87,7 +87,7 @@ class SessionCacheIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isOk();
 
         // Logout: users-service deletes the key. Redis stays alive.
-        clearSession(redis, user);
+        clearSession(redis, user, "sid-1");
 
         Thread.sleep(3500);
 

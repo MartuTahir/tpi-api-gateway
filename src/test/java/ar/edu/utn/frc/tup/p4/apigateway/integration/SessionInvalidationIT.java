@@ -38,7 +38,9 @@ class SessionInvalidationIT extends AbstractGatewayTest {
                 .exchange().expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.type").value(t ->
                         org.assertj.core.api.Assertions.assertThat((String) t)
-                                .endsWith("/session-closed"));
+                                .endsWith("/session-closed"))
+                .jsonPath("$.code").isEqualTo("USERS_SESSION_CLOSED")
+                .jsonPath("$.errors").isEmpty();
     }
 
     /**
@@ -80,7 +82,7 @@ class SessionInvalidationIT extends AbstractGatewayTest {
     void an_ABSENT_key_gives_401_SESSION_CLOSED_not_503() {
         // DEC-01: tell the cause apart. Absent is a logout, not an outage.
         UUID u = UUID.randomUUID();
-        clearSession(redis, u);
+        clearSession(redis, u, "sid-A");
 
         client.get().uri("/api/users/me")
                 .cookie(CookieOrHeaderBearerConverter.ACCESS_COOKIE, TokenFactory.person(u, "sid-A"))
@@ -124,9 +126,11 @@ class SessionInvalidationIT extends AbstractGatewayTest {
     @Test
     void a_SERVICE_token_does_not_go_through_the_session_check() {
         // Service tokens are 100% stateless: no sid, no Redis.
+        seedOrganizationStatus(redis, TEST_ORGANIZATION_ID, "ACTIVE");
         client.get().uri("/api/users/profile/x")
                 .header("Authorization", "Bearer " +
-                        TokenFactory.service("cursos-service", "users-service", "users.profile.read"))
+                        TokenFactory.service("cursos-service", "users-service", "users.profile.read",
+                                builder -> builder.claim("org_id", TEST_ORGANIZATION_ID)))
                 .exchange().expectStatus().isOk();
     }
 }

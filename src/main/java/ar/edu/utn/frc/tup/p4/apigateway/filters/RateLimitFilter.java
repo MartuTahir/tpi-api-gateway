@@ -1,14 +1,13 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.RateLimitProperties;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.ratelimit.RateLimitKeyResolver;
 import ar.edu.utn.frc.tup.p4.apigateway.ratelimit.TokenBucket;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.pattern.PathPattern;
@@ -43,6 +42,8 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     private final RateLimitKeyResolver resolve;
     /** Stores and consumes tokens for each resolved rate-limit key. */
     private final TokenBucket bucket;
+    /** Writes the 429 rejection. */
+    private final ProblemWriter problems;
 
     /**
      * Creates a filter with its configuration, key resolver, and token bucket.
@@ -50,13 +51,16 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
      * @param rateLimitProperties rate-limit configuration
      * @param keyResolver resolver for configured key types
      * @param tokenBucket token storage and consumption service
+     * @param problemWriter writer of the 429 problem response
      */
     public RateLimitFilter(RateLimitProperties rateLimitProperties,
                            RateLimitKeyResolver keyResolver,
-                           TokenBucket tokenBucket) {
+                           TokenBucket tokenBucket,
+                           ProblemWriter problemWriter) {
         this.props = rateLimitProperties;
         this.resolve = keyResolver;
         this.bucket = tokenBucket;
+        this.problems = problemWriter;
         validateThresholds();
     }
 
@@ -101,9 +105,8 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         // DEC-24 - the SAME type auth/ returns for its per-e-mail limit.
-        return ProblemDetails.withRetryAfter(exchange, HttpStatus.TOO_MANY_REQUESTS,
-                ErrorTypes.TOO_MANY_ATTEMPTS, "Too many attempts",
-                "Request limit exceeded. Try again later.",
+        return problems.withRetryAfter(exchange, GatewayErrorCode.GATEWAY_RATE_LIMITED,
+                "Too many attempts", "Request limit exceeded. Try again later.",
                 bucket.suggestedWait(key));
     }
 

@@ -15,12 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/**
- * The lookup order of the session key: {@code session:{userId}:{sid}} first,
- * then the legacy {@code session:{userId}} kept for tokens issued before the
- * per-session layout. Unit-level: the Redis client is a mock, what is tested is
- * which answer each combination of keys produces.
- */
+/** Verifies that only the current per-session Redis key is accepted. */
 @SuppressWarnings("unchecked")
 class RedisSessionRepositoryTest {
 
@@ -29,13 +24,12 @@ class RedisSessionRepositoryTest {
 
     private final ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
     private final ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-    private final RedisSessionRepository repository = new RedisSessionRepository(redis, true);
+    private final RedisSessionRepository repository = new RedisSessionRepository(redis);
 
     @BeforeEach
     void wire() {
         when(redis.opsForValue()).thenReturn(values);
         when(values.get("session:" + USER + ":" + SID)).thenReturn(Mono.empty());
-        when(values.get("session:" + USER)).thenReturn(Mono.empty());
     }
 
     @Test
@@ -48,19 +42,10 @@ class RedisSessionRepositoryTest {
     }
 
     @Test
-    void a_legacy_key_with_the_SAME_sid_is_Active() {
+    void a_user_only_legacy_key_is_ignored() {
         when(values.get("session:" + USER)).thenReturn(Mono.just(SID));
 
         StepVerifier.create(repository.findSession(USER, SID))
-                .assertNext(state -> assertThat(state).isEqualTo(new SessionState.Active(SID)))
-                .verifyComplete();
-    }
-
-    @Test
-    void disabled_fallback_rejects_legacy_session_without_a_second_read() {
-        when(values.get("session:" + USER)).thenReturn(Mono.just(SID));
-        RedisSessionRepository currentOnly = new RedisSessionRepository(redis, false);
-        StepVerifier.create(currentOnly.findSession(USER, SID))
                 .assertNext(state -> assertThat(state).isInstanceOf(SessionState.Absent.class))
                 .verifyComplete();
         verify(values, never()).get("session:" + USER);
@@ -75,11 +60,8 @@ class RedisSessionRepositoryTest {
     }
 
     @Test
-    void a_legacy_key_with_a_DIFFERENT_sid_is_Absent() {
-        // The legacy key holds the one session an old login left behind. A token
-        // from any other session must not ride on it.
-        when(values.get("session:" + USER)).thenReturn(Mono.just("another-sid"));
-
+    void a_different_per_session_key_is_Absent() {
+        when(values.get("session:" + USER + ":another-sid")).thenReturn(Mono.just("active"));
         StepVerifier.create(repository.findSession(USER, SID))
                 .assertNext(state -> assertThat(state).isInstanceOf(SessionState.Absent.class))
                 .verifyComplete();

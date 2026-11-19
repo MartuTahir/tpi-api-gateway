@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
+import ar.edu.utn.frc.tup.p4.apigateway.config.AllowlistRouteLocator;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.BulkheadProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.AssessmentTransportRoutes;
-import ar.edu.utn.frc.tup.p4.apigateway.constants.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.apigateway.routing.TeacherGitRoutes;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.loadbalancer.VariantLanes;
-import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemDetails;
+import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.resilience4j.bulkhead.Bulkhead;
@@ -19,7 +21,6 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -62,6 +63,9 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     /** Shared resilience settings (Retry-After on saturation). */
     private final ResilienceProperties resilience;
 
+    /** Writes the 503 rejection on saturation. */
+    private final ProblemWriter problems;
+
     // Without eviction every serviceId that ever receives traffic is an
     // eternal entry: as the allowlist grows, the map only grows. 10 min
     // without use or more than 1000 destinations (well above the real number)
@@ -80,11 +84,14 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
      *
      * @param bulkheadProperties per-destination bulkhead thresholds
      * @param resilienceProperties shared resilience settings
+     * @param problemWriter writer of the 503 problem response
      */
     public BulkheadFilter(BulkheadProperties bulkheadProperties,
-                          ResilienceProperties resilienceProperties) {
+                          ResilienceProperties resilienceProperties,
+                          ProblemWriter problemWriter) {
         this.props = bulkheadProperties;
         this.resilience = resilienceProperties;
+        this.problems = problemWriter;
     }
 
     /**
@@ -97,7 +104,7 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
      */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (isAssessmentTransport(exchange)) {
+        if (isSpecialTransport(exchange)) {
             return chain.filter(exchange);
         }
         if (!props.enabled()) {
@@ -113,29 +120,32 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
         }
         String destination = route.getUri().getHost().toLowerCase(Locale.ROOT);
         String bulkheadKey = bulkheadKey(route, destination);
+        int maxConcurrentCalls = maxConcurrentCallsFor(route, props);
 
         return chain.filter(exchange)
-                .transformDeferred(BulkheadOperator.of(bulkheadFor(bulkheadKey)))
+                .transformDeferred(BulkheadOperator.of(bulkheadFor(bulkheadKey, maxConcurrentCalls)))
                 // Same 503 + Retry-After as the breaker's fallback: for the
                 // client, "the destination cannot serve you now" is the same
                 // situation, whichever layer it comes from.
                 .onErrorResume(BulkheadFullException.class, e -> {
                     LOG.warn("BULKHEAD_FULL destination={} maxConcurrentCalls={}",
-                            bulkheadKey, props.maxConcurrentCalls());
-                    return ProblemDetails.withRetryAfter(exchange, HttpStatus.SERVICE_UNAVAILABLE,
-                            ErrorTypes.SERVICE_UNAVAILABLE, "Service unavailable",
+                            bulkheadKey, maxConcurrentCalls);
+                    return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
+                            "Service unavailable",
                             "The service '" + destination + "' is saturated. Retry in a few seconds.",
                             resilience.bulkheadRetryAfter());
                 });
     }
 
-    private boolean isAssessmentTransport(ServerWebExchange exchange) {
+    private boolean isSpecialTransport(ServerWebExchange exchange) {
         Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-        return route != null && route.getMetadata().containsKey(AssessmentTransportRoutes.METADATA_KEY);
+        return route != null && (route.getMetadata().containsKey(AssessmentTransportRoutes.METADATA_KEY)
+                || TeacherGitRoutes.GIT.equals(TeacherGitRoutes.profile(exchange)));
     }
 
     /**
-     * Returns the bulkhead key: destination, plus a lane suffix on the variant lane.
+     * Returns the bulkhead key: destination, plus a lane suffix on the variant
+     * or chat WebSocket lane.
      * @param route the resolved route
      * @param destination lower-case destination host
      * @return the bulkhead key of this route
@@ -146,14 +156,37 @@ public class BulkheadFilter implements GlobalFilter, Ordered {
     }
 
     /**
+     * Returns the concurrency limit of the route lane: the chat WebSocket lane
+     * has its own limit, every other route keeps the per-destination limit.
+     *
+     * @param route the resolved route
+     * @param props bulkhead thresholds from configuration
+     * @return the maximum concurrent calls for this route
+     */
+    static int maxConcurrentCallsFor(Route route, BulkheadProperties props) {
+        return isWebSocketLane(route) ? props.wsMaxConcurrentCalls() : props.maxConcurrentCalls();
+    }
+
+    /**
+     * Tells whether the route is the dedicated chat WebSocket lane.
+     *
+     * @param route the resolved route
+     * @return {@code true} when the route metadata marks the WebSocket lane
+     */
+    private static boolean isWebSocketLane(Route route) {
+        return AllowlistRouteLocator.WS_LANE.equals(route.getMetadata().get(VariantLanes.METADATA_KEY));
+    }
+
+    /**
      * Returns the bulkhead for the key, creating it on first use.
      *
      * @param bulkheadKey the routed destination lane
+     * @param maxConcurrentCalls the lane concurrency limit
      * @return the bulkhead for that key
      */
-    private Bulkhead bulkheadFor(String bulkheadKey) {
+    private Bulkhead bulkheadFor(String bulkheadKey, int maxConcurrentCalls) {
         return byDestination.get(bulkheadKey, id -> Bulkhead.of(id, BulkheadConfig.custom()
-                .maxConcurrentCalls(props.maxConcurrentCalls())
+                .maxConcurrentCalls(maxConcurrentCalls)
                 .maxWaitDuration(props.maxWait() == null ? Duration.ZERO : props.maxWait())
                 .build()));
     }

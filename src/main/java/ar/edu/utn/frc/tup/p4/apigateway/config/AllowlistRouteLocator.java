@@ -45,6 +45,27 @@ public class AllowlistRouteLocator {
     /** Isolated breaker for anonymous public asset downloads. */
     static final String USERS_ASSETS_BREAKER = "users-service-assets";
 
+    /** Destination that owns the chat WebSocket route. */
+    static final String NOTIFICATIONS_SERVICE = "notifications-service";
+
+    /** Suffix of the dedicated chat WebSocket route. */
+    static final String WS_ROUTE_SUFFIX = "-chat-ws";
+
+    /** Suffix of the dedicated chat WebSocket circuit-breaker name. */
+    static final String WS_BREAKER_SUFFIX = ".ws";
+
+    /** Bulkhead lane of the dedicated chat WebSocket route. */
+    public static final String WS_LANE = "ws";
+
+    /** Path after the service segment of the chat WebSocket. */
+    private static final String CHAT_WS_PATH = "/chat/ws";
+
+    /** Prefix of every route id this locator generates. */
+    private static final String ROUTE_ID_PREFIX = "allowlist-";
+
+    /** Load-balanced URI scheme, resolved against service discovery. */
+    private static final String LB_SCHEME = "lb://";
+
     /**
      * The variant lane must be evaluated BEFORE the stable route: both match
      * Path, and the first matching route wins, so a stable route would catch
@@ -56,6 +77,9 @@ public class AllowlistRouteLocator {
 
     /** Assets are evaluated before both the variant and stable users routes. */
     private static final int ASSETS_ROUTE_ORDER = -2;
+
+    /** The chat WebSocket wins over the assets, variant and stable routes. */
+    private static final int WS_ROUTE_ORDER = -3;
 
     /** Gateway routing and allowlist settings. */
     private final GatewayRoutingProperties props;
@@ -72,6 +96,9 @@ public class AllowlistRouteLocator {
     /** Whether the variant route lane is generated. */
     private final boolean variantsEnabled;
 
+    /** Whether the dedicated chat WebSocket route is generated. */
+    private final boolean wsRouteEnabled;
+
     /** Services that never get a variant lane. */
     private final Set<String> excludedServices;
 
@@ -83,7 +110,7 @@ public class AllowlistRouteLocator {
      */
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties) {
         this(routingProperties, new VariantProperties(false), ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
-                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT, false);
     }
 
     /**
@@ -94,7 +121,7 @@ public class AllowlistRouteLocator {
      */
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties) {
         this(routingProperties, variantProperties, ResilienceProperties.DEFAULT_TIME_LIMITER_TIMEOUT,
-                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT);
+                ResilienceProperties.DEFAULT_ASSETS_TIMEOUT, false);
     }
 
     /**
@@ -108,16 +135,17 @@ public class AllowlistRouteLocator {
     public AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
                                  ResilienceProperties resilienceProperties) {
         this(routingProperties, variantProperties, resilienceProperties.timeLimiterTimeout(),
-                resilienceProperties.assetsTimeout());
+                resilienceProperties.assetsTimeout(), resilienceProperties.wsRouteEnabled());
     }
 
     private AllowlistRouteLocator(GatewayRoutingProperties routingProperties, VariantProperties variantProperties,
-                                  Duration defaultTimeoutValue, Duration assetsTimeoutValue) {
+                                  Duration defaultTimeoutValue, Duration assetsTimeoutValue, boolean wsEnabled) {
         this.props = routingProperties;
         this.defaultTimeout = defaultTimeoutValue;
         this.assetsTimeout = assetsTimeoutValue;
         this.laneTimeout = variantProperties.laneTimeout();
         this.variantsEnabled = variantProperties.enabled();
+        this.wsRouteEnabled = wsEnabled;
         this.excludedServices = Set.copyOf(variantProperties.excludedServices());
     }
 
@@ -138,20 +166,25 @@ public class AllowlistRouteLocator {
     }
 
     /**
-     * Returns the definitions for one service: the variant lane first (when
-     * enabled) and then the stable route.
+     * Returns the definitions for one service: the chat WebSocket first (when
+     * enabled), then the variant lane (when enabled) and then the stable route.
      *
      * @param serviceId discovery identifier of the destination service
      * @return the route definitions for that service
      */
     private Stream<RouteDefinition> routesFor(String serviceId) {
         RouteDefinition stable = routeFor(serviceId);
+        Stream<RouteDefinition> routes;
         if (!variantsEnabled || excludedServices.contains(serviceId)) {
-            return isUsersService(serviceId) ? Stream.of(assetsRouteFor(serviceId), stable) : Stream.of(stable);
+            routes = isUsersService(serviceId) ? Stream.of(assetsRouteFor(serviceId), stable) : Stream.of(stable);
+        } else {
+            routes = isUsersService(serviceId)
+                    ? Stream.of(assetsRouteFor(serviceId), variantRouteFor(serviceId), stable)
+                    : Stream.of(variantRouteFor(serviceId), stable);
         }
-        return isUsersService(serviceId)
-                ? Stream.of(assetsRouteFor(serviceId), variantRouteFor(serviceId), stable)
-                : Stream.of(variantRouteFor(serviceId), stable);
+        return wsRouteEnabled && isNotificationsService(serviceId)
+                ? Stream.concat(Stream.of(webSocketRouteFor(serviceId)), routes)
+                : routes;
     }
 
     /**
@@ -165,8 +198,8 @@ public class AllowlistRouteLocator {
     @SuppressWarnings("PMD.UnusedPrivateMethod")
     private RouteDefinition routeFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId);
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setPredicates(List.of(pathPredicate(serviceId)));
         def.setFilters(isUsersService(serviceId)
                 ? List.of(circuitBreakerFor(serviceId, true), routeTimeout(defaultTimeout))
@@ -184,8 +217,8 @@ public class AllowlistRouteLocator {
      */
     private RouteDefinition assetsRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId + "-public-assets");
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId + "-public-assets");
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setOrder(ASSETS_ROUTE_ORDER);
         def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
                 + props.serviceIdToPathSegment(serviceId) + "/public/assets/**")));
@@ -193,8 +226,35 @@ public class AllowlistRouteLocator {
         return def;
     }
 
+    /**
+     * Dedicated long-lived chat WebSocket route, ordered before every other
+     * notifications route. It keeps every global filter (session, identity,
+     * rate limit) and carries its own breaker and bulkhead lane.
+     *
+     * @param serviceId discovery identifier of the destination service
+     * @return route definition for the chat WebSocket
+     */
+    private RouteDefinition webSocketRouteFor(String serviceId) {
+        RouteDefinition def = new RouteDefinition();
+        def.setId(ROUTE_ID_PREFIX + serviceId + WS_ROUTE_SUFFIX);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
+        def.setOrder(WS_ROUTE_ORDER);
+        def.setPredicates(List.of(new PredicateDefinition("Path=" + props.pathPrefix() + "/"
+                + props.serviceIdToPathSegment(serviceId) + CHAT_WS_PATH)));
+        def.setFilters(List.of(circuitBreakerFor(serviceId + WS_BREAKER_SUFFIX, true)));
+        // The bulkhead reads the lane from the route metadata and appends it to
+        // the destination key: sockets get notifications-service.ws, not the
+        // notifications-service permits that the REST routes use.
+        def.setMetadata(Map.of(VariantLanes.METADATA_KEY, WS_LANE));
+        return def;
+    }
+
     private boolean isUsersService(String serviceId) {
         return USERS_SERVICE_BREAKER.equals(serviceId);
+    }
+
+    private boolean isNotificationsService(String serviceId) {
+        return NOTIFICATIONS_SERVICE.equals(serviceId);
     }
 
     private FilterDefinition routeTimeout(Duration timeout) {
@@ -212,8 +272,8 @@ public class AllowlistRouteLocator {
      */
     private RouteDefinition variantRouteFor(String serviceId) {
         RouteDefinition def = new RouteDefinition();
-        def.setId("allowlist-" + serviceId + VARIANT_ROUTE_SUFFIX);
-        def.setUri(URI.create("lb://" + serviceId));
+        def.setId(ROUTE_ID_PREFIX + serviceId + VARIANT_ROUTE_SUFFIX);
+        def.setUri(URI.create(LB_SCHEME + serviceId));
         def.setOrder(VARIANT_ROUTE_ORDER);
         def.setPredicates(List.of(pathPredicate(serviceId), variantLanePredicate(serviceId)));
         def.setFilters(List.of(circuitBreakerFor(serviceId + VARIANT_BREAKER_SUFFIX, false),

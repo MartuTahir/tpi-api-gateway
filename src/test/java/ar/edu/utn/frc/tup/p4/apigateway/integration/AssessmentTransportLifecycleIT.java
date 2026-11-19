@@ -139,6 +139,8 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
     void git_permit_returns_when_the_client_cancels_the_stream() throws Exception {
         CountDownLatch firstChunkWritten = new CountDownLatch(1);
         CountDownLatch finishBody = new CountDownLatch(1);
+        CountDownLatch lifecycleTerminated = new CountDownLatch(1);
+        TRANSPORT_TERMINAL.set(lifecycleTerminated);
         RESPONSE_PLAN.set(exchange -> {
             if (UPSTREAM_REQUESTS.get() > 1) {
                 sendOk(exchange);
@@ -152,10 +154,12 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
             assertThat(firstChunkWritten.await(10, TimeUnit.SECONDS)).isTrue();
             assertThat(capture.firstBuffer.await(10, TimeUnit.SECONDS)).isTrue();
             capture.cancel();
+            assertThat(lifecycleTerminated.await(10, TimeUnit.SECONDS)).isTrue();
             assertGitRequestSucceeds();
             assertThat(UPSTREAM_REQUESTS).hasValue(2);
         } finally {
             finishBody.countDown();
+            TRANSPORT_TERMINAL.set(null);
         }
     }
 
@@ -163,6 +167,7 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
     void git_permit_returns_after_an_upstream_body_error() throws Exception {
         CountDownLatch firstChunkWritten = new CountDownLatch(1);
         CountDownLatch lifecycleTerminated = new CountDownLatch(1);
+        CountDownLatch failBody = new CountDownLatch(1);
         TRANSPORT_TERMINAL.set(lifecycleTerminated);
         RESPONSE_PLAN.set(exchange -> {
             if (UPSTREAM_REQUESTS.get() > 1) {
@@ -175,6 +180,7 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
                 body.write("partial".getBytes(StandardCharsets.UTF_8));
                 body.flush();
                 firstChunkWritten.countDown();
+                await(failBody);
             }
         });
 
@@ -182,10 +188,12 @@ class AssessmentTransportLifecycleIT extends AbstractGatewayTest {
         try {
             assertThat(firstChunkWritten.await(10, TimeUnit.SECONDS)).isTrue();
             assertThat(capture.firstBuffer.await(10, TimeUnit.SECONDS)).isTrue();
+            failBody.countDown();
             assertThat(lifecycleTerminated.await(10, TimeUnit.SECONDS)).isTrue();
             assertGitRequestSucceeds();
             assertThat(UPSTREAM_REQUESTS).hasValue(2);
         } finally {
+            failBody.countDown();
             capture.cancel();
             TRANSPORT_TERMINAL.set(null);
         }

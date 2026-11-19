@@ -26,6 +26,19 @@ spring:
     gateway:
       server:
         webflux:
+          # Upstream connection pool. Without these limits a pooled keep-alive
+          # connection lives until something closes it, and an upstream (or a
+          # NAT / tailscale hop in between) closes idle connections silently:
+          # the next request that reuses one fails with PrematureCloseException
+          # and the per-destination breaker counts it as a failure. The idle
+          # time must stay BELOW the upstream keep-alive / NAT idle timeout so
+          # the gateway drops the connection first; the background eviction
+          # makes that happen even with no traffic.
+          httpclient:
+            pool:
+              max-idle-time: ${GATEWAY_POOL_MAX_IDLE_TIME:20s}
+              max-life-time: ${GATEWAY_POOL_MAX_LIFE_TIME:5m}
+              eviction-interval: ${GATEWAY_POOL_EVICTION_INTERVAL:10s}
           # DEC-42 - these are default filters, so EVERY route the locator
           # generates gets them, including those of services added later.
           #
@@ -61,6 +74,14 @@ spring:
               args:
                 retries: 1
                 methods: GET
+                # Every 5xx except 503. On the stable lane the breaker converts 500/502/503/504 into
+                # a fallback 503 that commits the response, so a Retry that reacts to that 503 can
+                # never re-issue the call: it only fails on resetting the committed response
+                # (UNEXPECTED_ERROR in the logs, 500 in the access log while the client got the
+                # fallback). A 503 is therefore not a trigger; the variant lane (no status
+                # conversion) still retries a backend 500/501/502/504.
+                series: ""
+                statuses: INTERNAL_SERVER_ERROR, NOT_IMPLEMENTED, BAD_GATEWAY, GATEWAY_TIMEOUT
                 backoff:
                   firstBackoff: 50ms
                   maxBackoff: 500ms
@@ -122,6 +143,35 @@ spring:
           max-idle:   8
           min-idle:   2
 
+# Per-destination time limit. The breaker factory looks up a named time-limiter
+# config with the breaker id (the serviceId) before the ResilienceConfig default,
+# so an entry here overrides GATEWAY_TIMEOUT for that destination only.
+# course-service: activating a cohort publishes COURSE_COHORT_ACTIVATED and the
+# invitation batch inside the request and takes ~3 s, so the 3 s default
+# answered 503 to an activation that had succeeded. Falls back to GATEWAY_TIMEOUT
+# when that is set (25 s in production), 10 s otherwise.
+resilience4j:
+  timelimiter:
+    configs:
+      course-service:
+        timeout-duration: ${GATEWAY_COURSE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # practical-challenge-service: saving a challenge template commits to the
+      # Git provider inside the request and takes ~9 s, so the 3 s default
+      # answered 503 to a save that had succeeded and the editor then hit 409.
+      # It does NOT inherit GATEWAY_TIMEOUT: production sets that to 25 s, which cut
+      # template/sync calls that take ~25 s and completed with 200 upstream. 28 s
+      # stays below nginx's 30 s read timeout.
+      practical-challenge-service:
+        timeout-duration: ${GATEWAY_PRACTICAL_TIMEOUT:28s}
+      # Theoretical checks permissions through Users and may also check course
+      # membership, so the inherited 3 s limit can cut a successful response.
+      theoretical-challenge-service:
+        timeout-duration: ${GATEWAY_THEORETICAL_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+      # Engine's first request can fetch its service token and Roadmap data
+      # before responding; allow that cold path to finish.
+      engine-challenge-service:
+        timeout-duration: ${GATEWAY_ENGINE_TIMEOUT:${GATEWAY_TIMEOUT:10s}}
+
 gateway:
   jwt:
     expected-issuer: users-service      # DEC-07 - always validated (DEC-44)
@@ -140,6 +190,10 @@ gateway:
   session-cache:                        # DEC-25
     ttl: 3s
     max-size: 10000
+
+  organization-state-cache:
+    ttl: ${GATEWAY_ORGANIZATION_STATE_CACHE_TTL:3s}
+    max-size: ${GATEWAY_ORGANIZATION_STATE_CACHE_MAX_SIZE:10000}
 
   assessment:
     read-timeout: ${GATEWAY_ASSESSMENT_READ_TIMEOUT:2s}
@@ -161,11 +215,100 @@ gateway:
     allowlist: ${GATEWAY_ALLOWLIST:users-service}
     service-id-suffix: "-service"
     path-prefix: "/api"
+    # Organization-context classes for routed API paths. Each declaration has
+    # a method and path; '*' as method matches every HTTP verb. PUBLIC continues
+    # to use PublicRouteMatcher's existing public-route convention.
+    organization-route-classes:
+      platform:
+        - method: '*'
+          path: /api/users/platform/**
+        - method: '*'
+          path: /api/notifications/admin/**
+        - method: '*'
+          path: /api/llm/admin/**
+        # Help manuals are global platform content; the help chat stays tenant.
+        - method: '*'
+          path: /api/llm/v1/help/manuals
+        - method: '*'
+          path: /api/llm/v1/help/manuals/**
+        - method: '*'
+          path: /api/backoffice/audit/**
+        # Platform export of one organization's period report. Scoped to these
+        # three routes on purpose: /api/backoffice/reports/exports/** stays tenant.
+        - method: POST
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports
+        - method: GET
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports/{jobId}
+        - method: GET
+          path: /api/backoffice/platform/organizations/{organizationId}/summary-exports/{jobId}/download
+        - method: '*'
+          path: /api/users/me
+        - method: '*'
+          path: /api/users/me/**
+        - method: '*'
+          path: /api/users/auth/**
+        - method: '*'
+          path: /api/users/permissions/catalogue
+        - method: '*'
+          path: /api/users/packs
+        - method: '*'
+          path: /api/users/packs/**
+        - method: '*'
+          path: /api/users/access/**
+        - method: '*'
+          path: /api/users/admin/legal/**
+      service-internal:
+        # Internal service-to-service routes. Only a client-credentials service
+        # token with a signed organization may pass; person and assessment
+        # tokens are rejected at the gateway.
+        - method: '*'
+          path: /api/llm/internal/**
+      service-orgless:
+        - method: '*'
+          path: /api/users/internal/authz/**
+        - method: GET
+          path: /api/users/actuator/health
+        - method: GET
+          path: /api/users/actuator/health/**
+        - method: GET
+          path: /api/users/actuator/prometheus
+        # Assessment tokens and service clients have no tenant context.
+        - method: '*'
+          path: /api/practical-challenge/assessment/**
+        # Global parameter reads do not have tenant context. Writes remain tenant-scoped.
+        - method: GET
+          path: /api/backoffice/parameters
+        - method: GET
+          path: /api/backoffice/parameters/{key}
+        - method: GET
+          path: /api/backoffice/parameters/definitions
+        - method: GET
+          path: /api/backoffice/parameters/definitions/{key}
+        - method: GET
+          path: /api/backoffice/parameters/capabilities
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults/{key}
+        # Sandbox SQL capability is global state that Practical probes without a tenant.
+        - method: GET
+          path: /api/sandbox/sql/operations/capability
+      service-tenant:
+        # The effective course-defaults read is organization-scoped even though
+        # it shares a path shape with the global course-default key endpoint.
+        - method: GET
+          path: /api/backoffice/parameters/course-defaults/effective
+        # Every routed API path is tenant-scoped unless a more specific class matches.
+        - method: '*'
+          path: /api/*/**
 
   identity:
     reserved-headers:
       - X-Principal-Type
       - X-User-Id
+      - X-Organization-Id
+      - X-Delegated-User
+      - on_behalf_of
       - X-Service-Id
       - X-User-Roles
       - X-Session-Id
@@ -177,13 +320,27 @@ gateway:
   # exempt belongs to users-service: if a new micro brings its own onboarding,
   # its prefix is added here (comma-separated through env) instead of touching
   # code.
-  # Migration only: disable one access-token TTL after users 2.1.0 deployment.
-  session:
-    legacy-fallback:
-      enabled: ${GATEWAY_SESSION_LEGACY_FALLBACK_ENABLED:true}
-
   account-gate:
     exempt-prefixes: ${GATEWAY_ACCOUNT_EXEMPT:/api/users/**}
+
+  # D-O2 - coarse route-level service matrix, keyed by organization UUID only.
+  # Organizations without an explicit entry use this bounded default; compose
+  # can still override individual organizations by UUID.
+  organizations:
+    default-enabled-services:
+      - users
+      - notifications
+      - course
+      - llm
+      - theoretical-challenge
+      - accounting
+      - sandbox
+      - practical-challenge
+      - engine-challenge
+      - roadmap
+      - backoffice
+      - market
+      - community
 
   # DEC-42 - maximum concurrency per destination. See BulkheadFilter: the
   # breaker measures failures and the bulkhead measures occupancy, and a slow
@@ -193,9 +350,17 @@ gateway:
   bulkhead:
     enabled: ${BULKHEAD_ENABLED:true}
     max-concurrent-calls: ${BULKHEAD_MAX_CONCURRENT:64}
+    # Dedicated lane for the chat WebSocket: sockets live for hours, so they
+    # must not hold the per-destination permits that the REST calls need.
+    ws-max-concurrent-calls: ${GATEWAY_WS_MAX_CONCURRENT:200}
     # 0 = reject on the spot. Queueing for a permit is exactly what the bulkhead
     # exists to avoid: the waiting request still occupies memory and a connection.
     max-wait: 0ms
+
+  # Retry of a GET/HEAD whose pooled upstream connection was already dead
+  # (PrematureCloseException). See StaleConnectionRetryFilter.
+  upstream-retry:
+    enabled: ${GATEWAY_UPSTREAM_RETRY_ENABLED:true}
 
   # Resilience thresholds live in CONFIG, not in code. Calibrating means
   # changing env and recreating the gateway, not a PR with a rebuild.
@@ -206,6 +371,12 @@ gateway:
     breaker-half-open-calls: ${GATEWAY_BREAKER_HALF_OPEN:3}
     time-limiter-timeout: ${GATEWAY_TIMEOUT:3s}
     assets-timeout: ${GATEWAY_ASSETS_TIMEOUT:30s}
+    # Dedicated chat WebSocket route (issue #75). Off by default: with the flag
+    # off the generated routes, breakers and bulkhead keys are unchanged. A
+    # WebSocket's publisher completes only when the socket closes, so the
+    # default 3 s time limiter would cut every chat connection.
+    ws-route-enabled: ${GATEWAY_WS_ROUTE_ENABLED:false}
+    ws-timeout: ${GATEWAY_WS_TIMEOUT:1h}
     bulkhead-retry-after: ${GATEWAY_BULKHEAD_RETRY_AFTER:5s}
     fallback-retry-after: ${GATEWAY_FALLBACK_RETRY_AFTER:10s}
 
@@ -291,6 +462,25 @@ gateway:
         key: IP
         capacity: ${RATE_LIMIT_INVITATIONS_RELAXED_CAPACITY:30}
         refill-per-minute: ${RATE_LIMIT_INVITATIONS_RELAXED_REFILL:30}
+      # Attendance QR scan. The route is already public by the /api/{service}/public/** convention,
+      # so it needs no allow rule; what it does need is a per-IP cap, because it is anonymous and a
+      # whole classroom scans from the same campus network within a few seconds. Only the claim
+      # endpoint is limited, so other public attendance endpoints do not drain its budget. The
+      # capacity covers the largest expected class. The key is the IP on purpose: the class shares
+      # the campus network, and a student rejected here scans over mobile data instead, which
+      # raises an alert for the professor but never blocks the attendance. The QR token rotates
+      # every few seconds, so this cap only keeps the anonymous endpoint from being flooded.
+      # Order of magnitude, not calibrated.
+      - path: /api/course/public/attendance/claims
+        key: IP
+        capacity: ${RATE_LIMIT_ATTENDANCE_SCAN_CAPACITY:600}
+        refill-per-minute: ${RATE_LIMIT_ATTENDANCE_SCAN_REFILL:300}
+      # Notifications validates its own provider token; this public webhook
+      # also gets a per-IP flood limit at the Gateway.
+      - path: /api/notifications/mailing/bounces
+        key: IP
+        capacity: ${RATE_LIMIT_MAIL_BOUNCE_CAPACITY:600}
+        refill-per-minute: ${RATE_LIMIT_MAIL_BOUNCE_REFILL:600}
     # DEC-24 - where the real IP for the per-IP bucket comes from.
     #
     # With the reverse proxy in front this can NO LONGER be left empty: if the
