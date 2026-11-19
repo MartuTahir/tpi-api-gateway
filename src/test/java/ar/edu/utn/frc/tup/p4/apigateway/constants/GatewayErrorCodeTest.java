@@ -179,5 +179,10 @@ class GatewayErrorCodeTest {
         assertThat(ErrorTypes.AGENT_REVOKED.toString()).isEqualTo("https://tpi.utn.frc/errors/agent-revoked");
         assertThat(GatewayErrorCode.fromType(ErrorTypes.AGENT_REVOKED, HttpStatus.UNAUTHORIZED))
                 .isEqualTo(GatewayErrorCode.GATEWAY_AGENT_REVOKED);
+        assertThat(GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(ErrorTypes.AGENT_TOKEN_EXPIRED.toString())
+                .isEqualTo("https://tpi.utn.frc/errors/agent-token-expired");
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.AGENT_TOKEN_EXPIRED, HttpStatus.UNAUTHORIZED))
+                .isEqualTo(GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED);
     }
 }

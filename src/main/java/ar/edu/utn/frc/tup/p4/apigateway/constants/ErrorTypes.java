@@ -27,6 +27,9 @@ public final class ErrorTypes {
     /** The agent personal access token behind the JWT is no longer active. */
     public static final URI AGENT_REVOKED = URI.create(BASE + "agent-revoked");
 
+    /** The agent JWT is past its expiry: the client must exchange its token again. */
+    public static final URI AGENT_TOKEN_EXPIRED = URI.create(BASE + "agent-token-expired");
+
     /** The aud claim does not match the destination service. */
     public static final URI INVALID_AUDIENCE = URI.create(BASE + "invalid-audience");
 

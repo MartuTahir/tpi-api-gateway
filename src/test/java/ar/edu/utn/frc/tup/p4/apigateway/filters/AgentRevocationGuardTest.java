@@ -20,6 +20,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -80,6 +81,22 @@ class AgentRevocationGuardTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(exchange.getResponse().getBodyAsString().block())
                 .contains("/agent-revoked").contains("\"code\":\"GATEWAY_AGENT_REVOKED\"");
+        assertThat(calls).hasValue(0);
+    }
+
+    @Test
+    void an_absent_key_on_a_jwt_past_its_exp_is_401_agent_token_expired() {
+        MockServerWebExchange exchange = privateExchange(Channel.HEADER);
+        AtomicInteger calls = new AtomicInteger();
+        Jwt expired = AgentJwts.custom("agent.read", b -> b.issuedAt(Instant.now().minusSeconds(630))
+                .expiresAt(Instant.now().minusSeconds(30)));
+
+        run(guard(id -> Mono.just(new AgentState.Absent()), Duration.ofSeconds(2)), exchange, expired, calls)
+                .block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(exchange.getResponse().getBodyAsString().block())
+                .contains("/agent-token-expired").contains("\"code\":\"GATEWAY_AGENT_TOKEN_EXPIRED\"");
         assertThat(calls).hasValue(0);
     }
 

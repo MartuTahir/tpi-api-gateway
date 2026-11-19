@@ -20,6 +20,7 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -76,30 +77,38 @@ public class AgentRevocationGuard implements WebFilter, Ordered {
                 .filter(Jwt.class::isInstance)
                 .map(Jwt.class::cast)
                 .filter(jwt -> PrincipalType.AGENT.matches(jwt.getClaimAsString("type")))
-                .map(jwt -> AgentTokenShapeValidator.validate(jwt,
-                        exchange.getAttribute(CookieOrHeaderBearerConverter.ATTR_CHANNEL)))
+                .map(jwt -> new Checked(jwt.getExpiresAt(), AgentTokenShapeValidator.validate(jwt,
+                        exchange.getAttribute(CookieOrHeaderBearerConverter.ATTR_CHANNEL))))
                 .map(Optional::of)
                 .defaultIfEmpty(Optional.empty())
                 .flatMap(maybe -> {
                     if (maybe.isEmpty()) {
                         return chain.filter(exchange);
                     }
-                    AgentTokenShapeValidator.Result result = maybe.get();
+                    Checked checked = maybe.get();
+                    AgentTokenShapeValidator.Result result = checked.result();
                     if (!result.valid()) {
                         LOG.warn("JWT_REJECTED reason={} type=agent", result.reason());
                         return problems.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
                                 "No autenticado", "El token del agente no es válido.");
                     }
                     return validator.verify(result.claims().patId())
-                            .flatMap(decision -> handleDecision(exchange, chain, decision));
+                            .flatMap(decision -> handleDecision(exchange, chain, decision, checked.expiry()));
                 });
     }
 
     private Mono<Void> handleDecision(ServerWebExchange exchange, WebFilterChain chain,
-                                      AgentValidator.Decision decision) {
+                                      AgentValidator.Decision decision, Instant expiry) {
         return switch (decision) {
             case ACTIVE -> chain.filter(exchange);
             case REVOKED -> {
+                if (expiry != null && !expiry.isAfter(Instant.now())) {
+                    // The Redis key lives exactly until exp, so a missing key on a token
+                    // inside the decoder's clock skew is an expiry, not a revocation.
+                    LOG.info("AGENT_REJECTED reason=jwt-expired");
+                    yield problems.write(exchange, GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED,
+                            "Token de agente vencido", "El token de agente venció; canjeá el PAT otra vez.");
+                }
                 LOG.info("AGENT_REJECTED reason=pat-key-absent");
                 yield problems.write(exchange, GatewayErrorCode.GATEWAY_AGENT_REVOKED,
                         "Token de agente revocado", "El token de agente ya no está activo.");
@@ -121,5 +130,14 @@ public class AgentRevocationGuard implements WebFilter, Ordered {
     @Override
     public int getOrder() {
         return ORDER;
+    }
+
+    /**
+     * A decoded agent JWT with the outcome of its shape check.
+     *
+     * @param expiry the {@code exp} claim of the JWT, or {@code null}
+     * @param result shape validation outcome
+     */
+    private record Checked(Instant expiry, AgentTokenShapeValidator.Result result) {
     }
 }

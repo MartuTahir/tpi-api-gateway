@@ -64,6 +64,9 @@ public enum GatewayErrorCode {
     /** The agent personal access token has no active revocation key. */
     GATEWAY_AGENT_REVOKED(ErrorTypes.AGENT_REVOKED, HttpStatus.UNAUTHORIZED),
 
+    /** The agent JWT is past its expiry. */
+    GATEWAY_AGENT_TOKEN_EXPIRED(ErrorTypes.AGENT_TOKEN_EXPIRED, HttpStatus.UNAUTHORIZED),
+
     /** The aud claim does not match the destination service. */
     GATEWAY_INVALID_AUDIENCE(ErrorTypes.INVALID_AUDIENCE, HttpStatus.FORBIDDEN),
 

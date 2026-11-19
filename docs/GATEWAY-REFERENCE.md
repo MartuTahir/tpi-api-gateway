@@ -489,6 +489,7 @@ are single words and keep their spec names.
 | `session-closed` | 401 | `SessionGuard` / `OrganizationServiceGuard` | No session in Redis for that `sid`, or the token belongs to a suspended organization. |
 | `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
 | `agent-revoked` | 401 | `AgentRevocationGuard` | The `agent:<pat_id>` key is absent; the agent token was revoked or expired. A Redis failure is 503 (fail closed). |
+| `agent-token-expired` | 401 | Security entry point / `AgentRevocationGuard` | The agent JWT is past its `exp` (10 min lifetime): the client must exchange its PAT again. Distinct from `agent-revoked`, which means the PAT itself is no longer active. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
@@ -997,7 +998,7 @@ Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
 
 | Step | Order | Behaviour |
 |---|---|---|
-| `AgentRevocationGuard` (WebFilter) | 5 | Reads `agent:<pat_id>` uncached; absent is 401 `agent-revoked`, Redis failure or timeout is 503 with `Retry-After`. Skips public routes. |
+| `AgentRevocationGuard` (WebFilter) | 5 | Reads `agent:<pat_id>` uncached; absent is 401 `agent-revoked` (or `agent-token-expired` when the JWT is already past `exp`), Redis failure or timeout is 503 with `Retry-After`. Skips public routes. |
 | `PrivateRouteGuard` | 40 | Shape validation (`AgentTokenShapeValidator`). |
 | `AccountStateGuard` | 50 | `est`/`pwd`/`onb`, with no exempt prefixes for agents. |
 | `ServiceAudienceFilter` | 60 | `aud` must be exactly `api-gateway`. |

@@ -73,6 +73,21 @@ class AgentPrincipalIT extends AbstractGatewayTest {
     }
 
     @Test
+    void an_agent_jwt_past_its_exp_is_401_agent_token_expired_even_beyond_the_clock_skew()
+            throws InterruptedException {
+        seedPat();
+        String longGone = TokenFactory.agent(professor, organization, patId, "agent.read",
+                b -> b.issueTime(java.util.Date.from(java.time.Instant.now().minusSeconds(900)))
+                        .expirationTime(java.util.Date.from(java.time.Instant.now().minusSeconds(300))));
+
+        client.get().uri(PATH).header("Authorization", "Bearer " + longGone)
+                .exchange().expectStatus().isUnauthorized()
+                .expectBody().jsonPath("$.code").isEqualTo("GATEWAY_AGENT_TOKEN_EXPIRED");
+
+        assertNoDestinationRequest();
+    }
+
+    @Test
     void revoking_takes_effect_on_the_very_next_request() throws InterruptedException {
         seedPat();
         String bearer = "Bearer " + token("agent.read");
