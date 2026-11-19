@@ -672,6 +672,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 |---|---|---|
 | `BULKHEAD_ENABLED` | `gateway.bulkhead.enabled` | `true` |
 | `BULKHEAD_MAX_CONCURRENT` | `gateway.bulkhead.max-concurrent-calls` | `64` per destination |
+| — | `spring.cloud.circuitbreaker.bulkhead.resilience4j.enabled` | `false`: the circuit-breaker starter has its own hidden bulkhead (25 concurrent calls per breaker, counted as breaker failures); `BULKHEAD_MAX_CONCURRENT` is the only concurrency limit |
 | — | `gateway.bulkhead.max-wait` | `0ms` (reject immediately) |
 | `GATEWAY_BREAKER_WINDOW` | sliding window size | `20` |
 | `GATEWAY_BREAKER_THRESHOLD` | failure rate % | `50` |

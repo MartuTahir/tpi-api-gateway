@@ -29,6 +29,16 @@ spring:
           jwk-set-uri: ${JWKS_URI}
 
   cloud:
+    # The circuit-breaker starter ships its own Resilience4j bulkhead with the library
+    # default of 25 concurrent calls per breaker. It sits INSIDE the breaker, answers a
+    # burst of 25+ calls to a healthy service with the fallback 503 and counts each
+    # rejection as a breaker failure, so the breaker then opens for 10 s. Concurrency is
+    # limited by gateway.bulkhead (BulkheadFilter, 64 per destination), the intended and
+    # configurable bulkhead; the hidden one must stay off.
+    circuitbreaker:
+      bulkhead:
+        resilience4j:
+          enabled: false
     gateway:
       server:
         webflux:
