@@ -61,6 +61,7 @@ class AgentRouteInventoryTest {
             "POST /api/course/course-cohorts",
             "POST /api/course/course-cohorts/{courseCohortId}/sections",
             "POST /api/course/course-cohorts/{courseCohortId}/contents",
+            "POST /api/course/course-imports",
             "PUT /api/theoretical-challenge/courses/{cohortId}/quiz-draft",
             "POST /api/theoretical-challenge/items",
             "POST /api/theoretical-challenge/contents",
@@ -123,14 +124,14 @@ class AgentRouteInventoryTest {
                 .isSubsetOf(allowedInManifest);
         assertThat(allowedInManifest).as("manifest rows marked allow that the allowlist lacks")
                 .isSubsetOf(inFile);
-        assertThat(inFile).hasSize(40);
+        assertThat(inFile).hasSize(43);
     }
 
     @Test
     void the_v1_shape_holds_reads_are_read_scoped_and_writes_stay_in_draft() {
         Map<String, Long> perSegment = ROUTES.stream()
                 .collect(Collectors.groupingBy(r -> segmentOf(r.path()), Collectors.counting()));
-        assertThat(perSegment).containsOnly(Map.entry("course", 13L), Map.entry("theoretical-challenge", 10L),
+        assertThat(perSegment).containsOnly(Map.entry("course", 16L), Map.entry("theoretical-challenge", 10L),
                 Map.entry("engine-challenge", 7L), Map.entry("practical-challenge", 10L));
         Set<String> writes = ROUTES.stream().filter(r -> !"GET".equals(r.method()))
                 .map(r -> r.method() + " " + r.path()).collect(Collectors.toSet());

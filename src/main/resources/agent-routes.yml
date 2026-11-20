@@ -58,6 +58,18 @@ gateway:
       - method: POST
         path: /api/course/course-cohorts/{courseCohortId}/contents
         scope: agent.draft
+      # Canonical course import. The course service validates the raw body for agents
+      # (draft-safe) before queueing it; PUT steps and POST complete stay denied.
+      - method: GET
+        path: /api/course/course-imports
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-imports/{importId}
+        scope: agent.read
+      - method: POST
+        path: /api/course/course-imports
+        scope: agent.draft
+        max-body-bytes: 1048576
       # theoretical-challenge (quiz-draft lives here, not in course)
       - method: GET
         path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft

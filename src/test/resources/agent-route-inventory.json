@@ -334,11 +334,36 @@
    "reason": "repository"
   },
   {
+   "method": "GET",
+   "path": "/api/course/course-imports",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-imports/{importId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
    "method": "POST",
    "path": "/api/course/course-imports",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/course/course-imports/x1/steps/x1",
    "scope": null,
    "decision": "deny",
-   "reason": "course import"
+   "reason": "course import step (client owned, publishes)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-imports/x1/complete",
+   "scope": null,
+   "decision": "deny",
+   "reason": "course import completion"
   },
   {
    "method": "PATCH",
