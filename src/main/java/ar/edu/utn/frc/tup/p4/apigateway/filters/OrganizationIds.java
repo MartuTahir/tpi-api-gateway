@@ -4,7 +4,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /** Shared definition of a valid organization id. */
-final class OrganizationIds {
+public final class OrganizationIds {
 
     private OrganizationIds() {
     }
@@ -15,7 +15,7 @@ final class OrganizationIds {
      * @param value claim or parameter value
      * @return lowercase 8-4-4-4-12 form, or null when invalid
      */
-    static String canonical(Object value) {
+    public static String canonical(Object value) {
         if (!(value instanceof String text) || !text.equals(text.trim())) {
             return null;
         }

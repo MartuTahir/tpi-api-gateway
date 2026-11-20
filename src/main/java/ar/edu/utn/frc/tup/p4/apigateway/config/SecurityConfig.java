@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.config;
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.JwtProperties;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.PublicRouteMatcher;
 import ar.edu.utn.frc.tup.p4.apigateway.routing.TeacherGitRouteMatcher;
+import ar.edu.utn.frc.tup.p4.apigateway.security.AgentAwareTimestampValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.IssuerValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
@@ -16,7 +17,6 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -54,7 +54,7 @@ public class SecurityConfig {
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,
             JwtProperties props) {
         var validators = List.<OAuth2TokenValidator<Jwt>>of(
-                new JwtTimestampValidator(),
+                new AgentAwareTimestampValidator(),
                 new IssuerValidator(props.expectedIssuer()));
 
         NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder

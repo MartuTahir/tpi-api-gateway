@@ -27,6 +27,10 @@ public final class IdentityHeaders {
     public static final String ATTEMPT_ID = "X-Attempt-Id";
     /** Header carrying the assessment scopes. */
     public static final String ASSESSMENT_SCOPES = "X-Assessment-Scopes";
+    /** Header carrying the client id of the agent that acts for the person. */
+    public static final String AGENT_CLIENT_ID = "X-Agent-Client-Id";
+    /** Header carrying the agent scopes granted by the signed token. */
+    public static final String AGENT_SCOPES = "X-Agent-Scopes";
     /** Header carrying the request id. */
     public static final String REQUEST_ID = "X-Request-Id";
 
@@ -39,7 +43,8 @@ public final class IdentityHeaders {
     public static final List<String> RESERVED = List.of(
             PRINCIPAL_TYPE, USER_ID, ORGANIZATION_ID, DELEGATED_USER, ON_BEHALF_OF,
             USER_ROLES, SESSION_ID,
-            SERVICE_ID, SERVICE_SCOPES, ATTEMPT_ID, ASSESSMENT_SCOPES);
+            SERVICE_ID, SERVICE_SCOPES, ATTEMPT_ID, ASSESSMENT_SCOPES,
+            AGENT_CLIENT_ID, AGENT_SCOPES);
 
     private IdentityHeaders() {
     }

@@ -488,6 +488,8 @@ are single words and keep their spec names.
 | `not-authenticated` | 401 | Security / `PrivateRouteGuard` / `AccountStateGuard` / `OrganizationServiceGuard` | No valid identity, a malformed token, or a blank `org_id` claim on an organization route. |
 | `session-closed` | 401 | `SessionGuard` / `OrganizationServiceGuard` | No session in Redis for that `sid`, or the token belongs to a suspended organization. |
 | `assessment-revoked` | 401 | `AssessmentRevocationGuard` | The `assessment:<aid>` key is absent; the attempt is revoked or was never issued. |
+| `agent-revoked` | 401 | `AgentRevocationGuard` | The `agent:<pat_id>` key is absent; the agent token was revoked or expired. A Redis failure is 503 (fail closed). |
+| `agent-token-expired` | 401 | Security entry point / `AgentRevocationGuard` | The agent JWT is past its `exp` (10 min lifetime): the client must exchange its PAT again. Distinct from `agent-revoked`, which means the PAT itself is no longer active. |
 | `pending-account` | 403 | `AccountStateGuard` | Account not `ACTIVE`; carries `account_status`. |
 | `password-change-required` | 403 | `AccountStateGuard` | `pwd: true`. |
 | `onboarding-pending` | 403 | `AccountStateGuard` | `onb: true`. |
@@ -670,6 +672,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 |---|---|---|
 | `BULKHEAD_ENABLED` | `gateway.bulkhead.enabled` | `true` |
 | `BULKHEAD_MAX_CONCURRENT` | `gateway.bulkhead.max-concurrent-calls` | `64` per destination |
+| — | `spring.cloud.circuitbreaker.bulkhead.resilience4j.enabled` | `false`: the circuit-breaker starter has its own hidden bulkhead (25 concurrent calls per breaker, counted as breaker failures); `BULKHEAD_MAX_CONCURRENT` is the only concurrency limit |
 | — | `gateway.bulkhead.max-wait` | `0ms` (reject immediately) |
 | `GATEWAY_BREAKER_WINDOW` | sliding window size | `20` |
 | `GATEWAY_BREAKER_THRESHOLD` | failure rate % | `50` |
@@ -686,6 +689,7 @@ comparison, so `/12`, `/22` and IPv6 all behave.
 | `GATEWAY_WS_MAX_CONCURRENT` | `gateway.bulkhead.ws-max-concurrent-calls`, chat WebSocket bulkhead lane | `200` |
 | `GATEWAY_BULKHEAD_RETRY_AFTER` | `Retry-After` on 503 | `5s` |
 | `GATEWAY_FALLBACK_RETRY_AFTER` | `Retry-After` on 503 | `10s` |
+| `MCP_SERVICE_URL` | `gateway.static-services.urls.mcp-service`: fixed base URL of the MCP (for example `http://mcp-service.<tailnet>:8104`). The route stays `lb://mcp-service`; only the instance lookup is fixed and Eureka is NOT consulted for that serviceId, so the MCP needs no registration. Invalid values stop the startup. | blank (discovery) |
 | `GATEWAY_POOL_MAX_IDLE_TIME` | `spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time`, idle time before a pooled upstream connection is closed (keep it below the upstream keep-alive) | `20s` |
 | `GATEWAY_POOL_MAX_LIFE_TIME` | `...httpclient.pool.max-life-time`, maximum age of a pooled connection | `5m` |
 | `GATEWAY_POOL_EVICTION_INTERVAL` | `...httpclient.pool.eviction-interval`, background eviction period | `10s` |
@@ -984,3 +988,28 @@ routes that delegate credential verification to Practical Challenge. Browser
 credential management remains session-authenticated. See
 [Teacher local Git](TEACHER-LOCAL-GIT.md) for the route matrix, streaming limits,
 shared Redis attempt budget and deployment acceptance checks.
+
+
+## Agent principal (MCP for professors)
+
+`type=agent` tokens are exchanged by users-service from a personal access
+token and travel only in `Authorization: Bearer` (a cookie is rejected).
+Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
+`client_id`, `scope` (subset of `agent.read agent.draft agent.rubric.write`),
+`roles=["PROFESSOR"]`, `est`/`pwd`/`onb`, `exp - iat <= 900 s`.
+
+| Step | Order | Behaviour |
+|---|---|---|
+| `AgentRevocationGuard` (WebFilter) | 5 | Reads `agent:<pat_id>` uncached; absent is 401 `agent-revoked` (or `agent-token-expired` when the JWT is already past `exp`), Redis failure or timeout is 503 with `Retry-After`. Skips public routes. |
+| `PrivateRouteGuard` | 40 | Shape validation (`AgentTokenShapeValidator`). |
+| `AccountStateGuard` | 50 | `est`/`pwd`/`onb`, with no exempt prefixes for agents. |
+| `ServiceAudienceFilter` | 60 | `aud` must be exactly `api-gateway`. |
+| `AgentAllowlistFilter` | 63 | Default-deny by (method, path template, scope) from `agent-routes.yml`; 403 `access-denied` with `reason` `agent-route-not-allowed` or `agent-scope-missing`. Everything under `/api/users/**` is denied. |
+| `OrganizationServiceGuard` | 65 | An agent without organization is rejected on every route class. |
+| `IdentityPropagationFilter` | 70 | Services see `X-Principal-Type: user`, role `PROFESSOR`, plus `X-Agent-Client-Id` and `X-Agent-Scopes` taken only from the signed token. Both headers are reserved and stripped on every route. |
+
+`agent-routes.yml` is the closed allowlist; the versioned manifest
+`src/test/resources/agent-route-inventory.json` must stay equal to it
+(`AgentRouteInventoryTest`). Rate limits: `/api/users/public/auth/agent-tokens/exchange`
+(IP, 120/min) is declared before the broad `/public/auth/**` entry, and
+`/api/mcp/public/**` has its own per-IP entry; the per-PAT limit lives in users-service.

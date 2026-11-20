@@ -1,0 +1,656 @@
+{
+ "version": 1,
+ "source": "reports11/P0-route-inventory.md + REVIEW-plan-v2-mcp.md finding 1 and 2",
+ "routes": [
+  {
+   "method": "GET",
+   "path": "/api/course/institution",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-base/institution/{institutionId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-base/{courseBaseId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-base/{courseBaseId}/course-cohorts",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/me",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/{courseCohortId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/{courseCohortId}/sections",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/{courseCohortId}/contents",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-sections/{courseSectionId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-sections/{courseSectionId}/settings",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/{courseCohortId}/sections",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/{courseCohortId}/contents",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/courses/{cohortId}/quiz-draft",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/theoretical-challenge/courses/{cohortId}/quiz-draft",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/items",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/items/{itemId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/theoretical-challenge/items",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/item-categories",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/contents",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/contents/by-challenge/{challengeId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/contents/{contentId}/teacher-view",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/theoretical-challenge/contents",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/authoring-parameters",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/{challengeId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/{challengeId}/summary",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/{challengeId}/versiones",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/{challengeId}/versiones/{numero}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/engine-challenge/challenges",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/evaluation-profiles",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/evaluation-profiles/mine",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/challenges/{challengeId}/evaluation-rubric",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/challenges/{challengeId}/evaluation-rubric/components",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/challenges/{challengeId}/evaluation-rubric/document",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/criteria-catalog",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/criteria-presets",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/technology-catalog",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/technology-catalog/composition-capabilities",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/practical-challenge/evaluation-rubric/validate",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts",
+   "scope": null,
+   "decision": "deny",
+   "reason": "service-only listing (course.enrollment.read for MS)"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/students",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student PII"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/student-roster",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student PII"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/participants",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student PII"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/attendance",
+   "scope": null,
+   "decision": "deny",
+   "reason": "attendance"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/surveys",
+   "scope": null,
+   "decision": "deny",
+   "reason": "surveys"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/9/invitations/send",
+   "scope": null,
+   "decision": "deny",
+   "reason": "invitations"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/9/invitations/resend",
+   "scope": null,
+   "decision": "deny",
+   "reason": "invitations"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/groups",
+   "scope": null,
+   "decision": "deny",
+   "reason": "groups"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/git",
+   "scope": null,
+   "decision": "deny",
+   "reason": "git"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-contents/9/download-url",
+   "scope": null,
+   "decision": "deny",
+   "reason": "signed download url"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-contents/9/repository/file",
+   "scope": null,
+   "decision": "deny",
+   "reason": "repository"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-contents/9/repository/tree",
+   "scope": null,
+   "decision": "deny",
+   "reason": "repository"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-imports",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-imports/{importId}",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-imports",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/course/course-imports/x1/steps/x1",
+   "scope": null,
+   "decision": "deny",
+   "reason": "course import step (client owned, publishes)"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-imports/x1/complete",
+   "scope": null,
+   "decision": "deny",
+   "reason": "course import completion"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/course/course-cohorts/9/activate",
+   "scope": null,
+   "decision": "deny",
+   "reason": "publishes cohort"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/9/archive",
+   "scope": null,
+   "decision": "deny",
+   "reason": "archives cohort"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/course/course-cohorts/9/final-academic-statuses",
+   "scope": null,
+   "decision": "deny",
+   "reason": "final grades"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/9/intentos",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student attempts"
+  },
+  {
+   "method": "POST",
+   "path": "/api/engine-challenge/challenges/9/intentos/3/reversion",
+   "scope": null,
+   "decision": "deny",
+   "reason": "attempt reversal"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/engine-challenge/challenges/9/estado",
+   "scope": null,
+   "decision": "deny",
+   "reason": "publishes challenge"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/challenges/9/theoretical-authoring-context",
+   "scope": null,
+   "decision": "deny",
+   "reason": "service-only"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/contents/9/attempts",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student attempts"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/corrections/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "corrections"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/theoretical-challenge/corrections/integrity/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "corrections"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/saved-rubrics",
+   "scope": null,
+   "decision": "deny",
+   "reason": "saved rubrics"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/marketplace",
+   "scope": null,
+   "decision": "deny",
+   "reason": "marketplace"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/theoretical-challenge/contents/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "edits content"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/theoretical-challenge/contents/9/points",
+   "scope": null,
+   "decision": "deny",
+   "reason": "edits points"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/theoretical-challenge/items/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "edits item"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/theoretical-challenge/items/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "deletes item"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/theoretical-challenge/courses/9/quiz-draft",
+   "scope": null,
+   "decision": "deny",
+   "reason": "deletes draft"
+  },
+  {
+   "method": "POST",
+   "path": "/api/practical-challenge/assessment/sessions",
+   "scope": null,
+   "decision": "deny",
+   "reason": "assessment family"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/assessment/git",
+   "scope": null,
+   "decision": "deny",
+   "reason": "assessment family"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/workspace/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "workspace family"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/challenges/9/llm-grading-plan",
+   "scope": null,
+   "decision": "deny",
+   "reason": "llm grading"
+  },
+  {
+   "method": "POST",
+   "path": "/api/practical-challenge/challenges/9/grading-recalculations",
+   "scope": null,
+   "decision": "deny",
+   "reason": "grading"
+  },
+  {
+   "method": "POST",
+   "path": "/api/practical-challenge/publications/freeze",
+   "scope": null,
+   "decision": "deny",
+   "reason": "freeze"
+  },
+  {
+   "method": "GET",
+   "path": "/api/practical-challenge/challenges/9/git-local/repository.git/info/refs",
+   "scope": null,
+   "decision": "deny",
+   "reason": "git-local"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/practical-challenge/challenges/9/evaluation-rubric/document",
+   "scope": null,
+   "decision": "deny",
+   "reason": "phase 2 rubric write"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/practical-challenge/challenges/9/evaluation-rubric",
+   "scope": null,
+   "decision": "deny",
+   "reason": "phase 2 rubric write"
+  },
+  {
+   "method": "POST",
+   "path": "/api/practical-challenge/evaluation-profiles/mine",
+   "scope": null,
+   "decision": "deny",
+   "reason": "profile write"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/practical-challenge/evaluation-profiles/mine",
+   "scope": null,
+   "decision": "deny",
+   "reason": "profile write"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/roadmap/nodes/9/availability",
+   "scope": null,
+   "decision": "deny",
+   "reason": "publishes challenge"
+  },
+  {
+   "method": "GET",
+   "path": "/api/roadmap/nodes",
+   "scope": null,
+   "decision": "deny",
+   "reason": "roadmap"
+  },
+  {
+   "method": "GET",
+   "path": "/api/users/me",
+   "scope": null,
+   "decision": "deny",
+   "reason": "users"
+  },
+  {
+   "method": "POST",
+   "path": "/api/users/auth/agent-tokens",
+   "scope": null,
+   "decision": "deny",
+   "reason": "users: PAT management"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/users/auth/agent-tokens/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "users: PAT management"
+  },
+  {
+   "method": "POST",
+   "path": "/api/users/public/auth/agent-tokens/exchange",
+   "scope": null,
+   "decision": "deny",
+   "reason": "exchange is public, never an agent call"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/auctions",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market"
+  },
+  {
+   "method": "GET",
+   "path": "/api/notifications/notifications",
+   "scope": null,
+   "decision": "deny",
+   "reason": "notifications"
+  },
+  {
+   "method": "POST",
+   "path": "/api/llm/v1/chat",
+   "scope": null,
+   "decision": "deny",
+   "reason": "llm"
+  },
+  {
+   "method": "GET",
+   "path": "/api/backoffice/parameters",
+   "scope": null,
+   "decision": "deny",
+   "reason": "backoffice"
+  },
+  {
+   "method": "GET",
+   "path": "/api/accounting/entries",
+   "scope": null,
+   "decision": "deny",
+   "reason": "accounting"
+  },
+  {
+   "method": "POST",
+   "path": "/api/sandbox/sql/operations",
+   "scope": null,
+   "decision": "deny",
+   "reason": "sandbox"
+  },
+  {
+   "method": "GET",
+   "path": "/api/community/posts",
+   "scope": null,
+   "decision": "deny",
+   "reason": "community"
+  }
+ ]
+}

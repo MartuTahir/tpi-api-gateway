@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.apigateway.config.properties.ResilienceProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.support.NotFoundException;
 import org.springframework.http.HttpMethod;
@@ -33,6 +35,9 @@ import java.util.Objects;
 // stays in the exchange attributes after the forward.
 @RestController
 public class FallbackController {
+
+    /** Logger for the fallback causes. */
+    private static final Logger LOG = LoggerFactory.getLogger(FallbackController.class);
 
     /** Params key telling the client whether a write may have been applied. */
     static final String PARAM_OUTCOME_UNKNOWN = "outcomeUnknown";
@@ -102,6 +107,7 @@ public class FallbackController {
         }
         String destination = realDestination(exchange, serviceId);
         boolean unknown = outcomeUnknown(exchange);
+        LOG.warn("FALLBACK destination={} cause={}", destination, describeCause(exchange));
         String detail = "The request to '" + destination + "' did not complete. "
                 + (unknown
                 ? "It may have been processed: check the current state before repeating it."
@@ -109,6 +115,20 @@ public class FallbackController {
         return problems.withRetryAfter(exchange, GatewayErrorCode.SERVICE_UNAVAILABLE,
                 "Service unavailable", detail, Map.of(PARAM_OUTCOME_UNKNOWN, unknown),
                 resilience.fallbackRetryAfter());
+    }
+
+    /**
+     * Names the exception the breaker recorded, so a fallback 503 is traceable.
+     *
+     * @param exchange current exchange, carrying the breaker's exception
+     * @return the exception class and message, or "none"
+     */
+    static String describeCause(ServerWebExchange exchange) {
+        Throwable t = exchange.getAttribute(ServerWebExchangeUtils.CIRCUITBREAKER_EXECUTION_EXCEPTION_ATTR);
+        if (t == null) {
+            return "none";
+        }
+        return t.getClass().getName() + ": " + t.getMessage();
     }
 
     /**

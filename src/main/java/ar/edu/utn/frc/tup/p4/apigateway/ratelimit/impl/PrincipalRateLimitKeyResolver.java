@@ -40,7 +40,7 @@ public class PrincipalRateLimitKeyResolver implements RateLimitKeyResolver {
         this.addressResolver = new ClientAddressResolver(rateLimitProperties);
     }
 
-    /** Builds the rate-limit key: {@code user:}/{@code service:} for
+    /** Builds the rate-limit key: {@code user:}/{@code service:}/{@code agent:} for
      * identified principals, {@code ip:} otherwise. Overriding must keep the
      * prefix scheme, since routes configure limits per prefix.
      * @param exchange the current request/response exchange
@@ -51,6 +51,7 @@ public class PrincipalRateLimitKeyResolver implements RateLimitKeyResolver {
         return switch (keyType) {
             case "USER"    -> "user:"    + header(exchange, IdentityHeaders.USER_ID);
             case "SERVICE" -> "service:" + header(exchange, IdentityHeaders.SERVICE_ID);
+            case "AGENT"   -> "agent:"   + header(exchange, IdentityHeaders.USER_ID);
             default        -> "ip:"      + addressResolver.resolve(exchange);
         };
     }

@@ -78,8 +78,12 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         Jwt jwt = exchange.getAttribute(PrivateRouteGuard.ATTR_JWT);
-        if (jwt == null || !PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
-            return chain.filter(exchange);   // non-user principals have no account state
+        if (jwt == null) {
+            return chain.filter(exchange);
+        }
+        boolean agent = PrincipalType.AGENT.matches(jwt.getClaimAsString("type"));
+        if (!agent && !PrincipalType.USER.matches(jwt.getClaimAsString("type"))) {
+            return chain.filter(exchange);   // service and assessment principals have no account state
         }
 
         String est = jwt.getClaimAsString("est");
@@ -101,9 +105,10 @@ public class AccountStateGuard implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        // Not enabled: it can only talk to the exempt prefixes.
+        // Not enabled: it can only talk to the exempt prefixes. An agent has no
+        // exemptions: it cannot fix its own account, so it is always refused.
         String path = exchange.getRequest().getPath().value();
-        boolean exempt = gate.exemptPrefixes().stream()
+        boolean exempt = !agent && gate.exemptPrefixes().stream()
                 .anyMatch(prefix -> MATCHER.match(prefix, path));
         if (exempt) {
             return chain.filter(exchange);
