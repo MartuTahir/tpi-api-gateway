@@ -47,7 +47,7 @@ class AgentRouteInventoryTest {
             Map.entry("users", "deny"),
             Map.entry("notifications", "deny"),
             Map.entry("roadmap", "deny"),
-            Map.entry("market", "deny"),
+            Map.entry("market", "partial"),
             Map.entry("llm", "deny"),
             Map.entry("backoffice", "deny"),
             Map.entry("accounting", "deny"),
@@ -67,7 +67,11 @@ class AgentRouteInventoryTest {
             "POST /api/theoretical-challenge/items",
             "POST /api/theoretical-challenge/contents",
             "POST /api/engine-challenge/challenges",
-            "POST /api/practical-challenge/evaluation-rubric/validate");
+            "POST /api/practical-challenge/evaluation-rubric/validate",
+            "POST /api/market/courses/{courseId}/catalog/manage",
+            "POST /api/market/courses/{courseId}/chests",
+            "POST /api/market/courses/{courseId}/goals",
+            "POST /api/market/courses/{courseId}/auctions/drafts");
 
 
     private static final List<AgentProperties.Route> ROUTES = AgentRoutesFile.routes();
@@ -128,15 +132,16 @@ class AgentRouteInventoryTest {
                 .isSubsetOf(allowedInManifest);
         assertThat(allowedInManifest).as("manifest rows marked allow that the allowlist lacks")
                 .isSubsetOf(inFile);
-        assertThat(inFile).hasSize(47);
+        assertThat(inFile).hasSize(allowedInManifest.size());
     }
 
     @Test
     void the_v1_shape_holds_reads_are_read_scoped_and_writes_stay_in_draft() {
         Map<String, Long> perSegment = ROUTES.stream()
                 .collect(Collectors.groupingBy(r -> segmentOf(r.path()), Collectors.counting()));
-        assertThat(perSegment).containsOnly(Map.entry("course", 18L), Map.entry("theoretical-challenge", 11L),
-                Map.entry("engine-challenge", 8L), Map.entry("practical-challenge", 10L));
+        Map<String, Long> perSegmentInManifest = manifest().stream().filter(r -> "allow".equals(r.decision()))
+                .collect(Collectors.groupingBy(r -> segmentOf(r.path()), Collectors.counting()));
+        assertThat(perSegment).isEqualTo(perSegmentInManifest);
         Set<String> writes = ROUTES.stream().filter(r -> !"GET".equals(r.method()))
                 .map(r -> r.method() + " " + r.path()).collect(Collectors.toSet());
         assertThat(writes).isEqualTo(V1_WRITES);

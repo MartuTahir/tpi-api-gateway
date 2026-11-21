@@ -1013,3 +1013,19 @@ Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
 (`AgentRouteInventoryTest`). Rate limits: `/api/users/public/auth/agent-tokens/exchange`
 (IP, 120/min) is declared before the broad `/public/auth/**` entry, and
 `/api/mcp/public/**` has its own per-IP entry; the per-PAT limit lives in users-service.
+
+Market (phase 4) adds nine rows: five `agent.read` reads of the cohort's market
+(`GET /api/market/templates`, `GET /api/market/courses/{courseId}/catalog/manage`,
+`/chests`, `/goals`, `/auctions/drafts`) and four `agent.draft` creations capped at
+64 KiB (`POST` on the same `catalog/manage`, `chests`, `goals` and `auctions/drafts`).
+Every other market route stays denied, in particular `PATCH .../catalog/manage/{offerId}`
+(activation), every `publish`, `schedule`, `open`, `cancel`, `close` and `DELETE`,
+the casino and its bank, orders, bids and goal contributors. The market's own
+`AgentRequestGuardFilter` is the second wall: drafts only, no AI credits or coin
+boosts, capped prices, and only cohorts the professor teaches.
+
+Deploy order: the gateway never inspects the bodies of these `POST` routes, so the
+draft-only guarantee (`active=false`, `publish=false`, `on_failure=REFUND`) is enforced
+only by the market guard (tpi-market PR 433). Deploy that guard before enabling these
+routes; the same guard also enforces cohort ownership on the four cohort-scoped `GET`
+routes (`GET /api/market/templates` is not tied to a cohort).
