@@ -1023,3 +1023,8 @@ Every other market route stays denied, in particular `PATCH .../catalog/manage/{
 the casino and its bank, orders, bids and goal contributors. The market's own
 `AgentRequestGuardFilter` is the second wall: drafts only, no AI credits or coin
 boosts, capped prices, and only cohorts the professor teaches.
+
+Deploy order: the gateway never inspects the bodies of these `POST` routes, so the
+draft-only guarantee (`active=false`, `publish=false`, `on_failure=REFUND`) is enforced
+only by the market guard (tpi-market PR 433). Deploy that guard before enabling these
+routes; the same guard also covers cohort ownership for the new `GET` routes.

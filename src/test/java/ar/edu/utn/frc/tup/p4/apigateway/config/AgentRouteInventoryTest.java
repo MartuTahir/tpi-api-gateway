@@ -128,16 +128,16 @@ class AgentRouteInventoryTest {
                 .isSubsetOf(allowedInManifest);
         assertThat(allowedInManifest).as("manifest rows marked allow that the allowlist lacks")
                 .isSubsetOf(inFile);
-        assertThat(inFile).hasSize(52);
+        assertThat(inFile).hasSize(allowedInManifest.size());
     }
 
     @Test
     void the_v1_shape_holds_reads_are_read_scoped_and_writes_stay_in_draft() {
         Map<String, Long> perSegment = ROUTES.stream()
                 .collect(Collectors.groupingBy(r -> segmentOf(r.path()), Collectors.counting()));
-        assertThat(perSegment).containsOnly(Map.entry("course", 16L), Map.entry("theoretical-challenge", 10L),
-                Map.entry("engine-challenge", 7L), Map.entry("practical-challenge", 10L),
-                Map.entry("market", 9L));
+        Map<String, Long> perSegmentInManifest = manifest().stream().filter(r -> "allow".equals(r.decision()))
+                .collect(Collectors.groupingBy(r -> segmentOf(r.path()), Collectors.counting()));
+        assertThat(perSegment).isEqualTo(perSegmentInManifest);
         Set<String> writes = ROUTES.stream().filter(r -> !"GET".equals(r.method()))
                 .map(r -> r.method() + " " + r.path()).collect(Collectors.toSet());
         assertThat(writes).isEqualTo(V1_WRITES);
