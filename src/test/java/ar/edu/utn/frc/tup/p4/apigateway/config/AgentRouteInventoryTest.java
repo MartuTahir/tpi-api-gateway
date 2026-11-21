@@ -169,6 +169,40 @@ class AgentRouteInventoryTest {
     }
 
     @Test
+    void each_phase_1_aggregate_is_denied_to_every_scope_but_read() {
+        List<String> aggregates = List.of(
+                "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/summary",
+                "/api/theoretical-challenge/courses/x1/summary",
+                "/api/engine-challenge/courses/x1/grades/summary");
+        for (String path : aggregates) {
+            assertThat(allowed(HttpMethod.GET, path, "agent.read")).as("read on %s", path).isTrue();
+            assertThat(allowed(HttpMethod.GET, path, "agent.draft")).as("draft on %s", path).isFalse();
+            assertThat(allowed(HttpMethod.GET, path, "agent.rubric.write"))
+                    .as("rubric.write on %s", path).isFalse();
+            assertThat(allowed(HttpMethod.GET, path, "agent.other")).as("unknown scope on %s", path).isFalse();
+            for (HttpMethod method : List.of(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH,
+                    HttpMethod.DELETE)) {
+                assertThat(allowed(method, path, ALL_SCOPES)).as("%s %s", method, path).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void the_cohort_clone_accepts_only_post_with_draft_and_a_capped_content_length() {
+        String clone = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/clone";
+        assertThat(allowed(MockServerHttpRequest.post(clone).header("Content-Length", "0").build(), "agent.draft"))
+                .isTrue();
+        for (String scope : List.of("agent.rubric.write", "agent.other")) {
+            assertThat(allowed(MockServerHttpRequest.post(clone).header("Content-Length", "10").build(), scope))
+                    .as("scope %s", scope).isFalse();
+        }
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
+            assertThat(allowed(MockServerHttpRequest.method(method, URI.create(clone))
+                    .header("Content-Length", "10").build(), ALL_SCOPES)).as("%s on the clone", method).isFalse();
+        }
+    }
+
+    @Test
     void every_deny_row_of_the_manifest_is_denied_with_every_scope() {
         List<ManifestRow> denied = manifest().stream().filter(r -> "deny".equals(r.decision())).toList();
         assertThat(denied).hasSizeGreaterThan(50);
