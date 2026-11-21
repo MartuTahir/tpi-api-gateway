@@ -651,6 +651,186 @@
    "scope": null,
    "decision": "deny",
    "reason": "community"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/templates",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/{courseId}/catalog/manage",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/{courseId}/chests",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/{courseId}/goals",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/{courseId}/auctions/drafts",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/{courseId}/catalog/manage",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/{courseId}/chests",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/{courseId}/goals",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/{courseId}/auctions/drafts",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/market/courses/9/catalog/manage/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-activation"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/chests/9/publish",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-publication"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/market/courses/9/chests/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-edit"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/market/courses/9/chests/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-delete"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/goals/9/publish",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-publication"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/market/courses/9/goals/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-edit"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/auctions",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-launch"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/auctions/9/schedule",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-publication"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/auctions/9/open",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-publication"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/market/courses/9/auctions/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-edit"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/9/auctions/9/bids",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-personal-data"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/9/goals/9/contributors",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-personal-data"
+  },
+  {
+   "method": "GET",
+   "path": "/api/market/courses/9/sales/history",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-personal-data"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/casino/manage/bank/top-ups",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-coins"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/market/courses/9/casino/manage/bank",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-coins"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/courses/9/casino/manage/rooms",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-casino"
+  },
+  {
+   "method": "POST",
+   "path": "/api/market/orders",
+   "scope": null,
+   "decision": "deny",
+   "reason": "market-purchase"
+  },
+  {
+   "method": "POST",
+   "path": "/api/accounting/courses/9/coin-grants",
+   "scope": null,
+   "decision": "deny",
+   "reason": "accounting-coins"
   }
  ]
 }
