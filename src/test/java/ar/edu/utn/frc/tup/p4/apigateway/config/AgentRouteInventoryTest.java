@@ -59,6 +59,7 @@ class AgentRouteInventoryTest {
 
     private static final Set<String> V1_WRITES = Set.of(
             "POST /api/course/course-cohorts",
+            "POST /api/course/course-cohorts/{courseCohortId}/clone",
             "POST /api/course/course-cohorts/{courseCohortId}/sections",
             "POST /api/course/course-cohorts/{courseCohortId}/contents",
             "POST /api/course/course-imports",
@@ -87,8 +88,11 @@ class AgentRouteInventoryTest {
     }
 
     private boolean allowed(HttpMethod method, String path, String scope) {
-        MockServerWebExchange exchange = MockServerWebExchange.from(
-                MockServerHttpRequest.method(method, URI.create(path)).build());
+        return allowed(MockServerHttpRequest.method(method, URI.create(path)).build(), scope);
+    }
+
+    private boolean allowed(MockServerHttpRequest request, String scope) {
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
         exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, AgentJwts.valid(scope));
         AtomicBoolean chained = new AtomicBoolean();
         filter.filter(exchange, e -> {
@@ -148,6 +152,59 @@ class AgentRouteInventoryTest {
         assertThat(ROUTES).filteredOn(r -> "GET".equals(r.method())).extracting(AgentProperties.Route::path)
                 .as("the plain cohort listing is service-only").doesNotContain("/api/course/course-cohorts");
         assertThat(ROUTES).extracting(AgentProperties.Route::path).noneMatch(p -> p.startsWith("/api/users"));
+    }
+
+    @Test
+    void the_phase_1_aggregates_are_reads_and_the_cohort_clone_is_a_capped_draft_write() {
+        String cohort = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001";
+        assertThat(allowed(HttpMethod.GET, cohort + "/summary", "agent.read")).isTrue();
+        assertThat(allowed(HttpMethod.GET, "/api/theoretical-challenge/courses/x1/summary", "agent.read")).isTrue();
+        assertThat(allowed(HttpMethod.GET, "/api/engine-challenge/courses/x1/grades/summary", "agent.read"))
+                .isTrue();
+        assertThat(allowed(HttpMethod.GET, "/api/engine-challenge/courses/x1/grades/summary", "agent.draft"))
+                .isFalse();
+
+        MockServerHttpRequest.BodyBuilder clone = MockServerHttpRequest.post(cohort + "/clone");
+        assertThat(allowed(clone.header("Content-Length", "65536").build(), "agent.draft")).isTrue();
+        assertThat(allowed(MockServerHttpRequest.post(cohort + "/clone").header("Content-Length", "65537").build(),
+                "agent.draft")).isFalse();
+        assertThat(allowed(MockServerHttpRequest.post(cohort + "/clone").header("Content-Length", "10").build(),
+                "agent.read")).isFalse();
+        assertThat(allowed(MockServerHttpRequest.post(cohort + "/clone").build(), "agent.draft")).isFalse();
+    }
+
+    @Test
+    void each_phase_1_aggregate_is_denied_to_every_scope_but_read() {
+        List<String> aggregates = List.of(
+                "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/summary",
+                "/api/theoretical-challenge/courses/x1/summary",
+                "/api/engine-challenge/courses/x1/grades/summary");
+        for (String path : aggregates) {
+            assertThat(allowed(HttpMethod.GET, path, "agent.read")).as("read on %s", path).isTrue();
+            assertThat(allowed(HttpMethod.GET, path, "agent.draft")).as("draft on %s", path).isFalse();
+            assertThat(allowed(HttpMethod.GET, path, "agent.rubric.write"))
+                    .as("rubric.write on %s", path).isFalse();
+            assertThat(allowed(HttpMethod.GET, path, "agent.other")).as("unknown scope on %s", path).isFalse();
+            for (HttpMethod method : List.of(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH,
+                    HttpMethod.DELETE)) {
+                assertThat(allowed(method, path, ALL_SCOPES)).as("%s %s", method, path).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void the_cohort_clone_accepts_only_post_with_draft_and_a_capped_content_length() {
+        String clone = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/clone";
+        assertThat(allowed(MockServerHttpRequest.post(clone).header("Content-Length", "0").build(), "agent.draft"))
+                .isTrue();
+        for (String scope : List.of("agent.rubric.write", "agent.other")) {
+            assertThat(allowed(MockServerHttpRequest.post(clone).header("Content-Length", "10").build(), scope))
+                    .as("scope %s", scope).isFalse();
+        }
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
+            assertThat(allowed(MockServerHttpRequest.method(method, URI.create(clone))
+                    .header("Content-Length", "10").build(), ALL_SCOPES)).as("%s on the clone", method).isFalse();
+        }
     }
 
     @Test
