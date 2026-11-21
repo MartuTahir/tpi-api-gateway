@@ -155,3 +155,38 @@ gateway:
         path: /api/practical-challenge/evaluation-rubric/validate
         scope: agent.read
         max-body-bytes: 65536
+      # market: reads of the cohort's market and drafts only (phase 4). Nothing that
+      # activates, publishes, edits, deletes, buys, bids or touches the casino or its
+      # bank. The market guard forces active=false, publish=false, on_failure=REFUND
+      # and losing_bids_pay=false, refuses AI credits and coin boosts, and caps prices.
+      - method: GET
+        path: /api/market/templates
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/catalog/manage
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/chests
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/goals
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/auctions/drafts
+        scope: agent.read
+      - method: POST
+        path: /api/market/courses/{courseId}/catalog/manage
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/chests
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/goals
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/auctions/drafts
+        scope: agent.draft
+        max-body-bytes: 65536
