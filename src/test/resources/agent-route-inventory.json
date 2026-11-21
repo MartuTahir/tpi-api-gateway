@@ -40,6 +40,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/course/course-cohorts/{courseCohortId}/summary",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
    "path": "/api/course/course-cohorts/{courseCohortId}/sections",
    "scope": "agent.read",
    "decision": "allow"
@@ -70,6 +76,12 @@
   },
   {
    "method": "POST",
+   "path": "/api/course/course-cohorts/{courseCohortId}/clone",
+   "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "POST",
    "path": "/api/course/course-cohorts/{courseCohortId}/sections",
    "scope": "agent.draft",
    "decision": "allow"
@@ -90,6 +102,12 @@
    "method": "PUT",
    "path": "/api/theoretical-challenge/courses/{cohortId}/quiz-draft",
    "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/courses/{cohortId}/summary",
+   "scope": "agent.read",
    "decision": "allow"
   },
   {
@@ -180,6 +198,12 @@
    "method": "POST",
    "path": "/api/engine-challenge/challenges",
    "scope": "agent.draft",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/courses/{courseId}/grades/summary",
+   "scope": "agent.read",
    "decision": "allow"
   },
   {
@@ -413,6 +437,27 @@
    "scope": null,
    "decision": "deny",
    "reason": "service-only"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/courses/9/grades",
+   "scope": null,
+   "decision": "deny",
+   "reason": "per-student grades"
+  },
+  {
+   "method": "GET",
+   "path": "/api/engine-challenge/courses/9/grades/matrix",
+   "scope": null,
+   "decision": "deny",
+   "reason": "per-student grade matrix"
+  },
+  {
+   "method": "GET",
+   "path": "/api/theoretical-challenge/corrections/pending",
+   "scope": null,
+   "decision": "deny",
+   "reason": "correction queue with student answers"
   },
   {
    "method": "GET",

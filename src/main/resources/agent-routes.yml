@@ -37,6 +37,11 @@ gateway:
       - method: GET
         path: /api/course/course-cohorts/{courseCohortId}
         scope: agent.read
+      # Counters of a cohort (enrollments, invitations, attendance totals): no person is named.
+      # The course guard serves it only for a cohort the caller teaches.
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/summary
+        scope: agent.read
       - method: GET
         path: /api/course/course-cohorts/{courseCohortId}/sections
         scope: agent.read
@@ -52,6 +57,12 @@ gateway:
       - method: POST
         path: /api/course/course-cohorts
         scope: agent.draft
+      # Clone of a taught cohort into a new DRAFT one. The course guard forces
+      # inherit_professors=false, forbids the institution and hides the cloned sections.
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/clone
+        scope: agent.draft
+        max-body-bytes: 65536
       - method: POST
         path: /api/course/course-cohorts/{courseCohortId}/sections
         scope: agent.draft
@@ -77,6 +88,10 @@ gateway:
       - method: PUT
         path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft
         scope: agent.draft
+      # Pending open answers and open appeals of a cohort, as counts only.
+      - method: GET
+        path: /api/theoretical-challenge/courses/{cohortId}/summary
+        scope: agent.read
       - method: GET
         path: /api/theoretical-challenge/items
         scope: agent.read
@@ -123,6 +138,11 @@ gateway:
       - method: POST
         path: /api/engine-challenge/challenges
         scope: agent.draft
+      # Grade aggregates of a cohort. The engine guard rejects any student_ids scope,
+      # so an agent never reads the grade of a named student.
+      - method: GET
+        path: /api/engine-challenge/courses/{courseId}/grades/summary
+        scope: agent.read
       # practical-challenge: read-only and dry run
       - method: GET
         path: /api/practical-challenge/evaluation-profiles
