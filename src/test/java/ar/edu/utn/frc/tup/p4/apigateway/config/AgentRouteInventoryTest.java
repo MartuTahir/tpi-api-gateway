@@ -102,7 +102,12 @@ class AgentRouteInventoryTest {
         return chained.get();
     }
 
-    private static final String ALL_SCOPES = "agent.read agent.draft agent.rubric.write";
+    private static final String ALL_SCOPES = "agent.read agent.draft agent.rubric.write agent.roster.read";
+
+    private static final String ROSTER_SCOPE = "agent.roster.read";
+
+    /** The only route that names people; it alone answers to agent.roster.read. */
+    private static final String ROSTER_ROUTE = "GET /api/course/course-cohorts/{courseCohortId}/roster";
 
     private record ManifestRow(String method, String path, String scope, String decision, String reason) {
     }
@@ -146,7 +151,10 @@ class AgentRouteInventoryTest {
                 .map(r -> r.method() + " " + r.path()).collect(Collectors.toSet());
         assertThat(writes).isEqualTo(V1_WRITES);
         assertThat(ROUTES).filteredOn(r -> "GET".equals(r.method()))
+                .filteredOn(r -> !ROSTER_ROUTE.equals(r.method() + " " + r.path()))
                 .extracting(AgentProperties.Route::scope).containsOnly("agent.read");
+        assertThat(ROUTES).filteredOn(r -> ROSTER_SCOPE.equals(r.scope()))
+                .extracting(r -> r.method() + " " + r.path()).containsExactly(ROSTER_ROUTE);
         assertThat(ROUTES).extracting(AgentProperties.Route::scope).doesNotContain("agent.rubric.write");
         assertThat(ROUTES).extracting(AgentProperties.Route::method).doesNotContain("DELETE", "PATCH");
         assertThat(ROUTES).filteredOn(r -> "GET".equals(r.method())).extracting(AgentProperties.Route::path)
@@ -188,6 +196,33 @@ class AgentRouteInventoryTest {
             for (HttpMethod method : List.of(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH,
                     HttpMethod.DELETE)) {
                 assertThat(allowed(method, path, ALL_SCOPES)).as("%s %s", method, path).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void the_student_roster_answers_only_to_its_own_scope_and_only_to_get() {
+        String roster = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/roster";
+        assertThat(allowed(HttpMethod.GET, roster, ROSTER_SCOPE)).isTrue();
+        assertThat(allowed(HttpMethod.GET, roster, "agent.read " + ROSTER_SCOPE)).isTrue();
+        for (String scope : List.of("agent.read", "agent.draft", "agent.rubric.write", "agent.read agent.draft",
+                "agent.read agent.draft agent.rubric.write", "agent.other")) {
+            assertThat(allowed(HttpMethod.GET, roster, scope)).as("scope %s", scope).isFalse();
+        }
+        for (HttpMethod method : List.of(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
+            assertThat(allowed(MockServerHttpRequest.method(method, URI.create(roster))
+                    .header("Content-Length", "2").build(), ALL_SCOPES)).as("%s on the roster", method).isFalse();
+        }
+        for (String neighbour : List.of(roster + "/x", roster.replace("/roster", "/participants"),
+                roster.replace("/roster", "/students"))) {
+            assertThat(allowed(HttpMethod.GET, neighbour, ALL_SCOPES)).as(neighbour).isFalse();
+        }
+        // agent.roster.read opens nothing else: every other listed route is denied with it alone.
+        for (AgentProperties.Route route : ROUTES) {
+            if (!ROSTER_ROUTE.equals(route.method() + " " + route.path())) {
+                assertThat(allowed(MockServerHttpRequest.method(HttpMethod.valueOf(route.method()),
+                        URI.create(concrete(route.path()))).header("Content-Length", "2").build(), ROSTER_SCOPE))
+                        .as("%s %s with the roster scope only", route.method(), route.path()).isFalse();
             }
         }
     }
