@@ -46,6 +46,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/course/course-cohorts/{courseCohortId}/roster",
+   "scope": "agent.read",
+   "decision": "allow"
+  },
+  {
+   "method": "GET",
    "path": "/api/course/course-cohorts/{courseCohortId}/sections",
    "scope": "agent.read",
    "decision": "allow"
@@ -486,6 +492,55 @@
    "scope": null,
    "decision": "deny",
    "reason": "neighbour of the cohort summary"
+  },
+  {
+   "method": "POST",
+   "path": "/api/course/course-cohorts/9/roster",
+   "scope": null,
+   "decision": "deny",
+   "reason": "write on the read-only student roster"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/course/course-cohorts/9/roster",
+   "scope": null,
+   "decision": "deny",
+   "reason": "write on the read-only student roster"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/course/course-cohorts/9/roster",
+   "scope": null,
+   "decision": "deny",
+   "reason": "write on the read-only student roster"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/course/course-cohorts/9/roster",
+   "scope": null,
+   "decision": "deny",
+   "reason": "write on the read-only student roster"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/roster/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "neighbour of the student roster"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/roster/export",
+   "scope": null,
+   "decision": "deny",
+   "reason": "neighbour of the student roster"
+  },
+  {
+   "method": "GET",
+   "path": "/api/course/course-cohorts/9/participants/9",
+   "scope": null,
+   "decision": "deny",
+   "reason": "student PII"
   },
   {
    "method": "GET",

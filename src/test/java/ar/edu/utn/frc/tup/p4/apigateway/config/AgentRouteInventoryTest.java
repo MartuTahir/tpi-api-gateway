@@ -193,6 +193,26 @@ class AgentRouteInventoryTest {
     }
 
     @Test
+    void the_student_roster_answers_only_to_the_read_scope_and_only_to_get() {
+        String roster = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/roster";
+        for (String scope : List.of("agent.read", "agent.read agent.draft", ALL_SCOPES)) {
+            assertThat(allowed(HttpMethod.GET, roster, scope)).as("scope %s", scope).isTrue();
+        }
+        for (String scope : List.of("agent.draft", "agent.rubric.write", "agent.draft agent.rubric.write",
+                "agent.other")) {
+            assertThat(allowed(HttpMethod.GET, roster, scope)).as("scope %s", scope).isFalse();
+        }
+        for (HttpMethod method : List.of(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
+            assertThat(allowed(MockServerHttpRequest.method(method, URI.create(roster))
+                    .header("Content-Length", "2").build(), ALL_SCOPES)).as("%s on the roster", method).isFalse();
+        }
+        for (String neighbour : List.of(roster + "/x", roster.replace("/roster", "/participants"),
+                roster.replace("/roster", "/students"))) {
+            assertThat(allowed(HttpMethod.GET, neighbour, ALL_SCOPES)).as(neighbour).isFalse();
+        }
+    }
+
+    @Test
     void the_cohort_clone_accepts_only_post_with_draft_and_a_capped_content_length() {
         String clone = "/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/clone";
         assertThat(allowed(MockServerHttpRequest.post(clone).header("Content-Length", "0").build(), "agent.draft"))

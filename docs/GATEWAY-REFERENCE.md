@@ -1014,6 +1014,16 @@ Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
 (IP, 120/min) is declared before the broad `/public/auth/**` entry, and
 `/api/mcp/public/**` has its own per-IP entry; the per-PAT limit lives in users-service.
 
+Student roster: one row, `GET /api/course/course-cohorts/{courseCohortId}/roster`, is the
+only route that names people. It is a read like any other and requires `agent.read`;
+`agent.draft` alone does not open it (`AgentRouteInventoryTest`). The body is each
+student's display name and enrollment status, and nothing else. The course guard is the
+second wall: it requires `agent.read` again from `X-Agent-Scopes` (set here only from the
+signed token), serves only a cohort the professor teaches (403 `agent.cohort_not_taught`)
+and refuses any query parameter (400). The participants list, students and student-roster
+neighbour routes stay denied. Deploy order: the course release whose guard accepts
+`agent.read` on the roster first, then this gateway, then the MCP tool.
+
 Market (phase 4) adds nine rows: five `agent.read` reads of the cohort's market
 (`GET /api/market/templates`, `GET /api/market/courses/{courseId}/catalog/manage`,
 `/chests`, `/goals`, `/auctions/drafts`) and four `agent.draft` creations capped at

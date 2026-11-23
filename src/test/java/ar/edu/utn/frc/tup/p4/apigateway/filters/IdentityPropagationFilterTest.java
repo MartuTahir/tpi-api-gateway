@@ -124,6 +124,18 @@ class IdentityPropagationFilterTest {
     }
 
     @Test
+    void a_forged_read_scope_header_never_reaches_a_service_for_a_token_without_that_scope() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/course/course-cohorts/0b1c2d3e-0000-4000-8000-000000000001/roster")
+                .header(IdentityHeaders.AGENT_SCOPES, "agent.read"));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, AgentJwts.valid("agent.draft"));
+        ServerWebExchange forwarded = forward(exchange);
+
+        assertThat(forwarded.getRequest().getHeaders().get(IdentityHeaders.AGENT_SCOPES))
+                .containsExactly("agent.draft");
+    }
+
+    @Test
     void forged_agent_headers_are_stripped_on_a_public_route_where_there_is_no_token() {
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/users/public/auth/login")
                 .header(IdentityHeaders.AGENT_CLIENT_ID, "forged-client")
