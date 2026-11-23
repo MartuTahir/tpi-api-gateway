@@ -1,0 +1,212 @@
+# Closed allowlist of the agent principal (type=agent), v1.
+#
+# Default deny: a (method, path) that is not listed here is answered 403
+# agent-route-not-allowed, whatever service it belongs to. Everything under
+# /api/users/** is intentionally absent: the agent never reaches users-service.
+# A path template matches whole segments only; {name} matches exactly one
+# segment. The scope must be present in the signed token.
+#
+# Source of truth: reports11/P0-route-inventory.md section 2 as corrected by
+# REVIEW-plan-v2-mcp.md finding 1. The versioned manifest
+# src/test/resources/agent-route-inventory.json mirrors it; AgentRouteInventoryTest
+# fails when the two diverge.
+# The two rubric PUTs (agent.rubric.write) are phase 2 and are NOT listed:
+# AgentRouteInventoryTest fails if they appear here by accident.
+#
+# max-body-bytes (optional) caps the request body; such a route also requires a
+# Content-Length header so a chunked body cannot skip the cap.
+gateway:
+  agent:
+    routes:
+      # course
+      - method: GET
+        path: /api/course/institution
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/institution/{institutionId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/{courseBaseId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-base/{courseBaseId}/course-cohorts
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/me
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}
+        scope: agent.read
+      # Counters of a cohort (enrollments, invitations, attendance totals): no person is named.
+      # The course guard serves it only for a cohort the caller teaches.
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/summary
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/sections
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/contents
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-sections/{courseSectionId}
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-sections/{courseSectionId}/settings
+        scope: agent.read
+      - method: POST
+        path: /api/course/course-cohorts
+        scope: agent.draft
+      # Clone of a taught cohort into a new DRAFT one. The course guard forces
+      # inherit_professors=false, forbids the institution and hides the cloned sections.
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/clone
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/sections
+        scope: agent.draft
+      - method: POST
+        path: /api/course/course-cohorts/{courseCohortId}/contents
+        scope: agent.draft
+      # Canonical course import. The course service validates the raw body for agents
+      # (draft-safe) before queueing it; PUT steps and POST complete stay denied.
+      - method: GET
+        path: /api/course/course-imports
+        scope: agent.read
+      - method: GET
+        path: /api/course/course-imports/{importId}
+        scope: agent.read
+      - method: POST
+        path: /api/course/course-imports
+        scope: agent.draft
+        max-body-bytes: 1048576
+      # theoretical-challenge (quiz-draft lives here, not in course)
+      - method: GET
+        path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft
+        scope: agent.read
+      - method: PUT
+        path: /api/theoretical-challenge/courses/{cohortId}/quiz-draft
+        scope: agent.draft
+      # Pending open answers and open appeals of a cohort, as counts only.
+      - method: GET
+        path: /api/theoretical-challenge/courses/{cohortId}/summary
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/items
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/items/{itemId}
+        scope: agent.read
+      - method: POST
+        path: /api/theoretical-challenge/items
+        scope: agent.draft
+      - method: GET
+        path: /api/theoretical-challenge/item-categories
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents/by-challenge/{challengeId}
+        scope: agent.read
+      - method: GET
+        path: /api/theoretical-challenge/contents/{contentId}/teacher-view
+        scope: agent.read
+      - method: POST
+        path: /api/theoretical-challenge/contents
+        scope: agent.draft
+      # engine-challenge
+      - method: GET
+        path: /api/engine-challenge/challenges
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/authoring-parameters
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/summary
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/versiones
+        scope: agent.read
+      - method: GET
+        path: /api/engine-challenge/challenges/{challengeId}/versiones/{numero}
+        scope: agent.read
+      - method: POST
+        path: /api/engine-challenge/challenges
+        scope: agent.draft
+      # Grade aggregates of a cohort. The engine guard rejects any student_ids scope,
+      # so an agent never reads the grade of a named student.
+      - method: GET
+        path: /api/engine-challenge/courses/{courseId}/grades/summary
+        scope: agent.read
+      # practical-challenge: read-only and dry run
+      - method: GET
+        path: /api/practical-challenge/evaluation-profiles
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/evaluation-profiles/mine
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric/components
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/challenges/{challengeId}/evaluation-rubric/document
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/criteria-catalog
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/criteria-presets
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/technology-catalog
+        scope: agent.read
+      - method: GET
+        path: /api/practical-challenge/technology-catalog/composition-capabilities
+        scope: agent.read
+      - method: POST
+        path: /api/practical-challenge/evaluation-rubric/validate
+        scope: agent.read
+        max-body-bytes: 65536
+      # market: reads of the cohort's market and drafts only (phase 4). Nothing that
+      # activates, publishes, edits, deletes, buys, bids or touches the casino or its
+      # bank. The market guard forces active=false, publish=false, on_failure=REFUND
+      # and losing_bids_pay=false, refuses AI credits and coin boosts, and caps prices.
+      - method: GET
+        path: /api/market/templates
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/catalog/manage
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/chests
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/goals
+        scope: agent.read
+      - method: GET
+        path: /api/market/courses/{courseId}/auctions/drafts
+        scope: agent.read
+      - method: POST
+        path: /api/market/courses/{courseId}/catalog/manage
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/chests
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/goals
+        scope: agent.draft
+        max-body-bytes: 65536
+      - method: POST
+        path: /api/market/courses/{courseId}/auctions/drafts
+        scope: agent.draft
+        max-body-bytes: 65536

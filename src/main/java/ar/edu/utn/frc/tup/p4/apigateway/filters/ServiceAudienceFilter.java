@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
+import ar.edu.utn.frc.tup.p4.apigateway.security.AgentTokenShapeValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -68,6 +69,9 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
         if (PrincipalType.SERVICE.matches(type)) {
             return validateServiceAudience(exchange, chain, jwt);
         }
+        if (PrincipalType.AGENT.matches(type)) {
+            return validateAgentAudience(exchange, chain, jwt);
+        }
         // A person token carries no aud, and must not be affected (DEC-36).
         return chain.filter(exchange);
     }
@@ -94,6 +98,19 @@ public class ServiceAudienceFilter implements GlobalFilter, Ordered {
             LOG.warn("AUD_REJECTED reason=aud-mismatch client={} aud={} destination={}",
                     jwt.getSubject(), aud, destination);
             return reject(exchange, "The token was not issued for this destination.");
+        }
+        return chain.filter(exchange);
+    }
+
+    // An agent token is valid for the gateway as a whole, so its audience is
+    // the fixed resource id and is NOT compared with the routed service.
+    private Mono<Void> validateAgentAudience(ServerWebExchange exchange, GatewayFilterChain chain,
+                                             Jwt jwt) {
+        List<String> audiences = jwt.getAudience();
+        if (audiences == null || audiences.size() != 1
+                || !AgentTokenShapeValidator.AUDIENCE.equals(audiences.getFirst())) {
+            LOG.warn("AUD_REJECTED reason=agent-aud-invalid aud={}", audiences);
+            return reject(exchange, "The agent token was not issued for this gateway.");
         }
         return chain.filter(exchange);
     }

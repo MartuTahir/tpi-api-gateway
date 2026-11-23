@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.apigateway.web;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
+import ar.edu.utn.frc.tup.p4.apigateway.security.AgentAwareTimestampValidator;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.web.server.ServerAuthenticationEntryPoint;
 import org.springframework.security.web.server.authorization.ServerAccessDeniedHandler;
 
@@ -30,8 +33,17 @@ public final class SecurityProblemHandlers {
      * @return the entry point to wire into the security filter chain
      */
     public static ServerAuthenticationEntryPoint authenticationEntryPoint(ProblemWriter writer) {
-        return (exchange, denied) -> writer.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
-                "Not authenticated", "The token is invalid or absent.");
+        return (exchange, denied) -> isExpiredAgent(denied)
+                ? writer.write(exchange, GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED,
+                        "Agent token expired", "The agent token expired; exchange the PAT again.")
+                : writer.write(exchange, GatewayErrorCode.UNAUTHENTICATED,
+                        "Not authenticated", "The token is invalid or absent.");
+    }
+
+    private static boolean isExpiredAgent(AuthenticationException denied) {
+        return denied.getCause() instanceof JwtValidationException invalid
+                && invalid.getErrors().stream()
+                .anyMatch(e -> AgentAwareTimestampValidator.EXPIRED_ERROR_CODE.equals(e.getErrorCode()));
     }
 
     /**

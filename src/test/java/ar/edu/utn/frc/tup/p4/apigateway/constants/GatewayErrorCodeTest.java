@@ -172,4 +172,17 @@ class GatewayErrorCodeTest {
         assertThat(types).as("public ErrorTypes constants").isNotEmpty();
         return types;
     }
+
+    @Test
+    void agent_revoked_is_a_401_with_its_own_type_and_resolves_back_from_it() {
+        assertThat(GatewayErrorCode.GATEWAY_AGENT_REVOKED.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(ErrorTypes.AGENT_REVOKED.toString()).isEqualTo("https://tpi.utn.frc/errors/agent-revoked");
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.AGENT_REVOKED, HttpStatus.UNAUTHORIZED))
+                .isEqualTo(GatewayErrorCode.GATEWAY_AGENT_REVOKED);
+        assertThat(GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED.status()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(ErrorTypes.AGENT_TOKEN_EXPIRED.toString())
+                .isEqualTo("https://tpi.utn.frc/errors/agent-token-expired");
+        assertThat(GatewayErrorCode.fromType(ErrorTypes.AGENT_TOKEN_EXPIRED, HttpStatus.UNAUTHORIZED))
+                .isEqualTo(GatewayErrorCode.GATEWAY_AGENT_TOKEN_EXPIRED);
+    }
 }

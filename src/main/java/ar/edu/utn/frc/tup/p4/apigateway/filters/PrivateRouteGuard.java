@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.apigateway.filters;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.GatewayErrorCode;
 import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.security.AgentTokenShapeValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.security.AssessmentTokenShapeValidator;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.slf4j.Logger;
@@ -117,6 +118,11 @@ public class PrivateRouteGuard implements GlobalFilter, Ordered {
             case ASSESSMENT -> {
                 AssessmentTokenShapeValidator.Result result =
                         AssessmentTokenShapeValidator.validate(jwt, channel);
+                yield result.valid() ? null : result.reason();
+            }
+            case AGENT -> {
+                AgentTokenShapeValidator.Result result =
+                        AgentTokenShapeValidator.validate(jwt, channel);
                 yield result.valid() ? null : result.reason();
             }
             case USER -> checkUserShape(jwt, channel);

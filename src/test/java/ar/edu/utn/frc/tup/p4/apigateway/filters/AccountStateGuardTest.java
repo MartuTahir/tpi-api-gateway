@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.config.properties.AccountGateProperties;
+import ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,6 +45,53 @@ class AccountStateGuardTest {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         return MAPPER.readValue(exchange.getResponse().getBodyAsString().block(),
                 new TypeReference<Map<String, Object>>() { });
+    }
+
+    private Map<String, Object> rejectAgent(String path, String est, boolean pwd, boolean onb) throws Exception {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+        exchange.getAttributes().put(PrivateRouteGuard.ATTR_JWT, AgentJwts.custom("agent.read",
+                b -> b.claim("est", est).claim("pwd", pwd).claim("onb", onb)));
+
+        StepVerifier.create(guard.filter(exchange, UNREACHABLE_CHAIN)).verifyComplete();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        return MAPPER.readValue(exchange.getResponse().getBodyAsString().block(),
+                new TypeReference<Map<String, Object>>() { });
+    }
+
+    @Test
+    void an_agent_of_a_suspended_account_is_refused_with_the_same_codes_as_a_person() throws Exception {
+        assertThat(rejectAgent("/api/course/course-cohorts", "SUSPENDED", false, false))
+                .containsEntry("code", "USERS_PENDING_ACCOUNT");
+        assertThat(rejectAgent("/api/course/course-cohorts", "ACTIVE", true, false))
+                .containsEntry("code", "USERS_PASSWORD_CHANGE_REQUIRED");
+        assertThat(rejectAgent("/api/course/course-cohorts", "ACTIVE", false, true))
+                .containsEntry("code", "USERS_ONBOARDING_PENDING");
+    }
+
+    @Test
+    void the_exempt_prefixes_do_not_apply_to_an_agent() throws Exception {
+        // A person with a pending account may still reach /api/users/** to fix it; an agent may not.
+        assertThat(rejectAgent("/api/users/me", "SUSPENDED", false, false))
+                .containsEntry("code", "USERS_PENDING_ACCOUNT");
+    }
+
+    @Test
+    void an_active_agent_continues_and_an_agent_without_account_state_is_401() {
+        var ok = MockServerWebExchange.from(MockServerHttpRequest.get("/api/course/course-cohorts"));
+        ok.getAttributes().put(PrivateRouteGuard.ATTR_JWT, AgentJwts.valid("agent.read"));
+        var chained = new java.util.concurrent.atomic.AtomicBoolean();
+        StepVerifier.create(guard.filter(ok, e -> {
+            chained.set(true);
+            return Mono.empty();
+        })).verifyComplete();
+        assertThat(chained).isTrue();
+
+        var missing = MockServerWebExchange.from(MockServerHttpRequest.get("/api/course/course-cohorts"));
+        missing.getAttributes().put(PrivateRouteGuard.ATTR_JWT,
+                AgentJwts.custom("agent.read", b -> b.claims(c -> c.remove("est"))));
+        StepVerifier.create(guard.filter(missing, UNREACHABLE_CHAIN)).verifyComplete();
+        assertThat(missing.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

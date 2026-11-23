@@ -72,6 +72,8 @@ tpi-users, whose `ApiException#with` mirrors each snake_case root extra into
 | `GATEWAY_SERVICE_OVERLOADED` | `service-overloaded` | 503 | `retryAfterSeconds` | Assessment transport admission (Git/SSE lane full) | no |
 | `GATEWAY_UPSTREAM_UNAVAILABLE` | `gateway-upstream-unavailable` | 503 | `retryAfterSeconds` | Assessment transport lifecycle | no |
 | `GATEWAY_ASSESSMENT_REVOKED` | `assessment-revoked` | 401 | — | `AssessmentRevocationGuard` | no |
+| `GATEWAY_AGENT_REVOKED` | `agent-revoked` | 401 | — | `AgentRevocationGuard` (the `agent:<pat_id>` key is absent) | no |
+| `GATEWAY_AGENT_TOKEN_EXPIRED` | `agent-token-expired` | 401 | — | Security entry point (agent JWT past `exp`) and `AgentRevocationGuard` (key absent inside the clock skew of an expired JWT) | no |
 | `GATEWAY_INVALID_AUDIENCE` | `invalid-audience` | 403 | — | `ServiceAudienceFilter` (`aud` does not name the destination) | no |
 | `GATEWAY_ORGANIZATION_MISMATCH` | `organization-mismatch` | 403 | — | `OrganizationServiceGuard` (`organization_id` differs from the signed organization claim) | no |
 | `GATEWAY_ORGANIZATION_REQUIRED` | `organization-required` | 403 | — | `OrganizationServiceGuard` (service token without `org_id` on a `SERVICE_TENANT` or `SERVICE_INTERNAL` route) | no |

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
+import ar.edu.utn.frc.tup.p4.apigateway.support.AgentJwts;
 import ar.edu.utn.frc.tup.p4.apigateway.web.ProblemWriter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -122,6 +123,31 @@ class PrivateRouteGuardTest {
     @Test
     void assessment_without_channel_is_rejected() {
         assertThat(run(assessmentJwt().build(), null)).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void agent_via_header_with_every_claim_passes() {
+        assertThat(run(AgentJwts.valid("agent.read"), CookieOrHeaderBearerConverter.Channel.HEADER)).isNull();
+    }
+
+    @Test
+    void agent_via_cookie_or_without_channel_is_rejected() {
+        assertThat(run(AgentJwts.valid("agent.read"), CookieOrHeaderBearerConverter.Channel.COOKIE))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(run(AgentJwts.valid("agent.read"), null)).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void agent_with_a_foreign_audience_without_organization_or_with_extra_roles_is_rejected() {
+        for (Jwt broken : List.of(
+                AgentJwts.custom("agent.read", b -> b.claim("aud", "users-service")),
+                AgentJwts.custom("agent.read", b -> b.claims(c -> c.remove("aud"))),
+                AgentJwts.custom("agent.read", b -> b.claims(c -> c.remove("org_id"))),
+                AgentJwts.custom("agent.read", b -> b.claim("roles", List.of("PROFESSOR", "ADMIN"))),
+                AgentJwts.custom("agent.read", b -> b.claim("scope", "agent.root")))) {
+            assertThat(run(broken, CookieOrHeaderBearerConverter.Channel.HEADER))
+                    .isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
     }
 
     private Jwt.Builder assessmentJwt() {

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.apigateway.filters;
 
 import ar.edu.utn.frc.tup.p4.apigateway.constants.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.apigateway.constants.PrincipalType;
 import ar.edu.utn.frc.tup.p4.apigateway.security.CookieOrHeaderBearerConverter;
 import ar.edu.utn.frc.tup.p4.apigateway.security.PrincipalContext;
 import org.slf4j.Logger;
@@ -67,7 +68,11 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
             }
 
             PrincipalContext principal = PrincipalContext.from(jwt);
-            r.header(IdentityHeaders.PRINCIPAL_TYPE, principal.type().claim());
+            // An agent is presented to the services as a person (the services
+            // know three kinds of principal); X-Agent-* tells them it is an agent.
+            r.header(IdentityHeaders.PRINCIPAL_TYPE,
+                    principal.type() == PrincipalType.AGENT
+                            ? PrincipalType.USER.claim() : principal.type().claim());
 
             switch (principal.type()) {
                 case USER -> {
@@ -96,6 +101,14 @@ public class IdentityPropagationFilter implements GlobalFilter, Ordered {
                                 principal.subject(), principal.onBehalfOf(),
                                 exchange.getRequest().getPath().value());
                     }
+                }
+                case AGENT -> {
+                    r.header(IdentityHeaders.USER_ID, principal.subject());
+                    r.header(IdentityHeaders.USER_ROLES, principal.rolesHeader());
+                    r.header(IdentityHeaders.ORGANIZATION_ID,
+                            OrganizationIds.canonical(jwt.getClaims().get("org_id")));
+                    r.header(IdentityHeaders.AGENT_CLIENT_ID, principal.clientId());
+                    r.header(IdentityHeaders.AGENT_SCOPES, principal.agentScopesHeader());
                 }
                 case ASSESSMENT -> {
                     r.header(IdentityHeaders.ATTEMPT_ID, principal.attemptId());
