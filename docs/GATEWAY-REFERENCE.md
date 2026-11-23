@@ -995,7 +995,7 @@ shared Redis attempt budget and deployment acceptance checks.
 `type=agent` tokens are exchanged by users-service from a personal access
 token and travel only in `Authorization: Bearer` (a cookie is rejected).
 Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
-`client_id`, `scope` (subset of `agent.read agent.draft agent.rubric.write agent.roster.read`),
+`client_id`, `scope` (subset of `agent.read agent.draft agent.rubric.write`),
 `roles=["PROFESSOR"]`, `est`/`pwd`/`onb`, `exp - iat <= 900 s`.
 
 | Step | Order | Behaviour |
@@ -1015,16 +1015,14 @@ Claims: `aud=api-gateway` (single string), mandatory `org_id`, `pat_id`,
 `/api/mcp/public/**` has its own per-IP entry; the per-PAT limit lives in users-service.
 
 Student roster: one row, `GET /api/course/course-cohorts/{courseCohortId}/roster`, is the
-only route that names people and the only one under `agent.roster.read`. That scope is
-never implied by `agent.read`: the professor must tick it when creating the token, and
-`agent.roster.read` alone opens no other route (`AgentRouteInventoryTest`). The body is
-each student's display name and enrollment status, and nothing else. The course guard
-is the second wall: it requires the scope again from `X-Agent-Scopes` (set here only from
-the signed token), serves only a cohort the professor teaches (403
-`agent.cohort_not_taught`) and refuses any query parameter (400). The participants list,
-students and student-roster routes stay denied. Deploy order: the course release that
-ships the route and its guard first, then this gateway, then the MCP tool. Until
-users-service can issue the scope, no token carries it and the row is unreachable.
+only route that names people. It is a read like any other and requires `agent.read`;
+`agent.draft` alone does not open it (`AgentRouteInventoryTest`). The body is each
+student's display name and enrollment status, and nothing else. The course guard is the
+second wall: it requires `agent.read` again from `X-Agent-Scopes` (set here only from the
+signed token), serves only a cohort the professor teaches (403 `agent.cohort_not_taught`)
+and refuses any query parameter (400). The participants list, students and student-roster
+neighbour routes stay denied. Deploy order: the course release whose guard accepts
+`agent.read` on the roster first, then this gateway, then the MCP tool.
 
 Market (phase 4) adds nine rows: five `agent.read` reads of the cohort's market
 (`GET /api/market/templates`, `GET /api/market/courses/{courseId}/catalog/manage`,
