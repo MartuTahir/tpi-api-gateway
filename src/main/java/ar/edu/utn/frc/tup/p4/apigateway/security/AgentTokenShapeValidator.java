@@ -32,11 +32,8 @@ public final class AgentTokenShapeValidator {
     public static final String SCOPE_DRAFT = "agent.draft";
     /** Scope that allows rubric writes (phase 2, disabled in v1). */
     public static final String SCOPE_RUBRIC_WRITE = "agent.rubric.write";
-    /** Scope that allows student names and statuses (opt-in only). */
-    public static final String SCOPE_ROSTER_READ = "agent.roster.read";
     /** Closed catalogue of agent scopes. */
-    public static final Set<String> SCOPE_CATALOG = Set.of(SCOPE_READ, SCOPE_DRAFT, SCOPE_RUBRIC_WRITE,
-            SCOPE_ROSTER_READ);
+    public static final Set<String> SCOPE_CATALOG = Set.of(SCOPE_READ, SCOPE_DRAFT, SCOPE_RUBRIC_WRITE);
     /** Longest lifetime an agent token may declare. */
     public static final Duration MAX_LIFETIME = Duration.ofSeconds(900);
 

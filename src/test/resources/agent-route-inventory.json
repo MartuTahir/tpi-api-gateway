@@ -47,7 +47,7 @@
   {
    "method": "GET",
    "path": "/api/course/course-cohorts/{courseCohortId}/roster",
-   "scope": "agent.roster.read",
+   "scope": "agent.read",
    "decision": "allow"
   },
   {
