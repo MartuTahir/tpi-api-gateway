@@ -99,6 +99,12 @@ class AgentTokenShapeValidatorTest {
         assertThat(check(b -> b.claim("scope", scope)).reason()).isEqualTo("claim-invalid-scope");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"agent.roster.read", "agent.read agent.roster.read", "agent.read,agent.roster.read"})
+    void the_roster_scope_is_part_of_the_closed_catalogue(String scope) {
+        assertThat(check(b -> b.claim("scope", scope)).valid()).isTrue();
+    }
+
     @Test
     void roles_must_be_exactly_professor() {
         assertThat(check(b -> b.claim("roles", List.of("ADMIN"))).reason()).isEqualTo("claim-invalid-roles");

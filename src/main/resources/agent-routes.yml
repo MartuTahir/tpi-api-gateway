@@ -10,6 +10,8 @@
 # REVIEW-plan-v2-mcp.md finding 1. The versioned manifest
 # src/test/resources/agent-route-inventory.json mirrors it; AgentRouteInventoryTest
 # fails when the two diverge.
+# The student roster is the only row that names people and the only one under
+# agent.roster.read; AgentRouteInventoryTest pins it to exactly that row.
 # The two rubric PUTs (agent.rubric.write) are phase 2 and are NOT listed:
 # AgentRouteInventoryTest fails if they appear here by accident.
 #
@@ -42,6 +44,13 @@ gateway:
       - method: GET
         path: /api/course/course-cohorts/{courseCohortId}/summary
         scope: agent.read
+      # Students of a cohort as display name and enrollment status only, under its own
+      # scope (agent.roster.read, never implied by agent.read). The course guard requires
+      # that scope again from X-Agent-Scopes, serves only a cohort the caller teaches and
+      # refuses every query parameter, so nothing widens the fields.
+      - method: GET
+        path: /api/course/course-cohorts/{courseCohortId}/roster
+        scope: agent.roster.read
       - method: GET
         path: /api/course/course-cohorts/{courseCohortId}/sections
         scope: agent.read
